@@ -112,7 +112,7 @@
             if(dragHandle.hasPointerCapture(e.pointerId))dragHandle.releasePointerCapture(e.pointerId);
         }
         root.addEventListener('pointerup',endPanelDrag);dragHandle.addEventListener('pointercancel',endPanelDrag);dragHandle.addEventListener('lostpointercapture',endPanelDrag);
-        dragHandle.addEventListener('click',e=>{if(performance.now()<ignoreDragClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
+        dragHandle.addEventListener('click',e=>{if(e.isTrusted&&performance.now()<ignoreDragClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
         function clampPanel(){if(positionMoved){const r=host.getBoundingClientRect();placePanel(r.left,r.top);}}
         $('collapse').addEventListener('click',()=>requestAnimationFrame(clampPanel));
         dragHandle.addEventListener('pointerleave',e=>{if(drag&&!drag.moved)endPanelDrag(e);});
