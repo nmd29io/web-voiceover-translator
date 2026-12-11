@@ -13,4 +13,5 @@ assert.equal((s.match(/^\/\/ ==UserScript==$/gm)||[]).length,1);
 assert.ok(!/(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/.test(s),'Possible embedded GitHub credential');
 assert.ok(s.includes('function parseTimedText('),'Missing subtitle parser');
 assert.ok(!s.includes('// @noframes'),'Frame support disabled');
+assert.ok(s.includes('function mountNativeUI('),'Missing native UI integration');
 console.log('Metadata and baseline checks passed: '+version);

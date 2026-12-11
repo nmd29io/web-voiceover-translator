@@ -13,6 +13,7 @@
         try{const saved=JSON.parse(localStorage.getItem(key)||'null');if(saved){const seen=new Set();for(const zone of ['quick','grid','hidden'])config[zone]=(Array.isArray(saved[zone])?saved[zone]:defaults[zone]).filter(id=>keys.includes(id)&&!seen.has(id)&&(seen.add(id),true));for(const id of keys)if(!seen.has(id))config.grid.push(id);config.cols=Math.max(1,Math.min(6,Math.round(Number(saved.cols)||2)));config.direction=['auto','up','down'].includes(saved.direction)?saved.direction:'auto';config.uiHidden=saved.uiHidden===true;config.dockSide=['left','right'].includes(saved.dockSide)?saved.dockSide:'';config.restoreX=Number.isFinite(saved.restoreX)?saved.restoreX:null;for(const [zone,legacy] of Object.entries({quick:['speed','volume','time','tts','play','cc'],grid:['source','engine','translate','font','sync','merge','buffer','debug']})){if(JSON.stringify(config[zone])===JSON.stringify(legacy))config[zone]=[...defaults[zone]];}}}catch{}
         const save=()=>{try{localStorage.setItem(key,JSON.stringify(config));}catch{}};
         const style=make('style');style.textContent=`
+        :host([data-wv-native]) section{display:none!important}:host([data-wv-native]) .wvPanel{position:static!important;transform:none!important;width:100%!important;max-height:none!important;background:transparent;border:0;box-shadow:none;padding:4px}:host([data-wv-native]) .wvPanel button{border-radius:12px;background:transparent}:host([data-wv-native]) .wvPanel .group,:host([data-wv-native]) .wvPanel details{background:transparent;border-color:#ffffff20}:host([data-wv-native]) .wvPanel>.wvRow{display:none}:host([data-wv-native]) .wvMenu{display:none!important}
         section,section.collapsed{position:relative;width:max-content;max-width:calc(100vw - 16px);max-height:none;overflow:visible;padding:4px;box-sizing:border-box}header{gap:3px;justify-content:flex-start;flex-wrap:wrap;min-height:30px;touch-action:none}
         section.wvMinimized{padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}section.wvMinimized header{min-height:0;padding:0;gap:0;background:transparent!important;border:0;box-shadow:none}section.wvMinimized .wvVisibility{width:30px;min-width:30px;height:30px;padding:0;margin:0;border:1px solid #414650;border-radius:7px;box-sizing:border-box;box-shadow:0 2px 5px #0003;display:grid;place-items:center}#collapse{display:none!important}header .wvQuick{display:flex;flex:0 1 auto;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;min-height:30px}
         .wvQuick button,.wvEdit,.wvVisibility,#collapse{margin:0;height:30px;min-width:30px;padding:3px 5px;background:#292d35;border:1px solid #414650;border-radius:5px;touch-action:none}
@@ -65,12 +66,12 @@
         function placeGrid(){
             const sr=section.getBoundingClientRect();lastSide=config.uiHidden&&config.dockSide?config.dockSide:(sr.left+sr.width/2<position.viewport().left+position.viewport().width/2?'left':'right');const arrowPath=visibility.querySelector('path');if(config.uiHidden){const arrowName=lastSide==='right'?'left':'right';if(arrowPath&&arrowPath.getAttribute('d')!==iconPaths[arrowName])arrowPath.setAttribute('d',iconPaths[arrowName]);}
             if(config.uiHidden)return;
-            const r=section.getBoundingClientRect(),w=Math.min(420,innerWidth-16),above=r.top-8,below=innerHeight-r.bottom-8;
+            const bounds=position.viewport(),r=section.getBoundingClientRect(),w=Math.max(24,Math.min(420,bounds.width-16)),above=r.top-bounds.top-8,below=bounds.top+bounds.height-r.bottom-8;body.style.width=w+'px';if(!root.host.hasAttribute('data-wv-native')){panel.style.left=(bounds.left+bounds.width/2)+'px';panel.style.top=(bounds.top+bounds.height/2)+'px';panel.style.width=Math.max(24,Math.min(390,bounds.width-16))+'px';panel.style.maxHeight=Math.max(24,bounds.height-16)+'px';}
             const up=config.direction==='up'||(config.direction==='auto'&&above>=below);
             const available=Math.max(0,up?above:below);
             // Fall back to the opposite edge when the chosen side has no usable room.
             const actualUp=available<48&&(up?below:above)>available?!up:up;
-            body.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))-r.left+'px';
+            body.style.left=Math.max(bounds.left+8,Math.min(bounds.left+bounds.width-w-8,r.right-w))-r.left+'px';
             body.style.top=actualUp?'auto':'calc(100% + 4px)';
             body.style.bottom=actualUp?'calc(100% + 4px)':'auto';
             body.style.maxHeight=Math.max(24,(actualUp?above:below)-4)+'px';
@@ -124,4 +125,5 @@
         section.addEventListener('pointerup',e=>end(e,false));section.addEventListener('pointercancel',e=>end(e,true));section.addEventListener('lostpointercapture',e=>end(e,true));
         // Initial state and live values remain synchronized with the original controls.
         render();if(config.uiHidden)dockToEdge();setInterval(refresh,500);
+        return {open(id){editing=false;activePanel=id;render();if(root.host.hasAttribute('data-wv-native')){panel.hidden=!contents[id];for(const [key,p] of Object.entries(contents))p.hidden=key!==id; if(id==='buffer')renderMetrics();if(id==='debug')renderInspector();}},close(){activePanel='';panel.hidden=true;},busy(){return editing||!panel.hidden||!body.hidden;}};
     }
