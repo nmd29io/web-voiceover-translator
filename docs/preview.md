@@ -1,3 +1,9 @@
-# Preview v0.1.0
+# Preview v0.1.27
 
-Build: `node scripts/build.mjs` (includes Node VM syntax check). The preview is separate from the legacy dist file. Test fixture: `python -m http.server 8000` from repository root, open `http://localhost:8000/tests/fixture.html`. Install preview in userscript manager; enable localhost access. For other HTTPS hosts add a specific @match manually. Native subtitle tracks only. No browser test has been run. Private repository updates require authentication; do not embed tokens.
+`npm run build` generates `dist/web-voiceover-translator-preview.user.js` and validates its syntax. This is the current bundle; `dist/web-voiceover-translator.user.js` remains the historical baseline.
+
+`npm test` runs isolated core, registry, translation and transport regressions. After installing Playwright Chromium, `npm run test:browser` serves the review fixture and exercises the complete bundle with mocked API responses. It writes screenshots and a report to `test-results/`. CI uploads these as `review-browser-checks`.
+
+For a manual userscript-manager check, serve the repository locally and open `tests/fixture.html`; install the preview and enable localhost access. That original fixture uses a public media URL. The automated review fixture loads its own userscript/GM mocks and must not also have a second copy injected by a userscript manager.
+
+Website-specific behavior, userscript sandbox differences, account credentials, quotas and external API availability still require verification in the user's actual browser.

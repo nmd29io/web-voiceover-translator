@@ -73,12 +73,12 @@
         const assign=(fields,key,v)=>{if(fields[key].type==='checkbox')fields[key].checked=!!v;else fields[key].value=v??'';};
         function stopTests(){testController?.abort();testController=null;if(testAudio){testAudio.onended=testAudio.onerror=null;testAudio.pause();testAudio.removeAttribute('src');testAudio.load();testAudio=null;}if(testUrl){URL.revokeObjectURL(testUrl);testUrl=null;}testButton.disabled=false;}
         wrap.stopTests=stopTests;
-        function closeForms(){stopTests();serviceForm.hidden=modelForm.hidden=true;serviceEdit=modelService=modelEdit='';serviceFields.apiKeys.value='';serviceFields.headers.value='';diagnostics.textContent='';diagnostics.hidden=true;}
+        function closeForms(){stopTests();list.hidden=add.hidden=intro.hidden=false;serviceForm.hidden=modelForm.hidden=true;serviceEdit=modelService=modelEdit='';serviceFields.apiKeys.value='';serviceFields.headers.value='';diagnostics.textContent='';diagnostics.hidden=true;}
         function openService(service){
             closeForms();serviceEdit=service?.id||'';serviceTitle.textContent=service?'Sửa dịch vụ':'Thêm dịch vụ';
             const source=service||{type:'openai',method:'POST'};
             for(const key of Object.keys(serviceFields))assign(serviceFields,key,key==='serviceName'?source.name:key==='apiKeys'?(source.apiKeys||[]).join('\n'):key==='revealKeys'?false:source[key]);
-            serviceFields.apiKeys.style.webkitTextSecurity='disc';serviceForm.hidden=false;statusLine.textContent='';serviceFields.serviceName.focus();
+            serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';serviceFields.serviceName.focus();
         }
         function serviceDraft(){
             const old=serviceRecords().find(x=>x.id===serviceEdit);
@@ -103,7 +103,7 @@
             for(const [key,property] of [['promptSingle','single'],['promptBatch','batch'],['promptTts','tts']])assign(modelFields,key,source.prompts[property]);
             for(const key of ['rpm','tpm','concurrency'])assign(modelFields,key,source.limits[key]);assign(modelFields,'timeout',source.limits.timeoutMs/1000);
             assign(modelFields,'testText',source.kind==='tts'?'Xin chào, đây là giọng đọc thử.':'Translate Hello into Vietnamese. Return only the translation.');
-            syncModelFields();modelFields.responseType.value=source.responseType;modelForm.hidden=false;statusLine.textContent='';modelFields.modelName.focus();
+            syncModelFields();modelFields.responseType.value=source.responseType;list.hidden=add.hidden=intro.hidden=true;modelForm.hidden=false;statusLine.textContent='';modelFields.modelName.focus();
         }
         function modelDraft(){
             const service=serviceRecords().find(x=>x.id===modelService);if(!service)throw Error('Dịch vụ đã bị xóa');

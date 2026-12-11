@@ -11,8 +11,8 @@
 </style>
 <main>
   <h1>Kiểm tra phụ đề và thuyết minh</h1>
-  <div class="plyr"><video id="fixture-video" controls muted></video><div class="plyr__captions">Phụ đề gốc của player</div></div>
-  <div id="fixture-controls"><button id="add-track">Thêm nguồn phụ đề đến muộn</button><button id="network-track">Nhận phụ đề qua mạng</button><input id="outside-editor" placeholder="Ô nhập bên ngoài script"></div>
+  <div class="plyr"><video id="fixture-video" controls muted preload="metadata" src="/tests/fixture-video.webm"></video><div class="plyr__captions">Phụ đề gốc của player</div></div>
+  <div id="fixture-controls"><button id="add-track">Thêm nguồn phụ đề đến muộn</button><button id="disabled-track">Thêm nguồn khi CC tắt</button><button id="network-track">Nhận phụ đề qua mạng</button><input id="outside-editor" placeholder="Ô nhập bên ngoài script"></div>
   <small>Fixture dùng phản hồi API giả lập. Không gửi nội dung hoặc API key đến dịch vụ bên ngoài.</small>
 </main>
 <script>
@@ -59,6 +59,7 @@
     track.addCue(new VTTCue(10,18,'Translation must continue when speech is disabled.'));
     track.mode='showing';
   };
+  document.querySelector('#disabled-track').onclick=()=>{const track=document.createElement('track');track.kind='subtitles';track.srclang='en';track.label='Disabled English';track.src='/tests/fixture.vtt?native=disabled';document.querySelector('video').append(track);track.track.mode='disabled';};
   document.querySelector('#network-track').onclick=()=>fetch('/tests/fixture.vtt?lang=en&label=Network%20English');
 </script>
 </html>

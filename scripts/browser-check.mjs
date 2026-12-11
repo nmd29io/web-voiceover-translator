@@ -14,8 +14,9 @@ const server=createServer(async(req,res)=>{
     const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname);
     if(!path.startsWith(root+sep)){res.writeHead(403).end();return;}
     try{
-        const body=await readFile(path);
-        res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.vtt':'text/vtt; charset=utf-8'})[extname(path)]||'application/octet-stream');
+        const media=path.endsWith('/tests/fixture-video.webm');
+        const body=media?Buffer.from(await readFile(path+'.b64','utf8'),'base64'):await readFile(path);
+        res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.vtt':'text/vtt; charset=utf-8','.webm':'video/webm'})[extname(path)]||'application/octet-stream');
         res.end(body);
     }catch{res.writeHead(404).end();}
 });
@@ -29,6 +30,7 @@ try{
     await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
     page=await context.newPage();
     page.on('pageerror',error=>report.errors.push(error.message));
+    const sourceLoads=[];page.on('console',message=>{if(message.text().includes('Đang tải phụ đề...'))sourceLoads.push(message.text());});
     page.on('dialog',dialog=>dialog.accept());
     await page.goto(origin+'/tests/review-fixture.html');
     await page.locator('.wvLauncher').waitFor({state:'visible'});
@@ -105,10 +107,13 @@ try{
 
     await page.getByRole('button',{name:'Thêm nguồn phụ đề đến muộn'}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.getElementById('verified')?.textContent.includes('Đã xác minh'));
+    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử')&&document.querySelector('#wv-overlay')?.shadowRoot.getElementById('bufferDetail')?.textContent.includes('Pending: 0'));
+    const selectedSource=await page.locator('#tracks').evaluate(el=>el.selectedOptions[0].textContent),loadsBefore=sourceLoads.length;
     const requestsBefore=await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length);
     await page.getByRole('button',{name:'Nhận phụ đề qua mạng'}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.getElementById('tracks')?.options.length>=2);
-    assert.match(await page.locator('#tracks').inputValue(),/^0$/);
+    assert.equal(await page.locator('#tracks').evaluate(el=>el.selectedOptions[0].textContent),selectedSource);
+    assert.equal(sourceLoads.length,loadsBefore,'a new unselected source caused a subtitle reload');
     assert.equal(await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length),requestsBefore,'a new unselected source restarted translations');
     passed('new network source refreshes the list without reloading the selected source');
 
@@ -139,6 +144,7 @@ try{
         if(!panel||panel.hidden)return false;const p=panel.getBoundingClientRect(),v=video.getBoundingClientRect();
         return p.width>100&&p.left>=v.left-1&&p.right<=v.right+1&&p.top>=v.top-1&&p.bottom<=v.bottom+1;
     });
+    await page.locator('.wvMenuScroll').evaluate(el=>{el.scrollTop=0;});
     await page.screenshot({path:resolve(output,'services-mobile.png')});
     const dimensions=await page.locator('.wvMenuScroll').evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));
     assert.ok(dimensions.scroll<=dimensions.client+2,'settings form overflows horizontally');
@@ -150,6 +156,19 @@ try{
     assert.ok(await page.evaluate(()=>__fixture.keys.length)>afterClose,'outside keyboard events stayed blocked');
     assert.deepEqual(report.errors,[],'uncaught browser errors');
     passed('outside keyboard input still reaches player handlers and no uncaught errors occur');
+
+    await page.setViewportSize({width:1280,height:850});await page.reload();
+    await page.locator('.wvLauncher').waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Thêm nguồn khi CC tắt',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.getElementById('verified')?.textContent.includes('Đã xác minh'));
+    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử'));
+    assert.match(await page.locator('#tracks').textContent(),/Disabled English/);
+    assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'disabled');
+    await page.locator('.wvLauncher').click();await page.getByRole('button',{name:/^Hiển thị phụ đề/}).click();
+    await page.getByLabel('Hiện subtitle trên video').uncheck();
+    assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'disabled');
+    assert.deepEqual(report.errors,[],'uncaught browser errors after disabled track acquisition');
+    passed('CC-disabled native track loads itself and retains its disabled display state');
 }catch(error){
     report.failure=error.stack||String(error);
     if(page){try{await page.screenshot({path:resolve(output,'failure.png'),fullPage:true});await writeFile(resolve(output,'failure.html'),await page.content());}catch{}}
