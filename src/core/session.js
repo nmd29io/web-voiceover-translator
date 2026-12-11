@@ -1,6 +1,7 @@
     function status(t) { if ($) $('status').textContent = t; console.log('[Web Voice-over]', t); }
     function updateStatusByCapture() { if ($) $('capture').textContent = siteAdapter.capture(); }
-    function stop(resume=true) { clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth?.cancel(); synth?.resume(); releaseHold(resume); }
+    let speechDeadline=0;
+    function stop(resume=true) { speechDeadline=0; clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth?.cancel(); synth?.resume(); releaseHold(resume); }
     function reset() { verified=null; mediaInfo=null; if($) $('contextMeta').textContent=''; if($) $('verified').textContent="Chưa xác minh — TTS khóa"; invalidateTranslation(); ++generation; stop(false); segments = []; sentences=[]; cursor=0; skippedMusic=completed=errors=skippedLate=0; tracks = []; last = -1; busy = false; if ($) { $('tracks').replaceChildren();  $('load').disabled = false; } if (overlay) overlay.textContent = ''; }
     async function analyze() {
         if (busy) return;
@@ -28,7 +29,7 @@
         const token=++generation, key=videoKey(); verified=null; $('verified').textContent="Đang xác minh — TTS khóa"; invalidateTranslation(); stop(); last=-1; segments=[]; sentences=[]; cursor=0;
         if (overlay) overlay.textContent='';
         try {
-            status('Dang tai JSON...');
+            status('Đang tải phụ đề...');
             const track=tracks[i], info=mediaInfo;
             if(!track || !info || info.key!==key)throw Error('Subtitle identity mismatch');
             const cues=await siteAdapter.getCues(track,info);
@@ -53,7 +54,7 @@
         return lan.split('-')[0] || 'zh';
     }
     function systemSpeechAvailable(){return !!synth && typeof pageWindow.SpeechSynthesisUtterance==='function';}
-    function speechEngineLabel(){return $('engine').value==='system'?'System TTS (Web Speech)':'Web Speech';}
+    function speechEngineLabel(){return $('engine').value==='speech'?'Web Speech':'System TTS (Web Speech)';}
     function loadVoices() {
         const lang=voiceLanguage(), select=$('voices');
         let old=null;try{old=localStorage.getItem('bili-ai-voice-'+lang);}catch{}

@@ -12,6 +12,7 @@
         $('bufferDetail').textContent=$('translate').checked?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size}`:'Translation off';
         $('translationStatus').textContent=$('translate').checked?`${translations.size} cached | Batch: ${batchRequests} / Single: ${singleRequests} / Fallback: ${batchFallbacks}${translationError?' | '+translationError:''}`:'Translation off';
         }
+        if(active && utterance && speechDeadline && now>speechDeadline && !video.paused && !buffering){stop();errors++;$('voiceStatus').textContent='System TTS timeout';}
         if(active){
             if(audioPlayer&&!video.paused&&!buffering&&!audioPlayer.paused&&audioPlayer.readyState>=2&&Number.isFinite(audioPlayer.duration)){const remaining=Math.max(0,audioPlayer.duration-audioPlayer.currentTime);const target=clamp(remaining/Math.max(.25,(active.end-t)/Math.max(.1,video.playbackRate)),minRate(),maxRate());if(target>audioPlayer.playbackRate+.05)audioPlayer.playbackRate=target;}
             updateSync(t,audioPlayer?.playbackRate??utterance?.rate??1);
@@ -33,9 +34,9 @@
         adaptVideo(c,t,n/cps);
         const available=Math.max(.25,(c.end-Math.max(t,c.start))/Math.max(.1,video.playbackRate));
         u.rate=clamp(n/cps/available,minRate(),maxRate());
-        let started=0,pausedAt=0,pausedTotal=0;u.onstart=()=>{started=performance.now();$('voiceStatus').textContent=speechEngineLabel()+' · '+(v?.name||u.lang+' mặc định');};
-        u.onpause=()=>{pausedAt=performance.now();};u.onresume=()=>{if(pausedAt)pausedTotal+=performance.now()-pausedAt;pausedAt=0;};
-        function finish(error){if(utterance!==u)return;const elapsed=(performance.now()-started-pausedTotal)/1000;if(!error&&started&&elapsed>.2&&!pausedAt){const measured=n/elapsed/u.rate;speedByVoice.set(key,.8*cps+.2*clamp(measured,1,40));}if(error)errors++;else completed++;utterance=null;active=null;releaseHold();$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();}
+        let started=0,pausedAt=0,pausedTotal=0;speechDeadline=performance.now()+Math.max(10000,n/cps/u.rate*2000+5000);u.onstart=()=>{started=performance.now();speechDeadline=started+Math.max(10000,n/cps/u.rate*2000+5000);$('voiceStatus').textContent=speechEngineLabel()+' · '+(v?.name||u.lang+' mặc định');};
+        u.onpause=()=>{pausedAt=performance.now();};u.onresume=()=>{if(pausedAt){const delta=performance.now()-pausedAt;pausedTotal+=delta;speechDeadline+=delta;}pausedAt=0;};
+        function finish(error){if(utterance!==u)return;const elapsed=(performance.now()-started-pausedTotal)/1000;if(!error&&started&&elapsed>.2&&!pausedAt){const measured=n/elapsed/u.rate;speedByVoice.set(key,.8*cps+.2*clamp(measured,1,40));}if(error)errors++;else completed++;utterance=null;active=null;speechDeadline=0;releaseHold();$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();}
         u.onend=()=>finish();u.onerror=e=>finish(e.error);try{synth.resume();synth.speak(u);}catch(e){finish(e.message);}
         updateSync(t,u.rate);
     }
