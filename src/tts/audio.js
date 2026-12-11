@@ -1,0 +1,45 @@
+    let decodeContext=null;
+    const audioCache=new Map(), audioJobs=new Map(), audioFailures=new Map();
+    let audioEpoch=0,audioBytes=0,audioPlayer=null,audioUrl=null,audioHits=0,audioErrors=0,audioUnderruns=0,audioLatency=0,audioDuration=0,audioGenerated=0,audioWait=0;
+    const edgeEnabled=()=> $('engine').value==='edge' && voiceLanguage()==='vi';
+    function audioKey(c,text){return JSON.stringify([mediaInfo?.bvid,mediaInfo?.cid,c.start,c.end,$('edgeVoice').value,text]);}
+    function cancelAudioJobs(){audioEpoch++;for(const j of audioJobs.values())j.abort();audioJobs.clear();audioFailures.clear();audioWait=0;}
+    function clearAudioPlayer(){if(audioPlayer){audioPlayer.onended=audioPlayer.onerror=null;audioPlayer.pause();audioPlayer.removeAttribute('src');audioPlayer.load();audioPlayer=null;}if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}}
+    let speedHold=null;
+    const baseVideoRate=()=>speedHold&&speedHold.video===video?speedHold.base:(video?.playbackRate||1);
+    const videoFloor=()=> $('adaptiveRate').checked?clamp(Number($('videoFloor').value)||80,50,100)/100:1;
+    function adaptVideo(c,t,duration){
+        const base=baseVideoRate(), slot=Math.max(0,c.end-Math.max(t,c.start));
+        const target=Math.min(base,Math.max(base*videoFloor(),slot*maxRate()/Math.max(.001,duration)));
+        if(target>=base-.005){restoreVideoRate();return;}
+        if(!speedHold)speedHold={video,base,applied:target};
+        speedHold.applied=target;video.playbackRate=target;
+    }
+    function restoreVideoRate(){const h=speedHold;speedHold=null;if(h&&Math.abs(h.video.playbackRate-h.applied)<.005)h.video.playbackRate=h.base;}
+    function onVideoRateChange(){if(speedHold&&Math.abs(video.playbackRate-speedHold.applied)>=.005){speedHold=null;}wake();}
+    function requestAudio(c,text){const k=audioKey(c,text);if(audioCache.has(k)||audioJobs.has(k)||audioJobs.size>=bufferConfig.audioParallel||(audioFailures.get(k)?.until||0)>Date.now())return;
+        const epoch=audioEpoch,ctrl=new AbortController(),start=performance.now();audioJobs.set(k,ctrl);
+        let timer;const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(Error("TTS hard timeout"));},20000);});
+        (async()=>{try{const lib=typeof EdgeTTS!=='undefined'?EdgeTTS:pageWindow.EdgeTTS; if(!lib)throw Error('EdgeTTS library unavailable');
+            const result=await Promise.race([deadline,new lib().generate(text,$('edgeVoice').value,{rate:'0%',outputFormat:'audio-24khz-48kbitrate-mono-mp3',signal:ctrl.signal})]);
+            if(ctrl.signal.aborted||epoch!==audioEpoch)return;
+            const blob=new Blob([result.audio],{type:'audio/mpeg'});if(!blob.size)throw Error('Empty audio');
+            const ac=decodeContext||(decodeContext=new AudioContext());const decoded=await Promise.race([deadline,ac.decodeAudioData(await blob.arrayBuffer())]);const duration=decoded.duration;
+            if(epoch!==audioEpoch||ctrl.signal.aborted)return;
+            if(blob.size>cacheLimit())throw Error('Audio too large');
+            while(audioBytes+blob.size>cacheLimit()&&audioCache.size){const old=audioCache.keys().next().value;audioBytes-=audioCache.get(old).blob.size;audioCache.delete(old);}
+            audioCache.set(k,{blob,duration,end:c.end,media:videoKey(),played:false});audioBytes+=blob.size;audioGenerated++;audioLatency+=performance.now()-start;audioDuration+=duration;audioFailures.delete(k);nextAudio=0;
+        }catch(e){if(epoch===audioEpoch){audioErrors++;const count=(audioFailures.get(k)?.count||0)+1;audioFailures.set(k,{count,until:Date.now()+(count>=3?60000:2000)});console.warn('[Bilibili AI] Edge TTS',e);}}finally{clearTimeout(timer);if(audioJobs.get(k)===ctrl){audioJobs.delete(k);nextAudio=0;wake();}}})();
+    }
+    function audioPrefetch(t){if(!edgeEnabled()){ $('audioStats').textContent='Edge Audio đang tắt';return;}
+        const start=cueStart(t),limit=sharedEnd(start);
+        let first=null;
+        for(let i=start;i<limit;i++){const c=sentences[i];if(c.end<=t)continue;const text=$('translate').checked?translations.get(translationKey(c)):c.text;const a=text&&audioCache.get(audioKey(c,text));if(!a){if(first===null)first=i-start;if(text)requestAudio(c,text);}}
+        const continuous=first??(limit-start);
+        $('audioStats').textContent=`Audio buffer: ${continuous} / ${bufferCapacity(start)} cue | Pending: ${audioJobs.size} | RAM: ${(audioBytes/1048576).toFixed(2)} / ${bufferConfig.audioMB} MB`;
+    }
+    let lastSyncRate=1;
+    function updateSync(t,rate=lastSyncRate){lastSyncRate=rate;const lag=active?Math.max(0,t-active.end):0;const text=`TTS lag: ${lag.toFixed(1)}s | ${rate.toFixed(2)}x | Video: ${(video?.playbackRate||1).toFixed(2)}x`;if($('sync').textContent!==text)$('sync').textContent=text;}
+    function playCached(c,a,t){cursor++;active=c;if(a.played)audioHits++;a.played=true;audioUrl=URL.createObjectURL(a.blob);const p=new Audio(audioUrl);audioPlayer=p;p.preservesPitch=true;adaptVideo(c,t,a.duration);p.playbackRate=clamp(a.duration/Math.max(.25,(c.end-Math.max(t,c.start))/Math.max(.1,video.playbackRate)),minRate(),maxRate());
+        const finish=err=>{if(audioPlayer!==p)return;clearAudioPlayer();active=null;if(err)errors++;else completed++;releaseHold();wake();};p.onended=()=>finish(false);p.onerror=()=>finish(true);p.play().catch(()=>finish(true));updateSync(t,p.playbackRate);}
+    function releaseHold(){hold=null;restoreVideoRate();}
