@@ -1,4 +1,4 @@
-    function cueStart(t){let i=Math.min(active?.contextIndex??cursor,sentences.length);while(i<sentences.length&&sentences[i].end<=t)i++;return i;}
+    function cueStart(t){const i=sentences.findIndex(c=>c.end>t);return i<0?sentences.length:i;}
     function prefetch(t){
         if(!$('translate').checked){bufferCues=readyCount=missingCount=0;return;}
         const start=cueStart(t),window=sentences.slice(start,sharedEnd(start));measuredAhead=window.length;

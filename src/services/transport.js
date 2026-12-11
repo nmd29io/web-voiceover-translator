@@ -1,0 +1,199 @@
+    // Shared API transport. Credentials stay in userscript storage and are never logged.
+    const serviceAudioLimit=32*1024*1024,serviceTextLimit=2*1024*1024;
+    const serviceQueues=new Map(),serviceKeyCursor=new Map();
+    function serviceKeys(p){return [...new Set((Array.isArray(p.apiKeys)?p.apiKeys:[p.apiKey]).filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim()))];}
+    const serviceSensitiveKey=key=>/^(?:key|api[-_]?keys?|authorization|proxy-authorization|cookie|set-cookie|password|secret|token|signature|sig)$|(?:^|[-_])(?:api[-_]?key|token|secret|password|credential)$/i.test(key);
+    function serviceRedact(value,p={}){
+        const secrets=serviceKeys(p);
+        let configured={};try{configured=typeof p.headers==='string'?JSON.parse(p.headers||'{}'):p.headers||{};}catch{}
+        for(const [k,v] of Object.entries(configured))if(/authorization|api.?key|token|secret|cookie/i.test(k)&&typeof v==='string'&&!v.includes('{{'))secrets.push(v);
+        const collect=(v,key='')=>{if(serviceSensitiveKey(key)&&typeof v==='string'&&v&&!v.includes('{{'))secrets.push(v);else if(v&&typeof v==='object')for(const [k,x] of Object.entries(v))collect(x,k);};
+        try{collect(typeof p.template==='string'?JSON.parse(p.template||'{}'):p.template);}catch{}
+        for(const endpoint of [p.endpoint,p.proxy])try{for(const [key,value] of new URL(endpoint).searchParams)if(serviceSensitiveKey(key)&&value&&!value.includes('{{'))secrets.push(value);}catch{}
+        const clean=s=>{let v=String(s);for(const secret of secrets)for(const needle of [secret,encodeURIComponent(secret)])if(needle)v=v.split(needle).join('[redacted]');return v.replace(/([?&](?:key|api_key|apikey|access_token|token|signature|sig)=)[^&#\s]*/gi,'$1[redacted]').replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi,'$1[redacted]');};
+        const walk=(v,key='')=>{if(serviceSensitiveKey(key))return '[redacted]';if(typeof v==='string')return clean(v);if(Array.isArray(v))return v.map(x=>walk(x));if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,walk(x,k)]));return v;};
+        return walk(value);
+    }
+    function serviceUrl(value){const u=new URL(String(value).trim());if(u.username||u.password||u.hash)throw Error('URL không được chứa tài khoản hoặc fragment');if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))throw Error('Dùng HTTPS hoặc HTTP localhost');return u;}
+    function serviceTemplate(value,vars){
+        if(typeof value==='string'){const token=value.match(/^\{\{([A-Za-z]+)\}\}$/);if(token&&Object.hasOwn(vars,token[1]))return vars[token[1]];return value.replace(/\{\{([A-Za-z]+)\}\}/g,(all,key)=>Object.hasOwn(vars,key)?String(vars[key]):all);}
+        if(Array.isArray(value))return value.map(x=>serviceTemplate(x,vars));
+        if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,serviceTemplate(v,vars)]));return value;
+    }
+    function serviceJson(value,label){if(typeof value==='string'){try{return JSON.parse(value);}catch{throw Error(label+' không phải JSON hợp lệ');}}return value;}
+    function serviceEndpoint(p,kind,vars={}){
+        const raw=String(p.endpoint||'').trim();if(!raw)throw Error('Chưa nhập API endpoint');
+        const interpolated=raw.replace(/\{\{(model|apiKey|language|text|voice|speed|format|prompt)\}\}/g,(_,k)=>encodeURIComponent(String(vars[k]??p[k]??'')));
+        const u=serviceUrl(interpolated),type=p.type||'openai';
+        let path=u.pathname.replace(/\/+$/,'');
+        if(type==='openai'){
+            const suffix=kind==='tts'?'/audio/speech':'/chat/completions';
+            if(!path)path='/v1'+suffix;else if(/\/v\d+(?:beta\d*)?$/.test(path))path+=suffix;
+        }else if(type==='gemini'&&!/:generateContent$|\/interactions$/.test(path)){
+            const model=String(p.model||'').replace(/^models\//,'');if(!model)throw Error('Chưa nhập Gemini model');
+            if(!path)path='/v1beta/models/'+encodeURIComponent(model)+':generateContent';
+            else if(/\/v\d+(?:beta\d*)?$/.test(path))path+='/models/'+encodeURIComponent(model)+':generateContent';
+            else if(path.endsWith('/models'))path+='/'+encodeURIComponent(model)+':generateContent';
+            else if(/\/models\/[^/]+$/.test(path))path+=':generateContent';
+        }
+        u.pathname=path||'/';return u.href;
+    }
+    function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
+    function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
+    function serviceBuildRequest(p,kind,text,key=''){
+        if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
+        const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
+        vars.prompt=String(serviceTemplate(p.prompts?.tts||'',vars));
+        const endpoint=serviceEndpoint(p,kind,vars),interactions=/\/interactions(?:\?|$)/.test(endpoint);
+        let body,headers={'Content-Type':'application/json'};
+        if(key)headers[type==='gemini'?'x-goog-api-key':'Authorization']=type==='gemini'?key:'Bearer '+key;
+        if(type==='stv'){
+            headers['Content-Type']='application/x-www-form-urlencoded';body=new URLSearchParams({ajax:'trans',content:String(text)}).toString();
+        }else if(type==='gemini'){
+            if(interactions){
+                body={model:p.model,input:[{type:'user_input',content:[{type:'text',text:String(text),...(kind==='tts'&&vars.prompt?{annotations:[{type:'speech_metadata',style:vars.prompt}]}:{})}]}]};
+                if(kind==='tts'){body.response_format={type:'audio'};body.generation_config={speech_config:[{voice:p.voice}]};}
+            }else{
+                const part={text:String(text)};if(kind==='tts'&&vars.prompt)part.speechMetadata={style:vars.prompt};
+                body={contents:[{role:'user',parts:[part]}]};
+                if(kind==='tts')body.generationConfig={responseModalities:['AUDIO'],speechConfig:{voiceConfig:/^voice(?:key)?_/.test(p.voice||'')?{voice:p.voice}:{prebuiltVoiceConfig:{voiceName:p.voice}}}};
+                else if(p.reasoning)body.generationConfig={thinkingConfig:/^-?\d+$/.test(String(p.reasoning))?{thinkingBudget:Number(p.reasoning)}:{thinkingLevel:String(p.reasoning).toUpperCase()}};
+            }
+        }else if(type==='openai'){
+            body=kind==='tts'?{model:p.model,input:String(text),voice:p.voice,response_format:vars.format,speed:vars.speed}:{model:p.model,messages:[{role:'user',content:String(text)}],stream:false};
+            if(kind==='tts'&&vars.prompt)body.instructions=vars.prompt;
+            if(kind!=='tts'&&p.reasoning)body.reasoning_effort=p.reasoning;
+        }else body=kind==='tts'?{model:p.model,text:String(text),voice:p.voice,language:vars.language}:{model:p.model,text:String(text),language:vars.language};
+        if(type==='gemini'&&kind==='tts'&&vars.format){
+            const formats={mp3:['AUDIO_MP3','audio/mpeg'],opus:['AUDIO_OGG_OPUS','audio/ogg'],wav:['AUDIO_WAV','audio/wav'],pcm:['AUDIO_L16','audio/l16']},format=formats[vars.format];
+            if(!format&&!p.template)throw Error('Gemini không có preset cho định dạng này; chọn Tự động hoặc dùng JSON Body');
+            if(format){if(interactions)body.response_format={type:'audio',mime_type:format[1],sample_rate:Number(p.sampleRate)||24000};else body.generationConfig.responseFormat={audio:{mimeType:format[0],sampleRate:Number(p.sampleRate)||24000}};}
+        }
+        if(p.template&&String(p.template).trim())body=serviceTemplate(serviceJson(p.template,'JSON Body'),vars);
+        const custom=serviceJson(p.headers||'{}','Headers');if(!custom||Array.isArray(custom)||typeof custom!=='object')throw Error('Headers phải là JSON object');
+        for(const [k,v] of Object.entries(custom)){
+            const previous=Object.keys(headers).find(x=>x.toLowerCase()===k.toLowerCase());if(previous)delete headers[previous];
+            if(v!==null&&v!=='')headers[k]=String(serviceTemplate(v,vars));
+        }
+        const method=String(p.method||'POST').toUpperCase();if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
+        const data=method==='GET'?undefined:typeof body==='string'?body:JSON.stringify(body);
+        return {url:serviceProxyUrl(p,endpoint),endpoint,method,headers,data,body,kind,responseType:p.responseType||'auto',responsePath:p.responsePath||''};
+    }
+    function serviceRequestPreview(p,kind,text){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'');return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
+    function serviceAbortError(){const e=Error('Aborted');e.name='AbortError';return e;}
+    function serviceWithSlot(p,text,signal,run){
+        if(signal?.aborted)return Promise.reject(serviceAbortError());
+        const id=p.serviceId+'|'+p.id,limits=p.limits||{},rpm=Math.max(0,Number(limits.rpm)||0),tpm=Math.max(0,Number(limits.tpm)||0),concurrency=Math.max(1,Number(limits.concurrency)||4),tokens=Math.max(1,Math.ceil(String(text).length/4));
+        if(tpm&&tokens>tpm)return Promise.reject(Error('Nội dung vượt TPM đã đặt (ước lượng token); tăng giới hạn hoặc giảm batch'));
+        let queue=serviceQueues.get(id);if(!queue){queue={active:0,jobs:[],history:[],timer:null};serviceQueues.set(id,queue);}
+        return new Promise((resolve,reject)=>{
+            const job={provider:p,started:false,signal,run,resolve,reject,rpm,tpm,concurrency,tokens,abort:null};
+            job.abort=()=>{if(job.started)return;const index=queue.jobs.indexOf(job);if(index>=0)queue.jobs.splice(index,1);signal?.removeEventListener('abort',job.abort);reject(serviceAbortError());serviceDrain(queue,p);};
+            signal?.addEventListener('abort',job.abort,{once:true});queue.jobs.push(job);serviceDrain(queue,p);
+        });
+    }
+    function serviceDrain(queue,p){
+        clearTimeout(queue.timer);queue.timer=null;
+        const now=Date.now();queue.history=queue.history.filter(x=>now-x.time<60000);
+        while(queue.jobs.length){
+            const job=queue.jobs[0];if(job.signal?.aborted){queue.jobs.shift();job.signal.removeEventListener('abort',job.abort);job.reject(serviceAbortError());continue;}
+            if(queue.active>=job.concurrency)return;
+            if(job.rpm&&queue.history.length>=job.rpm||job.tpm&&queue.history.reduce((n,x)=>n+x.tokens,0)+job.tokens>job.tpm){
+                queue.timer=setTimeout(()=>serviceDrain(queue,p),Math.max(1,Math.min(60000,60001-(now-(queue.history[0]?.time||now)))));return;
+            }
+            queue.jobs.shift();job.started=true;queue.active++;job.signal?.removeEventListener('abort',job.abort);
+            const charge={time:Date.now(),tokens:job.tokens};queue.history.push(charge);
+            const provider=job.provider,keys=serviceKeys(provider),cursor=serviceKeyCursor.get(provider.serviceId||provider.id)||0,key=keys.length?keys[cursor%keys.length]:'';
+            if(keys.length)serviceKeyCursor.set(provider.serviceId||provider.id,cursor+1);
+            Promise.resolve().then(()=>job.run(key,charge)).then(job.resolve,job.reject).finally(()=>{queue.active--;serviceDrain(queue,p);});
+        }
+    }
+    function serviceArrayBuffer(value){if(Object.prototype.toString.call(value)==='[object ArrayBuffer]')return value;if(ArrayBuffer.isView(value))return value.buffer.slice(value.byteOffset,value.byteOffset+value.byteLength);return null;}
+    function serviceResponseText(r,limit=serviceTextLimit){let text;try{text=r.responseText;}catch{}if(typeof text==='string'&&text)return text;const bytes=serviceArrayBuffer(r.response);if(bytes)return new TextDecoder().decode(bytes.slice(0,limit));return typeof r.response==='string'?r.response:'';}
+    function serviceContentType(r){return String(r.responseHeaders||'').match(/^content-type:\s*([^\r\n]+)/im)?.[1]?.trim()||'';}
+    function serviceFailure(r,p){const raw=serviceResponseText(r);let message=raw;try{const j=JSON.parse(raw);message=j.error?.message||j.error_description||j.message||raw;}catch{}return serviceRedact('HTTP '+r.status+(message?' · '+String(message).replace(/<[^>]+>/g,' ').replace(/\s+/g,' '):''),p).slice(0,700);}
+    function serviceHttp(p,request,signal,binary=false){return new Promise((resolve,reject)=>{
+        let req,done=false,timer;const timeout=Math.max(1000,Math.min(300000,Number(p.limits?.timeoutMs)||60000));
+        const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(value);};
+        const abort=()=>{finish(serviceAbortError());req?.abort?.();};if(signal?.aborted)return abort();signal?.addEventListener('abort',abort,{once:true});
+        const expire=()=>{finish(Error('Timeout sau '+Math.round(timeout/1000)+' giây'));req?.abort?.();};timer=setTimeout(expire,timeout+1000);
+        try{req=GM_xmlhttpRequest({method:request.method,url:request.url,headers:request.headers,data:request.data,anonymous:true,redirect:'error',responseType:binary?'arraybuffer':'text',timeout,
+            onload:r=>{if(done)return;if(r.status<200||r.status>=300)return finish(Error(serviceFailure(r,p)));const bytes=serviceArrayBuffer(r.response);if(bytes?.byteLength>(binary?serviceAudioLimit*1.5:serviceTextLimit)||!binary&&serviceResponseText(r).length>serviceTextLimit)return finish(Error('Phản hồi quá lớn'));finish(null,r);},
+            onerror:()=>finish(Error('Network error: kiểm tra endpoint, proxy và quyền kết nối của userscript')),ontimeout:expire,onabort:()=>finish(serviceAbortError())});}
+        catch(e){finish(Error(serviceRedact(e.message||String(e),p)));}
+    });}
+    function servicePath(object,path){
+        if(!path)return object;const normalized=String(path).replace(/^\$\.?/,'').replace(/\[(\d+)\]/g,'.$1');
+        if(!/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(normalized))throw Error('Response path dùng dạng data.audio hoặc candidates[0].content.parts[0].inlineData.data');
+        let value=object;for(const part of normalized.split('.')){if(['__proto__','constructor','prototype'].includes(part))throw Error('Response path không hợp lệ');if(value==null||!Object.hasOwn(value,part))return undefined;value=value[part];}return value;
+    }
+    function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
+    function serviceInteractionParts(json){return (json.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]);}
+    async function requestServiceText(p,input,signal){return serviceWithSlot(p,input,signal,async(key,charge)=>{
+        const started=performance.now(),request=serviceBuildRequest(p,'translation',input,key),r=await serviceHttp(p,request,signal);let text,raw=serviceResponseText(r),usage;
+        const mode=request.responseType==='auto'?(p.type==='stv'||p.type==='http'&&!/^\s*[{\[]/.test(raw)&&!/json/i.test(serviceContentType(r))?'text':'json'):request.responseType;
+        if(mode==='text')text=raw;
+        else{const parsed=serviceParseJson(r,p),j=parsed.json;usage=j.usage?.total_tokens||j.usageMetadata?.totalTokenCount;
+            if(request.responsePath)text=servicePath(j,request.responsePath);
+            else if(p.type==='gemini')text=j.candidates?.[0]?.content?.parts?.filter(x=>typeof x.text==='string'&&!x.thought).map(x=>x.text).join('')||serviceInteractionParts(j).filter(x=>x.type==='text').map(x=>x.text).join('');
+            else text=j.choices?.[0]?.message?.content??j.text??j.translation;
+            if(Array.isArray(text))text=text.filter(x=>x.type==='text'||x.type==='output_text').map(x=>x.text||'').join('');
+        }
+        if(typeof text!=='string'||!text.trim()||/<\/?(?:html|body|script)\b/i.test(text))throw Error('Không tìm thấy văn bản trong phản hồi; kiểm tra response path');
+        if(Number.isFinite(usage)&&usage>0)charge.tokens=usage;
+        return {text:serviceRedact(text,p),raw:serviceRedact(raw,p),diagnostics:serviceRedact({provider:p.id,latencyMs:Math.round(performance.now()-started),status:r.status,requestPayload:request.data,endpoint:request.endpoint,contextSent:false},p)};
+    });}
+    function requestServiceTextCallback(p,input,callback){const ctrl=new AbortController();requestServiceText(p,input,ctrl.signal).then(r=>{if(!ctrl.signal.aborted)callback(null,r.text,r.raw,r.diagnostics);},e=>{if(!ctrl.signal.aborted)callback(serviceRedact(e.message,p),null,'',{provider:p.id,contextSent:false});});return {abort(){ctrl.abort();}};}
+    function serviceBase64(value){
+        if(typeof value!=='string'||!value.trim())throw Error('Response path không chứa Base64 audio');
+        let mime='',encoded=value.trim();const data=encoded.match(/^data:([^;,]+);base64,([\s\S]*)$/i);if(data){mime=data[1];encoded=data[2];}
+        encoded=encoded.replace(/\s/g,'');if(encoded.length>Math.ceil(serviceAudioLimit*4/3)+4)throw Error('Audio vượt 32 MB');
+        if(!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)||encoded.length%4===1)throw Error('Base64 audio không hợp lệ');
+        let decoded;try{decoded=atob(encoded);}catch{throw Error('Base64 audio không hợp lệ');}
+        const bytes=new Uint8Array(decoded.length);for(let i=0;i<decoded.length;i++)bytes[i]=decoded.charCodeAt(i);return {bytes,mime};
+    }
+    function serviceAudioSignature(bytes){const ascii=(a,b)=>String.fromCharCode(...bytes.subarray(a,b));if(ascii(0,4)==='RIFF'&&ascii(8,12)==='WAVE')return 'audio/wav';if(ascii(0,4)==='OggS')return 'audio/ogg';if(ascii(0,4)==='fLaC')return 'audio/flac';if(ascii(0,3)==='ID3'||bytes[0]===255&&(bytes[1]&224)===224)return 'audio/mpeg';if(ascii(4,8)==='ftyp')return 'audio/mp4';return '';}
+    function servicePcmWav(bytes,p,mime=''){
+        const rate=Number(mime.match(/(?:rate|samplerate)=(\d+)/i)?.[1]||p.sampleRate||24000),channels=Number(mime.match(/channels=(\d+)/i)?.[1]||p.channels||1),bits=Number(p.pcmBits||16);
+        if(bits!==16)throw Error('PCM hiện hỗ trợ 16-bit; chọn đúng định dạng audio');
+        if(!Number.isInteger(rate)||rate<8000||rate>192000||!Number.isInteger(channels)||channels<1||channels>8||bytes.length%(channels*2))throw Error('PCM sample rate, channels hoặc số byte không hợp lệ');
+        const out=new Uint8Array(44+bytes.length),v=new DataView(out.buffer),write=(offset,value)=>{for(let i=0;i<value.length;i++)out[offset+i]=value.charCodeAt(i);};
+        write(0,'RIFF');v.setUint32(4,36+bytes.length,true);write(8,'WAVE');write(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,channels,true);v.setUint32(24,rate,true);v.setUint32(28,rate*channels*2,true);v.setUint16(32,channels*2,true);v.setUint16(34,16,true);write(36,'data');v.setUint32(40,bytes.length,true);out.set(bytes,44);
+        if(p.pcmEndian==='big')for(let i=44;i<out.length;i+=2){const b=out[i];out[i]=out[i+1];out[i+1]=b;}
+        return new Blob([out],{type:'audio/wav'});
+    }
+    function serviceAudioBlob(bytes,p,mime='',forcePcm=false){
+        if(!bytes?.length||bytes.length>serviceAudioLimit)throw Error('Audio trống hoặc vượt 32 MB');
+        const signature=serviceAudioSignature(bytes);if(signature)return new Blob([bytes],{type:signature});
+        const prefix=new TextDecoder().decode(bytes.subarray(0,80)).trim();if(/^[{\[]\s*"|^<(!doctype|html|body|\?xml)/i.test(prefix)||/json|text\/|html/i.test(mime))throw Error('API trả về JSON/văn bản thay vì audio; kiểm tra parser và thông báo lỗi');
+        if(forcePcm||/audio\/(?:l16|pcm|raw)|pcm_s16/i.test(mime))return servicePcmWav(bytes,p,mime);
+        if(mime.toLowerCase().startsWith('audio/'))return new Blob([bytes],{type:mime.split(';')[0]});
+        throw Error('Không nhận diện được audio; chọn Base64, URL hoặc PCM đúng với API');
+    }
+    async function requestServiceAudio(p,text,signal){return serviceWithSlot(p,text,signal,async(key)=>{
+        const request=serviceBuildRequest(p,'tts',text,key),r=await serviceHttp(p,request,signal,true);let mode=request.responseType,parsed;
+        if(mode==='auto'){
+            const mime=serviceContentType(r),bytes=serviceArrayBuffer(r.response),prefix=bytes?new TextDecoder().decode(bytes.slice(0,40)).trim():'';
+            if(p.type==='gemini'||/json/i.test(mime)||/^[{\[]\s*"/.test(prefix)){
+                parsed=serviceParseJson(r,p,serviceAudioLimit*1.5);const j=parsed.json,value=request.responsePath?servicePath(j,request.responsePath):j.url||j.audio?.url||j.data?.url||j.audio||j.data||(typeof j==='string'?j:undefined);
+                mode=typeof value==='string'&&/^https?:\/\//.test(value)?'url':'base64';
+            }else mode=p.format==='pcm'?'pcm':'binary';
+        }
+        if(mode==='base64'||mode==='url'){
+            const {json}=parsed||serviceParseJson(r,p,serviceAudioLimit*1.5);let value,mime='';
+            if(request.responsePath){value=servicePath(json,request.responsePath);const parentPath=request.responsePath.replace(/(?:\.[^.]+|\[\d+\])$/,'');const parent=parentPath!==request.responsePath?servicePath(json,parentPath):json;mime=parent?.mimeType||parent?.mime_type||parent?.mime||'';}
+            else if(p.type==='gemini'){const audio=json.candidates?.[0]?.content?.parts?.map(x=>x.inlineData||x.inline_data).find(x=>x?.data)||serviceInteractionParts(json).filter(x=>x.type==='audio').at(-1)||json.output_audio;value=audio?.data;mime=audio?.mimeType||audio?.mime_type||'';}
+            else value=mode==='url'?(json.url||json.audio?.url||json.data?.url||json.audio||json.data||(typeof json==='string'?json:undefined)):(json.audio?.data||json.data?.audio||json.audio||json.data||(typeof json==='string'?json:undefined));
+            if(mode==='url'){
+                if(typeof value!=='string'||!value)throw Error('Response path không chứa URL audio');const url=serviceUrl(value).href;
+                // A returned CDN URL receives no provider credentials, even on a different origin.
+                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined},signal,true),bytes=serviceArrayBuffer(audio.response);
+                return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,serviceContentType(audio)||p.audioMime||'');
+            }
+            const decoded=serviceBase64(value);mime=decoded.mime||mime||p.audioMime||'';
+            return serviceAudioBlob(decoded.bytes,p,mime,p.format==='pcm'||!mime&&p.type==='gemini');
+        }
+        const bytes=serviceArrayBuffer(r.response),mime=serviceContentType(r)||p.audioMime||'';
+        if(/json/.test(mime)){const {json}=serviceParseJson(r,p);throw Error(serviceRedact(json.message||'API trả JSON; chọn parser Base64 hoặc URL audio',p));}
+        return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,mime,mode==='pcm'||p.format==='pcm');
+    });}

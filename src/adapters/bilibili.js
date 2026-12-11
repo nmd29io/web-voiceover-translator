@@ -4,6 +4,7 @@
     const SUB_HOST = 'https://aisubtitle.hdslb.com';
 
     // Runtime state
+    const subtitleCaptureListeners=new Set();
     const store = {
         key: '',        // Current video identity (bvid|p), used to validate captured data.
         cid: null,
@@ -97,6 +98,7 @@
         Object.assign(store,{key,cid:d.cid,bvid:d.bvid,aid:d.aid});
         store.list=mergeSubs(store.list,subs.map(t=>({...t,identity:{bvid:d.bvid,cid:d.cid,aid:d.aid},source:'Network'})));
         updateStatusByCapture();
+        for(const fn of subtitleCaptureListeners)try{fn();}catch{}
     }
     /** Hook page fetch. */
     (function hookFetch() {
@@ -301,6 +303,7 @@
 
     const bilibiliAdapter = {
         id: 'bilibili',
+        subscribe:fn=>{subtitleCaptureListeners.add(fn);return()=>subtitleCaptureListeners.delete(fn);},
         key: bilibiliKey,
         selectVideo:()=>document.querySelector('.bpx-player-video-wrap video')||document.querySelector('video'),
         describe:info=>`${info.title} | ${info.bvid} | CID: ${info.cid} | P${info.p}`,
@@ -328,7 +331,7 @@
             if (same()) captured = mergeSubs(store.list, captured);
             let tracks = mergeSubs(captured, apiList);
             tracks=tracks.filter(t=>t.identity?.bvid===info.bvid && String(t.identity.cid)===String(info.cid));
-            return tracks;
+            return tracks.map(t=>({...t,uid:'bilibili:'+subKey(t),revision:normalizeUrl(t.subtitle_url)}));
         },
         async getCues(track, info) {
             if (!info || track?.identity?.bvid!==info.bvid || String(track.identity.cid)!==String(info.cid)) throw Error('Subtitle identity mismatch');
@@ -337,4 +340,5 @@
             return body.map((s,id)=>({id,start:Number(s.from),end:Number(s.to),text:String(s.content||'').trim()}));
         }
     };
+
 

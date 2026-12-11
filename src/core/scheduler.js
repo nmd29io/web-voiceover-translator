@@ -1,17 +1,18 @@
     function tick() {
-        if(!video || !verified || verified.key!==videoKey()) return;
-        const t=video.currentTime, now=performance.now(); if(now>=nextCaption){nextCaption=now+100; let lo=0,hi=segments.length-1,i=-1;
+        if(!video || !verified || verified.key!==videoKey()){restoreNativeCaptions();return;}
+        const t=video.currentTime, now=performance.now();syncNativeCaptions(); if(now>=nextCaption){nextCaption=now+100; let lo=0,hi=segments.length-1,i=-1;
         while(lo<=hi){const m=(lo+hi)>>1;if(segments[m].start<=t){i=m;lo=m+1;}else hi=m-1;}
         if(i>=0 && t>=segments[i].end)i=-1;
         const text=i<0||(!$('showMusic').checked&&isMusicCue(segments[i].text))?'':segments[i].text; let sl=0,sr=sentences.length-1,si=-1;while(sl<=sr){const m=(sl+sr)>>1;if(sentences[m].start<=t){si=m;sl=m+1;}else sr=m-1;}const sc=si>=0&&t<sentences[si].end?sentences[si]:null;const vi=$('translate').checked&&sc?translations.get(translationKey(sc)):null;if(overlay){const mode=$('subMode').value;const caption=mode==='zh'?text:mode==='both'?[text,vi].filter(Boolean).join('\n'):vi||text;if(overlay.textContent!==caption)overlay.textContent=caption;const display=$('subVisible').checked&&caption?'':'none';if(overlay.style.display!==display)overlay.style.display=display;}}
         if(now>=nextMetrics){$('debug').textContent=`Đã đọc: ${completed} | Quá hạn: ${skippedLate} | Thiếu audio khi phát: ${audioUnderruns} | Lỗi tạo audio: ${audioErrors} | Lỗi phát TTS: ${errors}`;
         }
-        if(!enabled||video.seeking){$('bufferDetail').textContent=enabled?'Đang tua':'TTS đang tắt';$('audioStats').textContent=enabled?'Đang tua':'TTS đang tắt';return;}
-        if(now>=nextAudio){nextAudio=now+250;audioPrefetch(t);}if(now>=nextTranslation){nextTranslation=now+500;prefetch(t);}
+        if(!video.seeking&&now>=nextTranslation){nextTranslation=now+500;prefetch(t);}
         if(now>=nextMetrics){nextMetrics=now+500;
-        $('bufferDetail').textContent=$('translate').checked?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size}`:'Translation off';
-        $('translationStatus').textContent=$('translate').checked?`${translations.size} cached | Batch: ${batchRequests} / Single: ${singleRequests} / Fallback: ${batchFallbacks}${translationError?' | '+translationError:''}`:'Translation off';
+            $('bufferDetail').textContent=$('translate').checked?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size} | Cached: ${translations.size} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}${translationError?' | Lỗi: '+translationError:''}`:'Dịch thuật đang tắt';
+            $('translationStatus').textContent=translationError||($('translate').checked?'Dịch thuật đang bật':'Dịch thuật đang tắt');
         }
+        if(!enabled||video.seeking){$('audioStats').textContent=enabled?'Đang tua':'TTS đang tắt';return;}
+        if(now>=nextAudio){nextAudio=now+250;audioPrefetch(t);}
         if(active && utterance && speechDeadline && now>speechDeadline && !video.paused && !buffering){stop();errors++;$('voiceStatus').textContent='System TTS timeout';}
         if(active){
             if(audioPlayer&&!video.paused&&!buffering&&!audioPlayer.paused&&audioPlayer.readyState>=2&&Number.isFinite(audioPlayer.duration)){const remaining=Math.max(0,audioPlayer.duration-audioPlayer.currentTime);const target=clamp(remaining/Math.max(.25,(active.end-t)/Math.max(.1,video.playbackRate)),minRate(),maxRate());if(target>audioPlayer.playbackRate+.05)audioPlayer.playbackRate=target;}

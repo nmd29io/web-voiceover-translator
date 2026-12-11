@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+const registrySource=await readFile(new URL('../src/services/registry.js',import.meta.url),'utf8');
+const transportSource=await readFile(new URL('../src/services/transport.js',import.meta.url),'utf8');
+const providerSources=await Promise.all(['config.js','custom.js','provider.js'].map(name=>readFile(new URL('../src/translation/'+name,import.meta.url),'utf8')));
+
+function registry(initial={},withTransport=false){
+    const storage=new Map(Object.entries(structuredClone(initial))),writes=[];
+    const context=vm.createContext({structuredClone,console,URL,URLSearchParams,GM_getValue:(key,fallback)=>storage.has(key)?structuredClone(storage.get(key)):fallback,GM_setValue:(key,value)=>{writes.push(key);storage.set(key,structuredClone(value));}});
+    vm.runInContext(registrySource+(withTransport?'\n'+transportSource:''),context);
+    const evaluate=code=>vm.runInContext(code,context);
+    const json=code=>JSON.parse(evaluate('JSON.stringify('+code+')'));
+    return {storage,writes,context,evaluate,json};
+}
+
+test('first load groups built-in Index models under one editable service',()=>{
+    const app=registry(),services=app.json('serviceRecords()');
+    assert.deepEqual(services.map(s=>s.id),['builtin:index','builtin:stv']);
+    assert.deepEqual(services[0].models.map(m=>m.id),['index','index9']);
+    assert.equal(app.json('serviceProviderFor("index9")').model,'Index-Translate-9B');
+    app.evaluate('const edited=serviceRecords();edited[0].endpoint="https://api.example/translate";edited[0].models[0].model="replacement";saveServiceRecords(edited)');
+    assert.equal(app.json('serviceProviderFor("index")').endpoint,'https://api.example/translate');
+    assert.equal(app.json('serviceProviderFor("index")').model,'replacement');
+});
+
+test('deleted defaults stay deleted after reload and an empty registry is valid',()=>{
+    const app=registry();app.evaluate('saveServiceRecords([])');
+    const reloaded=registry(Object.fromEntries(app.storage));
+    assert.deepEqual(reloaded.json('serviceRecords()'),[]);
+    assert.equal(reloaded.writes.length,0,'reload must not reseed defaults');
+});
+
+test('migration preserves existing provider IDs, credentials, voice and request template',()=>{
+    const oldChat={id:'custom:chat',name:'My chat',endpoint:'https://api.example/v1/chat/completions',apiKey:'user-chat-key',model:'model-a',revision:7};
+    const oldTts={id:'tts:voice',name:'Voice API',type:'http',endpoint:'https://voice.example/speak',apiKey:'user-voice-key',model:'voice-model',voice:'voice-a',format:'wav',template:'{"sentence":"{{text}}"}',revision:11};
+    const app=registry({'wv-custom-providers-v1':[oldChat],'wv-tts-providers-v1':[oldTts]});
+    assert.equal(app.json('serviceProviderFor("custom:chat")').apiKey,oldChat.apiKey);
+    const migrated=app.json('serviceProviderFor("tts:voice")');
+    assert.equal(migrated.voice,oldTts.voice);assert.equal(migrated.kind,'tts');assert.equal(migrated.format,'wav');
+    assert.deepEqual(JSON.parse(migrated.template),JSON.parse(oldTts.template));
+    assert.deepEqual(app.storage.get('wv-custom-providers-v1'),[oldChat]);
+    assert.deepEqual(app.storage.get('wv-tts-providers-v1'),[oldTts]);
+    assert.equal(app.storage.get('wv-services-v2').version,2);
+});
+
+test('one malformed legacy provider cannot erase valid migrated models or built-ins',()=>{
+    const old=[{id:'tts:broken',name:'Broken JSON',endpoint:'https://tts.example',type:'http',template:'{broken',apiKey:'keep-for-recovery'},{id:'tts:good',name:'Working',endpoint:'https://good.example/v1',model:'speech',voice:'voice',type:'openai',apiKey:'preserved-key'}];
+    const app=registry({'wv-tts-providers-v1':old});
+    assert.deepEqual(app.json('serviceProviders().map(p=>p.id)'),['index','index9','stv','tts:good']);
+    assert.equal(app.json('serviceProviderFor("tts:good")').apiKey,'preserved-key');
+    assert.deepEqual(app.storage.get('wv-tts-providers-v1'),old,'malformed legacy data remains intact for recovery');
+    assert.match(app.evaluate('serviceRegistryIssue'),/^1 mục cấu hình cũ/);
+    assert.equal(app.storage.get('wv-services-v2').migrationSkipped,1);
+    app.evaluate('saveServiceRecords([])');
+    const reloaded=registry(Object.fromEntries(app.storage));
+    assert.deepEqual(reloaded.json('serviceProviders()'),[],'legacy providers must not resurrect on reload');
+    assert.match(reloaded.evaluate('serviceRegistryIssue'),/^1 mục cấu hình cũ/);
+});
+
+test('invalid stored registry is not overwritten with defaults',()=>{
+    const original={version:99,services:[]},app=registry({'wv-services-v2':original});
+    assert.deepEqual(app.storage.get('wv-services-v2'),original);
+    assert.equal(app.writes.length,0);assert.match(app.evaluate('serviceRegistryIssue'),/Không đọc/);
+});
+
+test('duplicate model IDs fail atomically and do not notify listeners',()=>{
+    const app=registry(),before=app.json('serviceRecords()');
+    app.evaluate('let calls=0;onServiceRegistryChange(()=>calls++)');
+    assert.throws(()=>app.evaluate('const bad=serviceRecords();bad[1].models[0].id="index";saveServiceRecords(bad)'),/trùng/);
+    assert.deepEqual(app.json('serviceRecords()'),before);assert.equal(app.evaluate('calls'),0);
+});
+
+test('shared service can expose translation and TTS models without mixing credentials into model data',()=>{
+    const app=registry();
+    app.evaluate('saveServiceRecords([{id:"service:mixed",name:"Mixed",type:"openai",endpoint:"https://api.example/v1",apiKeys:[" key-a ","key-b","key-a"],models:[{id:"custom:chat",kind:"translation",name:"Chat",model:"m1"},{id:"tts:speak",kind:"tts",name:"Speech",model:"m2",voice:"voice-a"}]}])');
+    assert.equal(app.json('serviceProviders("translation")').length,1);
+    assert.equal(app.json('serviceProviders("tts")').length,1);
+    assert.deepEqual(app.json('serviceProviderFor("tts:speak").apiKeys'),['key-a','key-b']);
+    assert.equal(Object.hasOwn(app.json('serviceRecords()[0].models[0]'),'apiKey'),false);
+});
+
+test('reasoning is disabled unless model support is explicitly enabled',()=>{
+    const app=registry();
+    assert.equal(app.json('normalizeServiceModel({reasoning:"high"},"openai")').reasoning,'');
+    assert.equal(app.json('normalizeServiceModel({supportsReasoning:true,reasoning:"high"},"openai")').reasoning,'high');
+});
+
+test('services validate endpoint, proxy and headers before saving even without models',()=>{
+    const app=registry();
+    for(const endpoint of ['javascript:alert(1)','http://remote.example/api','https://user:pass@example.com/api','https://example.com/api#key']){
+        app.context.endpoint=endpoint;
+        assert.throws(()=>app.evaluate('saveServiceRecords([{name:"Bad URL",endpoint,models:[]}])'));
+    }
+    assert.throws(()=>app.evaluate('saveServiceRecords([{name:"Bad header",endpoint:"https://api.example",headers:"{\\\"X-Test\\\":{}}",models:[]}])'),/header/);
+    assert.throws(()=>app.evaluate('saveServiceRecords([{name:"Bad proxy",endpoint:"https://api.example",proxy:"https://proxy.example",models:[]}])'),/Proxy/);
+    assert.doesNotThrow(()=>app.evaluate('saveServiceRecords([{name:"Local",endpoint:"http://localhost:8080/api",models:[]}])'));
+});
+
+test('registry and transport coexist in one scope without JSON helper collisions',()=>{
+    const app=registry({},true);
+    app.evaluate('saveServiceRecords([{id:"service:a",name:"API",type:"openai",endpoint:"https://api.example/v1",headers:{"X-Test":"value"},models:[{id:"custom:a",name:"Model",kind:"translation",model:"a",template:{prompt:"{{text}}"}}]}])');
+    assert.equal(typeof app.json('serviceRecords()[0]').headers,'string');
+    assert.equal(typeof app.json('serviceRecords()[0].models[0]').template,'string');
+    const preview=app.json('serviceRequestPreview(serviceProviderFor("custom:a"),"translation","Hello")');
+    assert.equal(preview.headers['X-Test'],'value');assert.equal(preview.body.prompt,'Hello');
+    const names=[...registrySource.matchAll(/^    function (\w+)\(/gm),...transportSource.matchAll(/^    (?:async )?function (\w+)\(/gm)].map(match=>match[1]);
+    assert.equal(new Set(names).size,names.length,'top-level helper names must be unique in concatenated build');
+});
+
+test('translation routing never resurrects removed defaults or uses STV for incompatible languages',()=>{
+    const app=registry();
+    Object.assign(app.context,{localStorage:{getItem:()=>null,setItem:()=>{}},structuredClone,$:()=>({value:'',checked:false}),allowStv:()=>false});
+    vm.runInContext(providerSources.join('\n'),app.context);
+    assert.deepEqual(app.json('routeProviders("stv","index9",true)'),['index9']);
+    assert.deepEqual(app.json('routeProviders("stv","index9",false)'),[]);
+    app.evaluate('saveServiceRecords([])');
+    assert.deepEqual(app.json('routeProviders("index","stv",true)'),[]);
+});

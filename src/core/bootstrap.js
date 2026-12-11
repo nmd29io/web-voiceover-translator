@@ -1,7 +1,7 @@
 
 (function () {
     'use strict';
-    const VERSION = '0.1.26';
+    const VERSION = '0.1.27';
 
     // With @grant, the script runs in an isolated sandbox.
     // Use unsafeWindow to access page data and hook fetch/XHR.
@@ -37,3 +37,4 @@
     function sourceLanguage(){const t=tracks[Number($('tracks')?.value)];return t?.overrideLang||t?.detectedLang||normalizeLanguage(t?.lan);}
     function sameLanguage(){return sourceLanguage()!=='und'&&sourceLanguage()===targetLanguage();}
     function allowStv(){return sourceLanguage()==='zh'&&targetLanguage()==='vi';}
+

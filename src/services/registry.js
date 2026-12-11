@@ -1,0 +1,92 @@
+    // Shared service/model registry. Credentials stay in userscript storage.
+    const serviceStorageKey='wv-services-v2';
+    const serviceListeners=new Set();
+    let serviceRegistryIssue='',serviceMigrationSkipped=0,serviceRevision=Date.now();
+    const serviceClone=value=>JSON.parse(JSON.stringify(value));
+    const serviceId=prefix=>prefix+':'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
+    const nextServiceRevision=()=>++serviceRevision;
+    function serviceNumber(value,fallback,min,max){const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;}
+    function serviceRegistryJson(value,label){
+        if(value==null||value==='')return '';
+        let data;try{data=typeof value==='string'?JSON.parse(value):value;}catch{throw Error(label+' phải là JSON hợp lệ');}
+        if(!data||typeof data!=='object'||Array.isArray(data))throw Error(label+' phải là JSON object');
+        return JSON.stringify(data,null,2);
+    }
+    function serviceRegistryUrl(value){
+        let url;try{url=new URL(String(value).replace(/\{\{(?:model|apiKey|language)\}\}/g,'value'));}catch{throw Error('API Endpoint hoặc proxy không phải URL hợp lệ');}
+        if(url.username||url.password||url.hash)throw Error('URL không được chứa tài khoản hoặc fragment');
+        if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error('Dùng HTTPS hoặc HTTP localhost');
+        return url;
+    }
+    function normalizeServiceModel(source,type){
+        const kind=source.kind==='tts'?'tts':'translation',limits=source.limits||{},prompts=source.prompts||{};
+        if(type==='stv'&&kind!=='translation')throw Error('Sáng Tác Việt chỉ hỗ trợ dịch thuật');
+        const model={id:String(source.id||serviceId(kind==='tts'?'tts':'custom')),name:String(source.name||source.model||'Model').trim().slice(0,100),kind,model:String(source.model||'').trim().slice(0,250),voice:String(source.voice||'').trim().slice(0,200),format:['auto','mp3','wav','opus','pcm','aac','flac'].includes(source.format)?source.format:'auto',template:serviceRegistryJson(source.template,'JSON Body'),responseType:String(source.responseType||'auto'),responsePath:String(source.responsePath||'').trim(),audioMime:String(source.audioMime||''),sampleRate:serviceNumber(source.sampleRate,24000,8000,192000),channels:serviceNumber(source.channels,1,1,8),prompts:{single:String(prompts.single||''),batch:String(prompts.batch||''),tts:String(prompts.tts||'')},limits:{rpm:serviceNumber(limits.rpm,0,0,1000000),tpm:serviceNumber(limits.tpm,0,0,1000000000),concurrency:serviceNumber(limits.concurrency,2,1,32),timeoutMs:serviceNumber(limits.timeoutMs,30000,1000,300000)},supportsReasoning:!!source.supportsReasoning,reasoning:source.supportsReasoning?String(source.reasoning||'').trim():'',revision:source.revision||nextServiceRevision()};
+        if(!model.name)throw Error('Nhập tên model');
+        return model;
+    }
+    function normalizeServiceRecord(source){
+        const type=['openai','gemini','http','stv'].includes(source.type)?source.type:'openai';
+        const keys=Array.isArray(source.apiKeys)?source.apiKeys:source.apiKey?[source.apiKey]:[];
+        const record={id:String(source.id||serviceId('service')),name:String(source.name||'').trim().slice(0,100),type,endpoint:String(source.endpoint||'').trim(),apiKeys:[...new Set(keys.map(x=>String(x).trim()).filter(Boolean))],keyRequired:!!source.keyRequired,proxy:String(source.proxy||'').trim(),headers:serviceRegistryJson(source.headers,'Headers'),method:String(source.method||'POST').toUpperCase(),models:(source.models||[]).map(m=>normalizeServiceModel(m,type)),revision:source.revision||nextServiceRevision()};
+        if(!record.name)throw Error('Nhập tên dịch vụ');
+        if(!record.endpoint)throw Error('Nhập API Endpoint');
+        serviceRegistryUrl(record.endpoint);
+        if(record.proxy){if(!record.proxy.includes('{{url}}'))throw Error('Proxy cần chứa {{url}}');serviceRegistryUrl(record.proxy.replace(/\{\{url\}\}/g,encodeURIComponent('https://example.com/')));}
+        if(!['POST','GET','PUT','PATCH','DELETE'].includes(record.method))throw Error('HTTP method không được hỗ trợ');
+        for(const [key,value] of Object.entries(record.headers?JSON.parse(record.headers):{})){
+            if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key))throw Error('Tên header không hợp lệ');
+            if(value!==null&&!['string','number','boolean'].includes(typeof value))throw Error('Giá trị header phải là chuỗi hoặc null');
+            if(/[\r\n]/.test(String(value)))throw Error('Header không được chứa ký tự xuống dòng');
+        }
+        return record;
+    }
+    function defaultServiceRecords(){return [
+        {id:'builtin:index',name:'Index Translate',type:'openai',endpoint:'https://index-translate.bilibili.com/v1/chat/completions',models:[{id:'index',name:'Index 35B',model:'Index-Translate-35B-A3B',kind:'translation'},{id:'index9',name:'Index 9B',model:'Index-Translate-9B',kind:'translation'}]},
+        {id:'builtin:stv',name:'Sáng Tác Việt',type:'stv',endpoint:'https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese',models:[{id:'stv',name:'Trung → Việt',kind:'translation',responseType:'auto',limits:{timeoutMs:10000}}]}
+    ];}
+    function serviceMigrationNotice(){return serviceMigrationSkipped?serviceMigrationSkipped+' mục cấu hình cũ không hợp lệ chưa được chuyển đổi. Dữ liệu cũ vẫn được giữ để khôi phục.':'';}
+    function migrateServiceRecords(){
+        const records=defaultServiceRecords().map(normalizeServiceRecord),modelIds=new Set(records.flatMap(s=>s.models.map(m=>m.id)));
+        for(const [key,kind] of [['wv-custom-providers-v1','translation'],['wv-tts-providers-v1','tts']]){
+            let old;try{old=GM_getValue(key,[]);}catch{serviceMigrationSkipped++;continue;}
+            if(!Array.isArray(old)){serviceMigrationSkipped++;continue;}
+            for(const p of old){
+                try{
+                    if(!p||typeof p.id!=='string'||!p.id||typeof p.endpoint!=='string'||!p.endpoint.trim()||modelIds.has(p.id))throw Error('Invalid legacy entry');
+                    const type=p.type==='gemini'?'gemini':p.type==='http'?'http':'openai';
+                    const migrated=normalizeServiceRecord({id:'migrated:'+p.id,name:p.name||p.model||'Dịch vụ',type,endpoint:p.endpoint,apiKeys:p.apiKeys||[p.apiKey||''],keyRequired:!!p.keyRequired,proxy:p.proxy||'',headers:p.headers||'',method:p.method||'POST',revision:p.revision,models:[{...p,kind,name:p.model||p.name||'Model',responseType:p.responseType||'auto'}]});
+                    records.push(migrated);modelIds.add(p.id);
+                }catch{serviceMigrationSkipped++;}
+            }
+        }
+        return records;
+    }
+    function validateServiceRecords(records){
+        if(!Array.isArray(records))throw Error('Danh sách dịch vụ không hợp lệ');
+        const next=records.map(normalizeServiceRecord),services=new Set(),models=new Set();
+        for(const service of next){if(services.has(service.id))throw Error('ID dịch vụ bị trùng');services.add(service.id);for(const model of service.models){if(models.has(model.id))throw Error('ID model bị trùng');models.add(model.id);}}
+        return next;
+    }
+    let services=[];
+    try{
+        const saved=GM_getValue(serviceStorageKey,null);
+        if(saved!==null){
+            if(saved?.version!==2||!Array.isArray(saved.services))throw Error('Không đọc được cấu hình dịch vụ đã lưu');
+            services=validateServiceRecords(saved.services);serviceMigrationSkipped=serviceNumber(saved.migrationSkipped,0,0,1000000);serviceRegistryIssue=serviceMigrationNotice();
+        }else{
+            services=migrateServiceRecords();serviceRegistryIssue=serviceMigrationNotice();
+            try{GM_setValue(serviceStorageKey,{version:2,services,migrationSkipped:serviceMigrationSkipped});}catch{serviceRegistryIssue=[serviceRegistryIssue,'Chưa lưu được cấu hình đã chuyển đổi; cấu hình cũ vẫn được giữ.'].filter(Boolean).join(' ');}
+        }
+    }catch(e){serviceRegistryIssue=e.message;}
+    function serviceRecords(){return serviceClone(services);}
+    function flattenServiceModel(service,model){return {...service,...model,id:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};}
+    function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||model.kind===kind).map(model=>flattenServiceModel(service,model)));}
+    function serviceProviderFor(id){return serviceProviders().find(model=>model.id===id);}
+    function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
+    function saveServiceRecords(records){
+        const next=validateServiceRecords(records);
+        GM_setValue(serviceStorageKey,{version:2,services:next,migrationSkipped:serviceMigrationSkipped});
+        services=next;serviceRegistryIssue=serviceMigrationNotice();
+        for(const listener of serviceListeners){try{listener();}catch(e){console.warn('[Web Voice-over] Không cập nhật được giao diện dịch vụ:',e?.message||'Error');}}
+    }

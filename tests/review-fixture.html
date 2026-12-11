@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Web Voice-over · review fixture</title>
+<style>
+  body{margin:0;padding:24px;background:#13151a;color:#ddd;font:14px Arial}
+  main{max-width:960px;margin:auto}.plyr{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(140deg,#263744,#121c27)}
+  video{display:block;width:100%;height:100%;background:transparent}.plyr__captions{position:absolute;bottom:55px;left:15%;right:15%;text-align:center;color:white}
+  #fixture-controls{display:flex;gap:8px;margin:12px 0}button,input{padding:8px;font:inherit}small{color:#9da8b6}
+</style>
+<main>
+  <h1>Kiểm tra phụ đề và thuyết minh</h1>
+  <div class="plyr"><video id="fixture-video" controls muted></video><div class="plyr__captions">Phụ đề gốc của player</div></div>
+  <div id="fixture-controls"><button id="add-track">Thêm nguồn phụ đề đến muộn</button><button id="network-track">Nhận phụ đề qua mạng</button><input id="outside-editor" placeholder="Ô nhập bên ngoài script"></div>
+  <small>Fixture dùng phản hồi API giả lập. Không gửi nội dung hoặc API key đến dịch vụ bên ngoài.</small>
+</main>
+<script>
+  window.__fixture={requests:[],keys:[],aborts:0};
+  if(!localStorage.getItem('fixture-seeded')){
+    localStorage.setItem('fixture-seeded','1');
+    localStorage.setItem('fixture-gm',JSON.stringify({
+      'wv-custom-providers-v1':[{id:'custom:legacy',name:'Dịch thử cũ',endpoint:'https://translation.invalid/v1/chat/completions',apiKey:'fixture-translation-key',model:'fixture-chat',revision:1}],
+      'wv-tts-providers-v1':[{id:'tts:legacy',name:'Giọng thử cũ',type:'openai',endpoint:'https://voice.invalid/v1/audio/speech',apiKey:'fixture-tts-key',model:'fixture-voice',voice:'fixture-speaker',format:'wav',revision:1}]
+    }));
+    localStorage.setItem('bili-ai-primaryProvider','custom:legacy');
+    localStorage.setItem('bili-ai-engine','tts:legacy');
+    localStorage.setItem('bili-ai-translate','true');
+    localStorage.setItem('bili-ai-enabled','false');
+  }
+  window.GM_getValue=(key,fallback)=>Object.hasOwn(JSON.parse(localStorage.getItem('fixture-gm')||'{}'),key)?JSON.parse(localStorage.getItem('fixture-gm')||'{}')[key]:fallback;
+  window.GM_setValue=(key,value)=>{const store=JSON.parse(localStorage.getItem('fixture-gm')||'{}');store[key]=value;localStorage.setItem('fixture-gm',JSON.stringify(store));};
+  window.unsafeWindow=window;
+  window.GM_xmlhttpRequest=options=>{
+    const record={url:options.url,headers:options.headers,data:options.data,responseType:options.responseType};__fixture.requests.push(record);
+    const timer=setTimeout(()=>{
+      if(options.responseType==='arraybuffer'){
+        const length=4800,bytes=new Uint8Array(44+length),view=new DataView(bytes.buffer),put=(offset,text)=>{for(let i=0;i<text.length;i++)bytes[offset+i]=text.charCodeAt(i);};
+        put(0,'RIFF');view.setUint32(4,36+length,true);put(8,'WAVE');put(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,24000,true);view.setUint32(28,48000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);put(36,'data');view.setUint32(40,length,true);
+        options.onload?.({status:200,response:bytes.buffer,responseHeaders:'Content-Type: audio/wav'});
+      }else{
+        let payload;try{payload=JSON.parse(options.data);}catch{payload={};}
+        const input=payload.messages?.[0]?.content||payload.contents?.[0]?.parts?.[0]?.text||payload.text||'';
+        const target=input.split('TARGET:\n').at(-1),ids=[...target.matchAll(/^\[(\d+)\]/gm)].map(match=>match[1]);
+        const text=ids.length?ids.map(id=>'['+id+'] Bản dịch thử '+id).join('\n'):'Bản dịch thử thành công';
+        options.onload?.({status:200,responseText:JSON.stringify({choices:[{message:{content:text}}]}),responseHeaders:'Content-Type: application/json'});
+      }
+    },35);
+    return {abort(){clearTimeout(timer);__fixture.aborts++;options.onabort?.();}};
+  };
+</script>
+<script src="/dist/web-voiceover-translator-preview.user.js"></script>
+<script>
+  // Installed after the userscript, as on a document-start userscript page.
+  for(const type of ['keydown','keyup','keypress'])window.addEventListener(type,event=>__fixture.keys.push({type,key:event.key}),true);
+  document.querySelector('#add-track').onclick=()=>{
+    const track=document.querySelector('video').addTextTrack('subtitles','English source','en');
+    track.addCue(new VTTCue(0,8,'Hello, this subtitle arrived after the player.'));
+    track.addCue(new VTTCue(10,18,'Translation must continue when speech is disabled.'));
+    track.mode='showing';
+  };
+  document.querySelector('#network-track').onclick=()=>fetch('/tests/fixture.vtt?lang=en&label=Network%20English');
+</script>
+</html>
