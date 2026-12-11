@@ -38,7 +38,7 @@
     }
     function plainContext(data){
         const styleHints={xianxia:'Use natural Vietnamese fantasy terminology and appropriate kinship titles; avoid modern slang.',wuxia:'Use Vietnamese martial-arts terminology and appropriate forms of address.',historical:'Use period-appropriate Vietnamese forms of address; avoid modern slang.',modern:'Use natural contemporary Vietnamese.',technical:'Preserve technical terminology.',literal:'Stay close to the source.',auto:'Match the setting and character relationships.'};
-        const m=data.metadata||{};return ['STYLE: '+data.style+' — '+(styleHints[data.style]||styleHints.auto),'TITLE: '+(m.title||''),'TAGS: '+(m.tags||[]).join(', '),'DESCRIPTION: '+(m.description||''),'PREVIOUS CONTEXT (reference only):',...(data.previous||[]),'PREVIOUS TRANSLATIONS (reference only):',...(data.previousTranslated||[]).map(x=>x.source+' => '+x.target),'NEXT CONTEXT (reference only):',...(data.next||[])].join('\n');
+        const m=data.metadata||{};return ['STYLE: '+data.style+' — '+(styleHints[data.style]||styleHints.auto).replace(/Vietnamese/g,languageName(targetLanguage(),'en')),'TITLE: '+(m.title||''),'TAGS: '+(m.tags||[]).join(', '),'DESCRIPTION: '+(m.description||''),'PREVIOUS CONTEXT (reference only):',...(data.previous||[]),'PREVIOUS TRANSLATIONS (reference only):',...(data.previousTranslated||[]).map(x=>x.source+' => '+x.target),'NEXT CONTEXT (reference only):',...(data.next||[])].join('\n');
     }
     function contextData(group){
         const cfg=contextConfig,i=group[0].contextIndex,j=group[group.length-1].contextIndex;
@@ -48,7 +48,7 @@
         return {metadata,previous,next,style:cfg.style};
     }
     let keyMemo=new WeakMap();
-    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,customFor(provider('primaryProvider'))?.revision,customFor(provider('fallbackProvider'))?.revision,mediaInfo?.key,tracks[Number($('tracks').value)]?.lan,c.contextIndex,c.text,(usesChat(provider('primaryProvider'))||($('fallbackEnabled').checked&&usesChat(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
+    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,customFor(provider('primaryProvider'))?.revision,customFor(provider('fallbackProvider'))?.revision,mediaInfo?.key,sourceLanguage(),targetLanguage(),c.contextIndex,c.text,(usesChat(provider('primaryProvider'))||($('fallbackEnabled').checked&&usesChat(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
     function translatedContext(c){return sentences.slice(Math.max(0,c.contextIndex-3),c.contextIndex).map(x=>({source:x.text,target:translations.get(translationKey(x))})).filter(x=>x.target);}
     function applyContext(){
         contextConfig={auto:$('contextAuto').checked,prev:Number($('contextPrev').value),next:Number($('contextNext').value),style:$('contextStyle').value};
@@ -56,7 +56,8 @@
     }
     const providerSamples={};const retryCues=new Map();
     function sample(name,ms){const a=providerSamples[name]||(providerSamples[name]=[]);a.push(ms);if(a.length>500)a.shift();}
-    function routeProviders(main,fallback,on){return on&&main!==fallback?[main,fallback]:[main];}
+    function routeProviders(main,fallback,on){const requested=on&&main!==fallback?[main,fallback]:[main],available=requested.filter(p=>p!=='stv'||allowStv());return available.length?available:['index'];}
+    function activeTranslationPrompt(template){const target=languageName(targetLanguage(),'en'),source=sourceLanguage()==='und'?'auto-detect the source language':languageName(sourceLanguage(),'en');return template.replace(/\{\{targetLanguage\}\}/g,target).replace(/\{\{sourceLanguage\}\}/g,source).replace(/\bVietnamese\b/gi,target)+'\nTranslate from '+source+' into '+target+' ('+targetLanguage()+'). Output in that target language.';}
     function requestProvider(p,input,callback){
         const custom=customFor(p);if(custom)return requestCustomChat(custom,input,callback);if(!['index','index9','stv'].includes(p)){callback('Unknown provider',null,'',{provider:p});return {abort(){}};}
         const index=isIndex(p),timeout=index?20000:3000,start=performance.now();
@@ -78,13 +79,13 @@
     function translate(c,size=1){
         if(!c||!verified||verified.key!==videoKey()||new Set(pending.values()).size>=bufferConfig.translationParallel)return;
         const now=Date.now(),eligible=x=>{const k=translationKey(x);return !translations.has(k)&&!pending.has(k)&&(retryCues.get(k)||0)<=now;};if(!eligible(c))return;
-        const group=sentences.slice(c.contextIndex,Math.max(c.contextIndex+1,sharedEnd(cueStart(video.currentTime)))).filter(eligible).slice(0,Math.min(size,bufferConfig.batchMax));if(!group.length)return;
+        const group=sentences.slice(c.contextIndex,Math.max(c.contextIndex+1,sharedEnd(cueStart(video.currentTime)))).filter(eligible).slice(0,Math.min(size,bufferConfig.batchMax));if(!group.length)return;if(sameLanguage()){group.forEach(x=>remember(translationKey(x),x.text));nextAudio=nextTranslation=0;return;}
         const epoch=translationEpoch,route=videoKey(),keys=group.map(translationKey),job={abort:null};keys.forEach(k=>pending.set(k,job));
         const valid=()=>epoch===translationEpoch&&route===videoKey()&&verified?.key===route;let handles=[],closed=false;job.abort=()=>{closed=true;handles.forEach(h=>h.abort());};
         const providers=routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked);let remaining=group.slice();
         const release=()=>{closed=true;handles.forEach(h=>h.abort());keys.forEach(k=>{if(pending.get(k)===job)pending.delete(k);if(!translations.has(k))retryCues.set(k,Date.now()+3000);});nextAudio=nextTranslation=0;wake();};
         const run=(i)=>{if(closed||!valid())return;if(!remaining.length||i>=providers.length){release();return;}const g=remaining.slice(),p=providers[i],multi=g.length>1;
-            const prompt=usesChat(p)?(multi?prompts.batch+'\nReturn one [id] translation per line. No commentary.':prompts.single+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(g),previousTranslated:translatedContext(g[0])})+'\nTARGET:\n'+(multi?g.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):g[0].text):null;
+            const prompt=usesChat(p)?(multi?activeTranslationPrompt(prompts.batch)+'\nReturn one [id] translation per line. No commentary.':activeTranslationPrompt(prompts.single)+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(g),previousTranslated:translatedContext(g[0])})+'\nTARGET:\n'+(multi?g.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):g[0].text):null;
             if(i>0)batchFallbacks++;else if(multi)batchRequests++;else singleRequests++;
             const h=providerBatch(p,g,prompt,(err,values,raw,diagnostics)=>{if(closed||!valid())return;inspect({type:multi?'Batch':'Single',status:err|| (values.filter(Boolean).length===g.length?'OK':'Partial'),provider:p,video:route,latencyMs:diagnostics.latencyMs,prompt:usesChat(p)?prompt:null,requestPayload:diagnostics.requestPayload,contextSent:diagnostics.contextSent,response:raw,parsed:values,targets:g.map(x=>({id:x.contextIndex,text:x.text})),diagnostics});g.forEach((x,j)=>{const v=values[j],k=translationKey(x);if(v&&!translations.has(k)){remember(k,v);apiTranslated++;}});remaining=remaining.filter(x=>!translations.has(translationKey(x)));if(err)translationError=err;else translationError='';run(i+1);});handles.push(h);
         };run(0);

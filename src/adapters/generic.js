@@ -36,9 +36,17 @@
         function accept(url,text,ticket){
             if(ticket!==syncScope()||typeof text!=='string'||text.length>MAX)return;
             const cues=parseTimedText(text);if(!cues.length)return;
-            let label='Network subtitle',lan='und';try{const u=new URL(url,location.href);const part=decodeURIComponent(u.pathname.split('/').pop()||'');const l=u.searchParams.get('lang')||u.searchParams.get('language')||part.replace(/\.(srt|vtt)$/i,'');const map={english:'en',vietnamese:'vi',arabic:'ar',french:'fr',spanish:'es',chinese:'zh',japanese:'ja',korean:'ko',german:'de',turkish:'tr',czech:'cs'};lan=map[l.toLowerCase()]||(/^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(l)?l:'und');label=lan==='und'?'Network subtitle':l;}catch{}
-            const format=/^\uFEFF?\s*WEBVTT/i.test(text)||text.trimStart().startsWith('WEBVTT')?'VTT':'SRT';
-            network.set(url,{lan,lan_doc:label+' · '+format,source:'Network '+format,cues});
+            let name='',lan='und';try{
+                const u=new URL(url,location.href),part=decodeURIComponent(u.pathname.split('/').pop()||'').replace(/\.(srt|vtt)$/i,'');
+                const hint=u.searchParams.get('lang')||u.searchParams.get('language')||u.searchParams.get('locale')||u.searchParams.get('srclang')||'';
+                name=u.searchParams.get('label')||u.searchParams.get('name')||part;
+                lan=languageFromLabel(hint)||'und';if(lan==='und')lan=languageFromLabel(name);
+                if(lan==='und'){for(const token of part.split(/[._ -]/).reverse()){const x=normalizeLanguage(token);if(x!=='und'){lan=x;break;}}}
+                if(!name||/^[\da-f-]{12,}$/i.test(name)||/^(subtitle|subtitles|caption|captions|track)$/i.test(name))name='';
+            }catch{}
+            const format=text.trimStart().startsWith('WEBVTT')?'VTT':'SRT';
+            const detectedLang=lan==='und'?inferSubtitleLanguage(cues):'und';
+            network.set(url,{lan,detectedLang:detectedLang==='und'?'':detectedLang,lan_doc:name||'Phụ đề '+format,source:'Network '+format,cues});
             while(network.size>MAX_TRACKS)network.delete(network.keys().next().value);
         }
         if(!['www.bilibili.com','m.bilibili.com'].includes(location.hostname)){
@@ -61,7 +69,7 @@
         return {
             id:'html5',selectVideo,describe:info=>info.title+' | Universal'+(window!==window.top?' · iframe':''),capture:()=>{syncScope();return trackList(selectVideo()).length+' native · '+network.size+' network tracks';},resetCapture:()=>syncScope(),key:()=>identity(selectVideo()),
             async getMedia(valid){const v=selectVideo();if(!v||!valid())throw Error('Không có video HTML5 đang hiển thị');return {key:identity(v),video:v,title:document.title,duration:v.duration,tags:[],description:''};},
-            async getTracks(info,{valid}){for(let i=0;i<15&&!trackList(info.video).length&&!network.size;i++){if(!valid()||identity(selectVideo())!==info.key)throw Error('Stale media');await new Promise(r=>setTimeout(r,200));}if(!valid()||identity(selectVideo())!==info.key)throw Error('Stale media');syncScope();return [...trackList(info.video).map(t=>({lan:t.language,lan_doc:t.label,source:'HTML5',native:t,identity:info.key})),...Array.from(network.values(),t=>({...t,identity:info.key}))];},
+            async getTracks(info,{valid}){for(let i=0;i<15&&!trackList(info.video).length&&!network.size;i++){if(!valid()||identity(selectVideo())!==info.key)throw Error('Stale media');await new Promise(r=>setTimeout(r,200));}if(!valid()||identity(selectVideo())!==info.key)throw Error('Stale media');syncScope();return [...trackList(info.video).map(t=>({lan:normalizeLanguage(t.language)||'und',lan_doc:t.label||'Phụ đề HTML5',source:'HTML5',native:t,identity:info.key})),...Array.from(network.values(),t=>({...t,identity:info.key}))];},
             async getCues(track,info){syncScope();if(track.cues){if(track.identity!==info.key||identity(selectVideo())!==info.key)throw Error('Stale network track');return track.cues;}if(track.identity!==info.key||identity(selectVideo())!==info.key||!trackList(info.video).includes(track.native))throw Error('Stale track');const t=track.native,old=t.mode;try{if(old==='disabled')t.mode='hidden';for(let i=0;i<60&&!t.cues?.length;i++){await new Promise(r=>setTimeout(r,100));if(identity(selectVideo())!==info.key)throw Error('Stale media');}if(identity(selectVideo())!==info.key||!trackList(info.video).includes(t))throw Error('Stale track');return Array.from(t.cues||[],(c,id)=>({id,start:c.startTime,end:c.endTime,text:clean(c)}));}finally{if(old==='disabled'&&t.mode==='hidden')t.mode=old;}}
         };
     })();

@@ -73,12 +73,12 @@
         const tts=row(home,'Thuyết minh TTS','audio',()=>{$('ttsToggle').click();refresh();},false);tts.value.remove();tts.b.setAttribute('role','switch');tts.b.append(make('span','wvSwitch'));
         for(const [id,text,icon] of pages)rows.set(id,row(home,text,icon,()=>show(id)));
         for(const d of detailsPages){const l=row(contents[d.parent],d.title,null,()=>show(d.id));l.b.classList.add('wvDetailLink');}
-        const selectNames={videoRate:'Tốc độ mặc định',contextPrev:'Câu trước',contextNext:'Câu sau',tracks:'Phụ đề',engine:'Engine TTS',edgeVoice:'Giọng đọc',voices:'Giọng đọc',primaryProvider:'Provider chính',fallbackProvider:'Provider dự phòng',subFont:'Font',subWeight:'Kiểu chữ',subMode:'Ngôn ngữ phụ đề',contextStyle:'Phong cách dịch'};
+        const selectNames={sourceLanguage:'Ngôn ngữ nguồn',targetLanguage:'Dịch sang',videoRate:'Tốc độ mặc định',contextPrev:'Câu trước',contextNext:'Câu sau',tracks:'Phụ đề',engine:'Engine TTS',edgeVoice:'Giọng đọc',voices:'Giọng đọc',primaryProvider:'Provider chính',fallbackProvider:'Provider dự phòng',subFont:'Font',subWeight:'Kiểu chữ',subMode:'Ngôn ngữ phụ đề',contextStyle:'Phong cách dịch'};
         for(const [id,name] of Object.entries(selectNames)){const el=$(id);if(!el||!el.closest('.wvPage'))continue;const container=make('div'),lab=el.closest('label');if(lab&&lab.contains(el)&&lab.querySelectorAll('input,select,textarea').length===1){lab.replaceChildren(el,container);lab.classList.add('wvSelectLabel');}else el.after(container);const l=row(container,name,null,()=>showChoice(el,name));l.b.classList.add('wvChoiceLink');el.classList.add('wvChoiceSource');links.push({el,container,...l});}
         function status(id){switch(id){
             case 'source':return $('tracks').selectedOptions[0]?.textContent||'Chưa có';
-            case 'translate':return $('translate').checked?($('primaryProvider').selectedOptions[0]?.textContent||'Bật'):'Tắt';
-            case 'engine':return ($('engine').value==='edge'?$('edgeVoice'):$('engine').value==='system'?$('voices'):$('engine')).selectedOptions[0]?.textContent||$('engine').selectedOptions[0]?.textContent||'';
+            case 'translate':return $('translate').checked?languageName(targetLanguage()):'Tắt';
+            case 'engine':return currentTts()?.voice||((edgeEnabled()?$('edgeVoice'):$('voices')).selectedOptions[0]?.textContent)||$('engine').selectedOptions[0]?.textContent||'';
             case 'font':return $('subVisible').checked?'Bật':'Tắt';
             case 'sync':return $('adaptiveRate').checked?'Auto':'Tắt';
             case 'merge':return $('mergeCue').checked?'Bật':'Tắt';
@@ -101,7 +101,7 @@
         function close(){isOpen=false;panel.hidden=true;launch.setAttribute('aria-expanded','false');choice=null;}
         function open(id='home'){isOpen=true;panel.hidden=false;launch.setAttribute('aria-expanded','true');show(id);}
         function refresh(){
-            launch.dataset.active=String(enabled);tts.b.setAttribute('aria-checked',String(enabled));sourceCount.textContent=segments.length?segments.length.toLocaleString('vi-VN')+' cue · '+(verified?'Đã xác minh':'Chưa xác minh'):(busy?'Đang quét phụ đề…':'Chưa có phụ đề');for(const [id,r] of rows){const value=status(id);if(r.value.textContent!==value)r.value.textContent=value;}
+            launch.dataset.active=String(enabled);tts.b.setAttribute('aria-checked',String(enabled));$('languageProviderNote').textContent=$('translate').checked?(sameLanguage()?'Nguồn trùng đích · đọc nguyên văn':(!allowStv()&&[provider('primaryProvider'),provider('fallbackProvider')].includes('stv')?'STV chỉ Trung → Việt · dùng '+routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked).map(p=>p==='index'?'Index 35B':p==='index9'?'Index 9B':customFor(p)?.name||p).join(' → '):'')):'';sourceCount.textContent=segments.length?segments.length.toLocaleString('vi-VN')+' cue · '+(verified?'Đã xác minh':'Chưa xác minh'):(busy?'Đang quét phụ đề…':'Chưa có phụ đề');for(const [id,r] of rows){const value=status(id);if(r.value.textContent!==value)r.value.textContent=value;}
             for(const l of links){l.container.hidden=l.el.hidden||l.el.style.display==='none';l.b.disabled=l.el.disabled;const v=l.el.selectedOptions[0]?.textContent||'Chưa chọn';if(l.value.textContent!==v)l.value.textContent=v;}
             if(choice)drawChoices();place();
         }
