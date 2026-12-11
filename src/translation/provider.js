@@ -48,7 +48,7 @@
         return {metadata,previous,next,style:cfg.style};
     }
     let keyMemo=new WeakMap();
-    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,mediaInfo?.key,tracks[Number($('tracks').value)]?.lan,c.contextIndex,c.text,(isIndex(provider('primaryProvider'))||($('fallbackEnabled').checked&&isIndex(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
+    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,customFor(provider('primaryProvider'))?.revision,customFor(provider('fallbackProvider'))?.revision,mediaInfo?.key,tracks[Number($('tracks').value)]?.lan,c.contextIndex,c.text,(usesChat(provider('primaryProvider'))||($('fallbackEnabled').checked&&usesChat(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
     function translatedContext(c){return sentences.slice(Math.max(0,c.contextIndex-3),c.contextIndex).map(x=>({source:x.text,target:translations.get(translationKey(x))})).filter(x=>x.target);}
     function applyContext(){
         contextConfig={auto:$('contextAuto').checked,prev:Number($('contextPrev').value),next:Number($('contextNext').value),style:$('contextStyle').value};
@@ -58,6 +58,7 @@
     function sample(name,ms){const a=providerSamples[name]||(providerSamples[name]=[]);a.push(ms);if(a.length>500)a.shift();}
     function routeProviders(main,fallback,on){return on&&main!==fallback?[main,fallback]:[main];}
     function requestProvider(p,input,callback){
+        const custom=customFor(p);if(custom)return requestCustomChat(custom,input,callback);if(!['index','index9','stv'].includes(p)){callback('Unknown provider',null,'',{provider:p});return {abort(){}};}
         const index=isIndex(p),timeout=index?20000:3000,start=performance.now();
         const payload=index?JSON.stringify({model:modelFor(p),messages:[{role:'user',content:input}],stream:false}):new URLSearchParams({ajax:'trans',content:input}).toString();
         const diagnostics={provider:p,requestPayload:payload,contextSent:false};
@@ -71,7 +72,7 @@
         return {abort(){if(done)return;done=true;clearTimeout(timer);req?.abort?.();}};
     }
     function providerBatch(p,group,prompt,callback){
-        const index=isIndex(p),input=index?prompt:group.map(c=>'['+c.contextIndex+'] '+c.text.replace(/\s+/g,' ')).join('\n');
+        const index=usesChat(p),input=index?prompt:group.map(c=>'['+c.contextIndex+'] '+c.text.replace(/\s+/g,' ')).join('\n');
         return requestProvider(p,input,(err,text,raw,d)=>{d.contextSent=index&&!!prompt?.includes('PREVIOUS CONTEXT (reference only):');let values=[];if(!err){try{values=index&&group.length===1?[cleanTranslation(text)]:parseBatch(text,group,d);if(!values.some(Boolean))err='No valid IDs';}catch(e){err=e.message;}}callback(err,values,raw,d);});
     }
     function translate(c,size=1){
@@ -83,8 +84,8 @@
         const providers=routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked);let remaining=group.slice();
         const release=()=>{closed=true;handles.forEach(h=>h.abort());keys.forEach(k=>{if(pending.get(k)===job)pending.delete(k);if(!translations.has(k))retryCues.set(k,Date.now()+3000);});nextAudio=nextTranslation=0;wake();};
         const run=(i)=>{if(closed||!valid())return;if(!remaining.length||i>=providers.length){release();return;}const g=remaining.slice(),p=providers[i],multi=g.length>1;
-            const prompt=isIndex(p)?(multi?prompts.batch+'\nReturn one [id] translation per line. No commentary.':prompts.single+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(g),previousTranslated:translatedContext(g[0])})+'\nTARGET:\n'+(multi?g.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):g[0].text):null;
+            const prompt=usesChat(p)?(multi?prompts.batch+'\nReturn one [id] translation per line. No commentary.':prompts.single+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(g),previousTranslated:translatedContext(g[0])})+'\nTARGET:\n'+(multi?g.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):g[0].text):null;
             if(i>0)batchFallbacks++;else if(multi)batchRequests++;else singleRequests++;
-            const h=providerBatch(p,g,prompt,(err,values,raw,diagnostics)=>{if(closed||!valid())return;inspect({type:multi?'Batch':'Single',status:err|| (values.filter(Boolean).length===g.length?'OK':'Partial'),provider:p,video:route,latencyMs:diagnostics.latencyMs,prompt:isIndex(p)?prompt:null,requestPayload:diagnostics.requestPayload,contextSent:diagnostics.contextSent,response:raw,parsed:values,targets:g.map(x=>({id:x.contextIndex,text:x.text})),diagnostics});g.forEach((x,j)=>{const v=values[j],k=translationKey(x);if(v&&!translations.has(k)){remember(k,v);apiTranslated++;}});remaining=remaining.filter(x=>!translations.has(translationKey(x)));if(err)translationError=err;else translationError='';run(i+1);});handles.push(h);
+            const h=providerBatch(p,g,prompt,(err,values,raw,diagnostics)=>{if(closed||!valid())return;inspect({type:multi?'Batch':'Single',status:err|| (values.filter(Boolean).length===g.length?'OK':'Partial'),provider:p,video:route,latencyMs:diagnostics.latencyMs,prompt:usesChat(p)?prompt:null,requestPayload:diagnostics.requestPayload,contextSent:diagnostics.contextSent,response:raw,parsed:values,targets:g.map(x=>({id:x.contextIndex,text:x.text})),diagnostics});g.forEach((x,j)=>{const v=values[j],k=translationKey(x);if(v&&!translations.has(k)){remember(k,v);apiTranslated++;}});remaining=remaining.filter(x=>!translations.has(translationKey(x)));if(err)translationError=err;else translationError='';run(i+1);});handles.push(h);
         };run(0);
     }

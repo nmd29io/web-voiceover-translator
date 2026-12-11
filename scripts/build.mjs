@@ -1,6 +1,6 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {Script} from 'node:vm';
-const paths=["src/metadata.js","src/core/bootstrap.js","src/adapters/bilibili.js","src/adapters/generic.js","src/adapters/select.js","src/core/state.js","src/translation/config.js","src/core/buffer.js","src/translation/provider.js","src/core/prefetch.js","src/tts/audio.js","src/core/cues.js","src/core/session.js","src/core/scheduler.js","src/ui/control-layout.js","src/ui/interface.js"];
+const paths=["src/metadata.js","src/core/bootstrap.js","src/adapters/bilibili.js","src/adapters/generic.js","src/adapters/select.js","src/core/state.js","src/translation/config.js","src/translation/custom.js","src/core/buffer.js","src/translation/provider.js","src/core/prefetch.js","src/tts/audio.js","src/core/cues.js","src/core/session.js","src/core/scheduler.js","src/ui/control-layout.js","src/ui/interface.js"];
 const source=(await Promise.all(paths.map(p=>readFile(new URL('../'+p,import.meta.url),'utf8')))).join('\n')+'\n';
 new Script(source);
 await mkdir(new URL('../dist/',import.meta.url),{recursive:true});

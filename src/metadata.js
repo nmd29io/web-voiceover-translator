@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Web Voice-over Translator (Preview)
 // @namespace    https://github.com/nmd29io/web-voiceover-translator
-// @version      0.1.14
+// @version      0.1.15
 // @author       nmd29io
 // @description  Subtitle translation and synchronized voice-over for web videos.
 // @homepageURL  https://github.com/nmd29io/web-voiceover-translator-release
@@ -15,11 +15,14 @@
 // @icon         https://www.bilibili.com/favicon.ico
 // @require      https://unpkg.com/@andresaya/edge-tts@latest/dist/browser/edge-tts.umd.min.js
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @grant        unsafeWindow
 // @connect      sangtacviet.com
 // @connect      api.bilibili.com
 // @connect      index-translate.bilibili.com
 // @connect      *.hdslb.com
+// @connect      *
 // @run-at       document-start
 // @noframes
 // @license      MIT
