@@ -231,6 +231,10 @@ try{
     await page.evaluate(()=>document.querySelector('video').pause());
     await page.waitForFunction(()=>__fixture.players.every(p=>p.paused||p.ended)&&Math.abs(document.querySelector('video').volume-.8)<.01);
     assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true);
+    await page.locator('.wvLauncher').click();await page.getByRole('button',{name:/^Buffer/}).click();
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay').shadowRoot.getElementById('audioStatsCards').textContent.includes('Giọng thử cũ'));
+    assert.equal(await page.locator('#translationStatus').isVisible(),false,'translation service status is duplicated');
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();
     passed('real HTML audio ducks proportionally and user pause restores baseline without auto-resume');
 
     const translatedRequests=await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length);

@@ -62,15 +62,14 @@
         advanced('translation-prompt','Prompt dịch','translate',detachDetails(prompt));
         advanced('services','Dịch vụ và model','translate',[providerGroup]);
         stash.append($('languageProviderNote'));
-        buffer.append($('translationStatus'));
-        $('translationStatus').classList.add('wvBufferSummary');
+        stash.append($('translationStatus'));
         const mergeGroup=label('mergeCue').closest('.group'),musicDetails=$('skipMusic').closest('details'),fontDetails=$('subFont').closest('details');
         advanced('caption-style','Kiểu chữ và nền','font',detachDetails(fontDetails));
         advanced('caption-process','Xử lý phụ đề','font',[mergeGroup,...detachDetails(musicDetails)]);
         const cfg=$('batchMax').closest('details');advanced('buffer-config','Cài đặt buffer','buffer',detachDetails(cfg));
         const inspector=$('inspectList').closest('details'),monitor=$('debugCards').closest('details');
         // Preserve the pane ancestor required by Core, but move each panel's actual contents.
-        const monitorNodes=detachDetails(monitor);debug.prepend(...monitorNodes);
+        const monitorNodes=detachDetails(monitor);debug.prepend(...monitorNodes,$('sync'));
         advanced('debug-inspector','Translation Inspector','debug',detachDetails(inspector));
         const nestedInspector=$('inspectDetail').closest('details');advanced('debug-json','Prompt và JSON','debug-inspector',detachDetails(nestedInspector));
         for(const e of [buffer.querySelector('b'),...buffer.querySelectorAll(':scope > b'),debug.querySelector(':scope > b')].filter(Boolean))e.classList.add('wvSection');
