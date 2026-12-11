@@ -1,0 +1,78 @@
+    // Flat control registry: move existing live DOM fields, never clone handlers.
+    function installControlLayout(){
+        const section=root.querySelector('section'),bar=root.querySelector('header'),body=$('body'),collapse=$('collapse');
+        const pane=n=>root.querySelector('[data-pane="'+n+'"]');
+        const label=id=>$(id).closest('label')||$(id);
+        const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
+        const iconPaths={play:'m8 5 12 7-12 7z',pause:'M9 5v14M15 5v14',cc:'M3 4h18v16H3zM10 9a3 3 0 1 0 0 6m8-6a3 3 0 1 0 0 6',speed:'M4 18a9 9 0 1 1 16 0zM12 14l5-5',volume:'M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4',time:'M12 3a9 9 0 1 0 .01 0M12 6v6l4 2',tts:'M3 9v6h4l5 4V5L7 9H3zm13-1q6 4 0 8',mute:'M3 9v6h4l5 4V5L7 9H3zm13 0 6 6m0-6-6 6',source:'M5 3h10l4 4v14H5zM8 11h8M8 15h8',engine:'M3 11v2m4-6v10m5-14v18m5-14v10m4-6v2',translate:'M3 5h12M9 2v3m3 0q-1 9-9 12M5 7q3 7 10 10m0 4 4-10 4 10m-7-3h6',font:'M3 5h18M12 5v15M8 20h8',sync:'M4 7h16l-4-4M20 17H4l4 4',merge:'M4 5h5l9 14m-14 0h5L18 5m-5 0h5v5m-5 9h5v-5',buffer:'M3 4h18v5H3zM3 15h18v5H3z',debug:'M8 8h8v10H8zM4 9l4 2m8 0 4-2M4 16h4m8 0h4M9 8V5m6 3V5',settings:'M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4',close:'m6 6 12 12M18 6 6 18',plus:'M12 5v14M5 12h14'};
+        const svg=id=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+iconPaths[id]+'"/></svg>';
+        const defs={play:'Phát video',cc:'Caption',speed:'Tốc độ',volume:'Âm lượng',time:'Thời gian',tts:'TTS',source:'Phụ đề',engine:'Giọng đọc',translate:'Dịch thuật',font:'Hiển thị',sync:'Đồng bộ',merge:'Xử lý cue',buffer:'Buffer',debug:'Debug'};
+        const keys=Object.keys(defs),defaults={quick:['speed','volume','time','tts','play','cc'],grid:['source','engine','translate','font','sync','merge','buffer','debug'],hidden:[],cols:2};
+        const key='wv-control-layout-v1';
+        let config=JSON.parse(JSON.stringify(defaults)),editing=false,activePanel='',drag=null,ghost=null,ignore=0;
+        try{const saved=JSON.parse(localStorage.getItem(key)||'null');if(saved){const seen=new Set();for(const zone of ['quick','grid','hidden'])config[zone]=(Array.isArray(saved[zone])?saved[zone]:defaults[zone]).filter(id=>keys.includes(id)&&!seen.has(id)&&(seen.add(id),true));for(const id of keys)if(!seen.has(id))config.grid.push(id);config.cols=Math.max(1,Math.min(6,Math.round(Number(saved.cols)||2)));}}catch{}
+        const save=()=>{try{localStorage.setItem(key,JSON.stringify(config));}catch{}};
+        const style=make('style');style.textContent=`
+        section{width:420px;padding:7px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+        section.collapsed{width:420px;padding:7px}header{gap:3px;justify-content:flex-start;flex-wrap:wrap;min-height:30px;touch-action:none}
+        header .wvQuick{display:flex;flex:1;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;min-height:30px}
+        .wvQuick button,.wvEdit,#collapse{margin:0;height:30px;min-width:30px;padding:3px 5px;background:#292d35;border:1px solid #414650;border-radius:5px;touch-action:none}
+        .wvQuick button.on{background:#14566c;color:#c5f0ff}.wvQuick button[data-id=tts].on{background:#173d30;color:#65e6a5}
+        .wvQuick svg,.wvTile svg,.wvEdit svg,.wvClose svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;pointer-events:none}
+        #body{overflow:auto;min-height:0;overscroll-behavior:contain}.wvGrid{display:grid;gap:4px;margin:5px 0;min-height:24px}
+        .wvTile{position:relative;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:6px 4px;background:#292d35;border:1px solid #414650;border-radius:5px;cursor:pointer}
+        .wvTile.vertical{flex-direction:column;gap:2px}.wvTile .wvName{font-size:11px;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}.wvValue{color:#aab1bc;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+        .wvTile.selected{background:#14566c}.wvTile .wvHide{position:absolute;top:0;right:0;margin:0;padding:1px;border:0;background:transparent;color:#b9c2cf;line-height:1}.wvHide svg{width:12px;height:12px}
+        .wvEditing .wvTile{touch-action:none;cursor:grab}.wvHidden .wvTile{opacity:.65;border-style:dashed}
+        .wvRow{display:flex;align-items:center;gap:5px;justify-content:space-between}.wvRow select{width:45px;margin:0}.wvRow button{margin:0}
+        .wvPanel{border-top:1px solid #383d46;margin-top:4px;padding-top:4px;min-height:0;overflow:auto}.wvPanel .tabpane{overflow:visible}.wvPanel .group{margin:3px 0}
+        .wvFooter{color:#9ca5b3;font-size:10px;border-top:1px solid #383d46;padding-top:4px;margin-top:4px}
+        .wvDrop{outline:2px solid #58bce3;outline-offset:-2px}.wvGhost{position:fixed;z-index:2147483647;pointer-events:none;background:#175b76;color:white;padding:7px;border-radius:5px}
+        .wvStash[hidden],.wvContent[hidden]{display:none!important}.wvQuick button[data-id=time]{font-size:10px;white-space:nowrap}.wvPanel input[type=range]{max-width:none}
+        `;root.append(style);
+        const stash=make('div','wvStash');stash.hidden=true;body.append(stash);
+        const quickBox=make('div','wvQuick');quickBox.dataset.zone='quick';
+        const editButton=make('button','wvEdit');editButton.innerHTML=svg('settings');editButton.title='Tùy chỉnh Control';editButton.setAttribute('aria-label',editButton.title);
+        bar.querySelector('b')?.remove();stash.append($('ttsToggle'),$('videoPlay'),$('captionToggle'),$('videoTime'));
+        bar.prepend(quickBox,editButton);
+        const originalNav=root.querySelector('.tabbar');originalNav.hidden=true;
+        const gridBox=make('div','wvGrid');gridBox.dataset.zone='grid';
+        const hiddenBox=make('div','wvGrid wvHidden');hiddenBox.dataset.zone='hidden';
+        const hiddenLabel=make('small','','Đã ẩn');
+        const editor=make('div','wvRow');const heading=make('b','','Tùy chỉnh Control');const cols=make('select');cols.setAttribute('aria-label','Số cột');for(let n=1;n<=6;n++)cols.add(new Option(String(n),String(n)));const done=make('button','','Xong');editor.append(heading,cols,done);
+        const resetRow=make('div','wvRow');const reset=make('button','','Mặc định'),hint=make('small','','Nhấn để ghim / bỏ ghim · Kéo để sắp xếp');resetRow.append(reset,hint);
+        const panel=make('div','wvPanel'),panelHead=make('div','wvRow'),panelTitle=make('b'),close=make('button','wvClose');close.innerHTML=svg('close');close.title='Đóng';panelHead.append(panelTitle,close);panel.append(panelHead);
+        const footer=make('div','wvFooter wvRow');footer.append(make('span','',siteAdapter.id),make('span','','Web Voice-over v'+VERSION));
+        body.append(editor,gridBox,hiddenLabel,hiddenBox,resetRow,panel,footer);
+        const contents={};
+        function content(id,nodes){const p=make('div','wvContent');p.hidden=true;p.append(...nodes);panel.append(p);contents[id]=p;}
+        // Split existing TTS and caption panes by moving their actual groups.
+        const syncGroups=[label('minRate').closest('.group'),label('adaptiveRate').closest('.group'),$('sync')].filter(Boolean);
+        const mergeGroup=label('mergeCue').closest('.group');
+        const musicGroup=label('skipMusic').closest('details');
+        content('sync',[...new Set(syncGroups)]);content('merge',[mergeGroup,musicGroup].filter(Boolean));
+        for(const [id,n] of [['source',0],['translate',1],['engine',2],['buffer',3],['debug',4],['font',5]]){const p=pane(n);p.hidden=false;content(id,[p]);}
+        content('speed',[$('videoRate')]);content('volume',[$('volumeControls')]);
+        const seek=make('input');seek.type='range';seek.min='0';seek.step='0.1';seek.style.width='100%';seek.setAttribute('aria-label','Vị trí video');const seekText=make('small');content('time',[seekText,seek]);seek.oninput=()=>{if(video&&Number.isFinite(video.duration))video.currentTime=Number(seek.value);};
+        $('videoControls').hidden=true;
+        function status(id){switch(id){case'play':return $('videoPlay').getAttribute('aria-label')==='Pause'?'Đang phát':'Tạm dừng';case'cc':return $('subVisible').checked?'Bật':'Tắt';case'tts':return enabled?'Bật':'Tắt';case'speed':return $('videoRate').value+'×';case'time':return $('videoTime').textContent;case'volume':return $('videoVolumeOut').textContent+' / '+$('ttsVolumeOut').textContent;case'source':return $('tracks').selectedOptions[0]?.textContent||'Chưa có';case'engine':return $('engine').selectedOptions[0]?.textContent||'';case'translate':return $('translate').checked?$('primaryProvider').selectedOptions[0]?.textContent:'Tắt';case'font':return $('subSize').value+'px';case'sync':return $('adaptiveRate').checked?'Auto':'Tắt';case'merge':return $('mergeCue').checked?'Bật':'Tắt';default:return '';}}
+        function pict(id){return svg(id==='play'&&$('videoPlay').getAttribute('aria-label')==='Pause'?'pause':id==='tts'&&!enabled?'mute':id);}
+        function updateTile(el){const id=el.dataset.id,q=el.dataset.origin==='quick';const val=el.querySelector('.wvValue'),pic=el.querySelector('.wvPic');if(val){const t=status(id)||'';if(val.textContent!==t)val.textContent=t;}if(pic){const s=q&&(id==='speed'||id==='time')?status(id):pict(id);if(q&&(id==='speed'||id==='time')){if(pic.textContent!==s)pic.textContent=s;}else if(pic.dataset.last!==s){pic.innerHTML=s;pic.dataset.last=s;}}el.classList.toggle('on',id==='tts'&&enabled||id==='cc'&&$('subVisible').checked);}
+        function tile(id,zone){const q=zone==='quick',e=make(q?'button':'div',q?'':'wvTile'+(config.cols>2?' vertical':''));e.dataset.id=id;e.dataset.origin=zone;e.title=defs[id];if(!q){e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label',defs[id]);}const pic=make('span','wvPic');e.append(pic);if(!q){const name=make('div','wvName',defs[id]);if(!editing)name.append(make('div','wvValue'));e.append(name);if(editing&&zone==='grid'){const x=make('button','wvHide');x.innerHTML=svg('close');x.title='Ẩn';x.setAttribute('aria-label','Ẩn '+defs[id]);x.onclick=ev=>{ev.stopPropagation();move(id,'hidden');render();};e.append(x);}if(zone==='hidden')e.append(make('span','','+'));}e.onclick=()=>{if(performance.now()<ignore)return;if(editing){move(id,zone==='quick'||zone==='hidden'?'grid':'quick');render();}else activate(id);};e.onkeydown=ev=>{if(!q&&ev.target===e&&['Enter',' '].includes(ev.key)){ev.preventDefault();e.click();}};updateTile(e);return e;}
+        function move(id,zone,target){if(target===id)return;for(const z of ['quick','grid','hidden'])config[z]=config[z].filter(x=>x!==id);const a=config[zone],i=a.indexOf(target);a.splice(i<0?a.length:i,0,id);save();}
+        function activate(id){const direct={play:'videoPlay',cc:'captionToggle',tts:'ttsToggle'}[id];if(direct){$(direct).click();refresh();return;}if(!contents[id])return;if(body.hidden)collapse.click();activePanel=activePanel===id?'':id;render();}
+        function refresh(){for(const e of [...quickBox.children,...gridBox.children])updateTile(e);if(activePanel==='time'){seekText.textContent=$('videoTime').textContent;seek.disabled=!video||!Number.isFinite(video.duration);if(!seek.disabled){seek.max=String(video.duration);if(root.activeElement!==seek)seek.value=String(video.currentTime);}}}
+        function render(){bar.dataset.editing=String(editing);section.classList.toggle('wvEditing',editing);editButton.classList.toggle('on',editing);quickBox.replaceChildren(...config.quick.map(id=>tile(id,'quick')));gridBox.style.gridTemplateColumns=hiddenBox.style.gridTemplateColumns='repeat('+config.cols+',minmax(0,1fr))';gridBox.replaceChildren(...config.grid.map(id=>tile(id,'grid')));hiddenBox.replaceChildren(...(editing?config.hidden.map(id=>tile(id,'hidden')):[]));editor.hidden=resetRow.hidden=!editing;hiddenLabel.hidden=hiddenBox.hidden=!editing||!config.hidden.length;cols.value=String(config.cols);panel.hidden=editing||!activePanel;for(const [id,p] of Object.entries(contents))p.hidden=id!==activePanel||editing;panelTitle.textContent=defs[activePanel]||'';footer.hidden=editing;if(activePanel==='debug')renderInspector();refresh();}
+        editButton.onclick=()=>{if(body.hidden)collapse.click();editing=!editing;activePanel='';render();};
+        done.onclick=()=>{editing=false;render();};close.onclick=()=>{activePanel='';render();};
+        cols.onchange=()=>{config.cols=Number(cols.value);save();render();};reset.onclick=()=>{config=JSON.parse(JSON.stringify(defaults));save();render();};
+        collapse.addEventListener('click',()=>{editing=false;activePanel='';render();});
+        // Pointer editing: one threshold distinguishes a tap from a drag, also on touch.
+        section.addEventListener('pointerdown',e=>{if(!editing||!e.isPrimary||e.button!==0||e.target.closest('.wvHide'))return;const el=e.target.closest('[data-id][data-origin]');if(!el)return;drag={id:el.dataset.id,zone:el.dataset.origin,p:e.pointerId,x:e.clientX,y:e.clientY,moved:false,el};el.setPointerCapture(e.pointerId);});
+        function hit(e){return root.elementFromPoint?.(e.clientX,e.clientY)||null;}
+        section.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.p)return;if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;if(!drag.moved){drag.moved=true;ghost=make('div','wvGhost',defs[drag.id]);root.append(ghost);}ghost.style.left=e.clientX+8+'px';ghost.style.top=e.clientY+8+'px';root.querySelectorAll('.wvDrop').forEach(x=>x.classList.remove('wvDrop'));hit(e)?.closest('[data-id],[data-zone]')?.classList.add('wvDrop');e.preventDefault();});
+        function end(e,cancel){if(!drag||drag.p!==e.pointerId)return;const d=drag;drag=null;if(d.moved&&!cancel){const at=hit(e),zone=at?.closest('[data-zone]')?.dataset.zone,target=at?.closest('[data-id]')?.dataset.id;if(zone)move(d.id,zone,target);}ghost?.remove();ghost=null;root.querySelectorAll('.wvDrop').forEach(x=>x.classList.remove('wvDrop'));if(d.moved){ignore=performance.now()+350;render();}}
+        section.addEventListener('pointerup',e=>end(e,false));section.addEventListener('pointercancel',e=>end(e,true));
+        // Initial state and live values remain synchronized with the original controls.
+        render();setInterval(refresh,500);
+    }
