@@ -1,10 +1,20 @@
 # Web Voice-over Translator
 
-Userscript dịch phụ đề và thuyết minh đồng bộ cho video HTML5 và Bilibili. Giao diện dùng một nút nổi, có thể kéo, và các trang cài đặt gọn trong vùng video.
+Userscript dịch phụ đề và thuyết minh đồng bộ cho video HTML5 và Bilibili. Giao diện dùng một nút nổi có thể kéo; menu trên mobile tận dụng vùng màn hình đang nhìn thấy, kể cả khi video nhỏ.
 
 **Cài đặt/cập nhật:** [web-voiceover-translator.user.js](https://raw.githubusercontent.com/nmd29io/web-voiceover-translator-release/main/web-voiceover-translator.user.js).
 
-## v0.1.27
+## v0.1.28
+
+- **Một chế độ đồng bộ tự động:** dùng thời lượng audio đã tải và khoảng lặng trước câu kế, làm mượt tốc độ đọc/video, hỗ trợ độ lệch TTS ±2 giây. Dữ liệu đến chậm được chờ tối đa 1,5 giây trong lúc video tiếp tục chạy; nếu không thể đọc kịp thì fallback/bỏ cue theo cấu hình.
+- **Fallback có thời gian nghỉ:** hai lỗi tạm thời liên tiếp cho model nghỉ 30 giây; mỗi lần thử lại thất bại tăng thời gian nghỉ, tối đa 5 phút. Tôn trọng `Retry-After`; khóa key bị 401/403 đến khi sửa cấu hình hoặc bấm thử lại. Mỗi model chỉ có một lần thử phục hồi tại một thời điểm.
+- **Một trang Âm lượng:** video, TTS và ducking cùng chỗ. Ducking có mức âm lượng, thời gian giảm, giữ và khôi phục; không ghi đè âm lượng nền người dùng. Mặc định ducking tắt.
+- **Menu mobile cuộn độc lập:** header/nút lưu luôn truy cập được, giữ vị trí cuộn khi quay lại, cập nhật theo vùng nhìn khi bàn phím hoặc hướng màn hình thay đổi.
+- **Xử lý nền tách khỏi UI:** video còn chạy thì dịch/TTS/đồng bộ tiếp tục. Khi trang ẩn, dừng cập nhật caption, giao diện và các vòng dò không cần thiết; khi video pause, giảm tần suất kiểm tra. Debug chi tiết tắt mặc định và có giới hạn bộ nhớ khi bật.
+
+Xem [checklist và giới hạn kiểm thử v0.1.28](docs/review-v0.1.28.md). Browser/hệ điều hành vẫn có thể tạm ngưng toàn bộ trang khi khóa màn hình; userscript không ép tiếp tục chạy hoặc tự phát lại video đã bị pause.
+
+## Phụ đề, dịch thuật và API
 
 - Dịch thuật, hiển thị phụ đề và TTS hoạt động độc lập. Có thể dịch và tải trước khi TTS tắt.
 - Tự phát hiện native TextTrack và phụ đề VTT/SRT đến muộn, giữ nguồn đang chọn khi danh sách cập nhật và bỏ dữ liệu từ video trước.

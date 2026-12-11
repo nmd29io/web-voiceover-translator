@@ -30,7 +30,6 @@ try{
     await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
     page=await context.newPage();
     page.on('pageerror',error=>report.errors.push(error.message));
-    const sourceLoads=[];page.on('console',message=>{if(message.text().includes('Đang tải phụ đề...'))sourceLoads.push(message.text());});
     page.on('dialog',dialog=>dialog.accept());
     await page.goto(origin+'/tests/review-fixture.html');
     await page.locator('.wvLauncher').waitFor({state:'visible'});
@@ -107,13 +106,14 @@ try{
 
     await page.getByRole('button',{name:'Thêm nguồn phụ đề đến muộn'}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.getElementById('verified')?.textContent.includes('Đã xác minh'));
-    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử')&&document.querySelector('#wv-overlay')?.shadowRoot.getElementById('bufferDetail')?.textContent.includes('Pending: 0'));
-    const selectedSource=await page.locator('#tracks').evaluate(el=>el.selectedOptions[0].textContent),loadsBefore=sourceLoads.length;
+    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử')&&__fixture.requests.every(r=>r.finished||r.aborted));
+    const selectedSource=await page.locator('#tracks').evaluate(el=>el.selectedOptions[0].textContent);
+    await page.evaluate(()=>{__fixture.sourceLoads=0;const status=document.querySelector('#wv-overlay').shadowRoot.getElementById('status');new MutationObserver(()=>{if(status.textContent==='Đang tải phụ đề...')__fixture.sourceLoads++;}).observe(status,{childList:true,subtree:true,characterData:true});});
     const requestsBefore=await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length);
     await page.getByRole('button',{name:'Nhận phụ đề qua mạng'}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.getElementById('tracks')?.options.length>=2);
     assert.equal(await page.locator('#tracks').evaluate(el=>el.selectedOptions[0].textContent),selectedSource);
-    assert.equal(sourceLoads.length,loadsBefore,'a new unselected source caused a subtitle reload');
+    assert.equal(await page.evaluate(()=>__fixture.sourceLoads),0,'a new unselected source caused a subtitle reload');
     assert.equal(await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length),requestsBefore,'a new unselected source restarted translations');
     passed('new network source refreshes the list without reloading the selected source');
 
@@ -140,15 +140,38 @@ try{
 
     await page.setViewportSize({width:430,height:800});
     await page.waitForFunction(()=>{
-        const root=document.querySelector('#wv-overlay')?.shadowRoot,panel=root?.querySelector('.wvMenuPanel'),video=document.querySelector('video');
-        if(!panel||panel.hidden)return false;const p=panel.getBoundingClientRect(),v=video.getBoundingClientRect();
-        return p.width>100&&p.left>=v.left-1&&p.right<=v.right+1&&p.top>=v.top-1&&p.bottom<=v.bottom+1;
+        const root=document.querySelector('#wv-overlay')?.shadowRoot,panel=root?.querySelector('.wvMenuPanel'),v=visualViewport;
+        if(!panel||panel.hidden)return false;const p=panel.getBoundingClientRect(),left=v?.offsetLeft||0,top=v?.offsetTop||0;
+        return p.width>100&&p.left>=left&&p.right<=left+(v?.width||innerWidth)&&p.top>=top&&p.bottom<=top+(v?.height||innerHeight);
     });
     await page.locator('.wvMenuScroll').evaluate(el=>{el.scrollTop=0;});
     await page.screenshot({path:resolve(output,'services-mobile.png')});
     const dimensions=await page.locator('.wvMenuScroll').evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));
     assert.ok(dimensions.scroll<=dimensions.client+2,'settings form overflows horizontally');
-    passed('settings stay inside a narrow video and forms scroll without horizontal overflow');
+    passed('mobile settings use the visible viewport without horizontal overflow');
+
+    await page.locator('.wvServiceCard').filter({hasText:'Dịch vụ kiểm thử'}).locator('.wvModelRow').filter({hasText:'Model kiểm thử'}).getByRole('button',{name:'Sửa',exact:true}).click();
+    await page.locator('.wvServiceForm:not([hidden]) details').evaluateAll(elements=>elements.forEach(el=>el.open=true));
+    await page.setViewportSize({width:430,height:480});
+    await page.waitForFunction(()=>{const r=document.querySelector('#wv-overlay')?.shadowRoot,p=r?.querySelector('.wvMenuPanel')?.getBoundingClientRect(),a=r?.querySelector('.wvMenuActions')?.getBoundingClientRect();return p&&a&&p.top>=0&&p.bottom<=innerHeight&&a.height>35&&a.bottom<=innerHeight;});
+    assert.equal(await page.locator('.wvMenuActions').getByRole('button',{name:'Lưu model',exact:true}).isVisible(),true);
+    const scroller=page.locator('.wvMenuScroll');
+    assert.equal(await scroller.evaluate(el=>getComputedStyle(el).touchAction),'pan-y');
+    assert.equal(await page.locator('.wvLauncher').evaluate(el=>getComputedStyle(el).touchAction),'none');
+    await scroller.hover();await page.mouse.wheel(0,1800);
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay')?.shadowRoot.querySelector('.wvMenuScroll').scrollTop>100);
+    const scrollState=await scroller.evaluate(el=>({top:el.scrollTop,scroll:el.scrollHeight,client:el.clientHeight,width:el.clientWidth,fullWidth:el.scrollWidth}));
+    assert.ok(scrollState.scroll>scrollState.client&&scrollState.top>0);
+    assert.ok(scrollState.fullWidth<=scrollState.width+2,'long mobile form overflows horizontally');
+    assert.equal(await page.locator('.wvMenuActions').getByRole('button',{name:'Lưu model',exact:true}).isVisible(),true);
+    await page.screenshot({path:resolve(output,'services-mobile-form.png')});
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();
+    await page.getByRole('button',{name:'Dịch vụ và model',exact:true}).click();
+    assert.ok(await scroller.evaluate(el=>el.scrollTop)>100,'returning to the form lost its scroll position');
+    await page.locator('.wvMenuActions').getByRole('button',{name:'Hủy',exact:true}).click();
+    await page.setViewportSize({width:800,height:430});
+    await page.waitForFunction(()=>{const p=document.querySelector('#wv-overlay')?.shadowRoot.querySelector('.wvMenuPanel').getBoundingClientRect();return p.left>=0&&p.right<=innerWidth&&p.top>=0&&p.bottom<=innerHeight;});
+    passed('long forms scroll independently, retain scroll on back, and keep save actions visible after viewport changes');
 
     await page.getByRole('button',{name:'Đóng',exact:true}).click();
     const afterClose=await page.evaluate(()=>__fixture.keys.length);
@@ -169,6 +192,84 @@ try{
     assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'disabled');
     assert.deepEqual(report.errors,[],'uncaught browser errors after disabled track acquisition');
     passed('CC-disabled native track loads itself and retains its disabled display state');
+
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();await page.locator('.wvLauncher').click();
+    await page.getByRole('button',{name:/^Âm lượng/}).click();
+    assert.equal(await page.locator('#videoVolume').isVisible(),true);assert.equal(await page.locator('#ttsVolume').isVisible(),true);
+    assert.equal(await page.locator('#duckEnabled').isChecked(),false);assert.equal(await page.locator('#duckSettings').isVisible(),false);
+    await page.locator('#duckEnabled').check();
+    await page.locator('#duckHold').fill('650');await page.locator('#duckHold').dispatchEvent('change');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-duckHold')),'650');
+    assert.equal(await page.locator('#duckSettings').isVisible(),true);
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:/^Đồng bộ TTS/}).click();
+    assert.equal(await page.locator('#adaptiveRate').count(),0);assert.equal(await page.locator('#syncOffset').isVisible(),true);
+    await page.locator('#syncOffset').fill('-250');await page.locator('#syncOffset').dispatchEvent('change');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-syncOffset')),'-250');
+    await page.getByRole('button',{name:'Video mặc định',exact:true}).click();
+    assert.equal(await page.locator('#videoVolume').isVisible(),false,'volume remains duplicated in video settings');
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();await page.locator('.wvLauncher').click();
+    await page.getByRole('button',{name:/^Debug/}).click();
+    assert.equal(await page.locator('#debugCapture').isChecked(),false);
+    await page.locator('#debugCapture').check();await page.locator('#debugCapture').uncheck();
+    await page.getByRole('button',{name:'Translation Inspector',exact:true}).click();
+    assert.equal(await page.locator('#inspectList option').count(),0);
+    assert.deepEqual(report.errors,[],'uncaught browser errors after new settings');
+    passed('unified volume, configurable ducking, one sync mode, and opt-in debug controls persist correctly');
+
+    await page.reload();await page.locator('.wvLauncher').waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Thêm nguồn phụ đề đến muộn',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử'));
+    await page.evaluate(()=>{
+        __fixture.audioSeconds=2;const r=document.querySelector('#wv-overlay').shadowRoot;
+        for(const [id,value] of [['syncOffset','0'],['duckLevel','20'],['duckAttack','0'],['duckHold','100'],['duckRelease','0']]){const el=r.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));}
+        const duck=r.getElementById('duckEnabled');duck.checked=true;duck.dispatchEvent(new Event('change',{bubbles:true}));
+        const volume=r.getElementById('videoVolume');volume.value='80';volume.dispatchEvent(new Event('input',{bubbles:true}));
+        r.getElementById('ttsToggle').click();document.querySelector('video').play();
+    });
+    await page.waitForFunction(()=>__fixture.players.some(p=>!p.paused&&!p.ended)&&document.querySelector('video').volume<.3);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-video-volume')),'0.8','ducked volume overwrote the saved baseline');
+    await page.evaluate(()=>document.querySelector('video').pause());
+    await page.waitForFunction(()=>__fixture.players.every(p=>p.paused||p.ended)&&Math.abs(document.querySelector('video').volume-.8)<.01);
+    assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true);
+    passed('real HTML audio ducks proportionally and user pause restores baseline without auto-resume');
+
+    const translatedRequests=await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length);
+    await page.evaluate(()=>{
+        Object.defineProperty(document,'hidden',{configurable:true,get:()=>__fixture.hidden===true});
+        __fixture.hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+        __fixture.presentationWrites=0;
+        const r=document.querySelector('#wv-overlay').shadowRoot,observer=new MutationObserver(records=>{__fixture.presentationWrites+=records.length;});
+        for(const el of [document.querySelector('[data-wv-caption]'),r.querySelector('.wvLauncher'),...['bufferDetail','audioStats','debug','sync','capture'].map(id=>r.getElementById(id))])observer.observe(el,{childList:true,subtree:true,characterData:true,attributes:true});
+        __fixture.presentationObserver=observer;__fixture.playersBefore=__fixture.players.length;
+        const video=document.querySelector('video');video.currentTime=10;video.play();
+    });
+    await page.waitForFunction(()=>document.querySelector('video').currentTime>10.5&&__fixture.players.length>__fixture.playersBefore&&__fixture.players.some(p=>!p.paused&&!p.ended),{},{polling:50});
+    assert.equal(await page.evaluate(()=>__fixture.presentationWrites),0,'hidden media still mutates captions or metric UI');
+    assert.equal(await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length),translatedRequests,'hide/seek lost successful translations');
+    await page.evaluate(()=>{__fixture.presentationObserver.disconnect();__fixture.hidden=false;document.dispatchEvent(new Event('visibilitychange'));});
+    await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Translation must continue'));
+    assert.equal(await page.evaluate(()=>document.querySelector('video').paused),false);
+    passed('simulated hidden-page media continues TTS, retains translations and suspends presentation');
+
+    await page.waitForFunction(()=>__fixture.players.every(p=>p.paused||p.ended));
+    const playersBeforeThaw=await page.evaluate(()=>__fixture.players.length);
+    await page.evaluate(()=>{document.dispatchEvent(new Event('freeze'));document.querySelector('video').pause();document.dispatchEvent(new Event('resume'));});
+    await page.waitForFunction(()=>document.querySelector('video').paused&&__fixture.requests.every(r=>r.finished||r.aborted));
+    await page.evaluate(()=>document.querySelector('video').play());
+    await page.waitForFunction(()=>document.querySelector('video').currentTime>13);
+    assert.equal(await page.evaluate(()=>__fixture.players.length),playersBeforeThaw,'thaw replayed a consumed cue');
+    await page.evaluate(()=>{document.querySelector('video').pause();const r=document.querySelector('#wv-overlay').shadowRoot;if(r.getElementById('ttsToggle').getAttribute('aria-checked')==='true')r.getElementById('ttsToggle').click();delete document.hidden;});
+    passed('freeze/resume preserves buffers, respects user pause, and does not replay consumed speech');
+
+    await page.evaluate(()=>{document.body.style.minHeight='2400px';scrollTo(0,1800);});
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay').hidden);
+    await page.evaluate(()=>scrollTo(0,0));await page.locator('.wvLauncher').waitFor({state:'visible'});
+    await page.evaluate(()=>{__fixture.detachedVideo=document.querySelector('video');__fixture.detachedVideo.remove();});
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay').hidden);
+    await page.evaluate(()=>document.querySelector('.plyr').prepend(__fixture.detachedVideo));
+    await page.locator('.wvLauncher').waitFor({state:'visible'});
+    assert.deepEqual(report.errors,[],'uncaught errors after media visibility/lifecycle tests');
+    passed('offscreen or removed video closes the overlay without a wake loop and rebinds on return');
 }catch(error){
     report.failure=error.stack||String(error);
     if(page){try{await page.screenshot({path:resolve(output,'failure.png'),fullPage:true});await writeFile(resolve(output,'failure.html'),await page.content());}catch{}}

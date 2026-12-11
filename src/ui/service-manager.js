@@ -68,17 +68,19 @@
         field(testDetails,modelFields,'testText','Nội dung thử','textarea');
         const testButton=make('button','Test API'),stopButton=make('button','Dừng'),previewButton=make('button','Xem request'),testActions=make('div','','wvServiceActions'),diagnostics=make('pre','','wvServiceDiagnostics');diagnostics.hidden=true;testActions.append(testButton,stopButton,previewButton);testDetails.append(testActions,diagnostics);
         const modelSave=make('button','Lưu model'),modelCancel=make('button','Hủy'),modelActions=make('div','','wvServiceActions');modelActions.append(modelSave,modelCancel);modelForm.append(modelActions);
-        let serviceEdit='',modelService='',modelEdit='',testController=null,testAudio=null,testUrl=null;
+        let serviceEdit='',modelService='',modelEdit='',testController=null,testAudio=null,testUrl=null,activeFormActions=null;
+        wrap.getFormControls=()=>({actions:activeFormActions,status:activeFormActions?statusLine:null});
+        function notifyForms(resetScroll=false){wrap.dispatchEvent(new CustomEvent('wv-service-form',{bubbles:true,detail:{resetScroll}}));}
         const value=(fields,key)=>fields[key].type==='checkbox'?fields[key].checked:fields[key].value;
         const assign=(fields,key,v)=>{if(fields[key].type==='checkbox')fields[key].checked=!!v;else fields[key].value=v??'';};
         function stopTests(){testController?.abort();testController=null;if(testAudio){testAudio.onended=testAudio.onerror=null;testAudio.pause();testAudio.removeAttribute('src');testAudio.load();testAudio=null;}if(testUrl){URL.revokeObjectURL(testUrl);testUrl=null;}testButton.disabled=false;}
         wrap.stopTests=stopTests;
-        function closeForms(){stopTests();list.hidden=add.hidden=intro.hidden=false;serviceForm.hidden=modelForm.hidden=true;serviceEdit=modelService=modelEdit='';serviceFields.apiKeys.value='';serviceFields.headers.value='';diagnostics.textContent='';diagnostics.hidden=true;}
+        function closeForms(){stopTests();activeFormActions=null;list.hidden=add.hidden=intro.hidden=false;serviceForm.hidden=modelForm.hidden=true;serviceEdit=modelService=modelEdit='';serviceFields.apiKeys.value='';serviceFields.headers.value='';diagnostics.textContent='';diagnostics.hidden=true;notifyForms();}
         function openService(service){
             closeForms();serviceEdit=service?.id||'';serviceTitle.textContent=service?'Sửa dịch vụ':'Thêm dịch vụ';
             const source=service||{type:'openai',method:'POST'};
             for(const key of Object.keys(serviceFields))assign(serviceFields,key,key==='serviceName'?source.name:key==='apiKeys'?(source.apiKeys||[]).join('\n'):key==='revealKeys'?false:source[key]);
-            serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';serviceFields.serviceName.focus();
+            serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';activeFormActions=serviceActions;notifyForms(true);serviceFields.serviceName.focus({preventScroll:true});
         }
         function serviceDraft(){
             const old=serviceRecords().find(x=>x.id===serviceEdit);
@@ -103,7 +105,7 @@
             for(const [key,property] of [['promptSingle','single'],['promptBatch','batch'],['promptTts','tts']])assign(modelFields,key,source.prompts[property]);
             for(const key of ['rpm','tpm','concurrency'])assign(modelFields,key,source.limits[key]);assign(modelFields,'timeout',source.limits.timeoutMs/1000);
             assign(modelFields,'testText',source.kind==='tts'?'Xin chào, đây là giọng đọc thử.':'Translate Hello into Vietnamese. Return only the translation.');
-            syncModelFields();modelFields.responseType.value=source.responseType;list.hidden=add.hidden=intro.hidden=true;modelForm.hidden=false;statusLine.textContent='';modelFields.modelName.focus();
+            syncModelFields();modelFields.responseType.value=source.responseType;list.hidden=add.hidden=intro.hidden=true;modelForm.hidden=false;statusLine.textContent='';activeFormActions=modelActions;notifyForms(true);modelFields.modelName.focus({preventScroll:true});
         }
         function modelDraft(){
             const service=serviceRecords().find(x=>x.id===modelService);if(!service)throw Error('Dịch vụ đã bị xóa');

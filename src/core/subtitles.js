@@ -1,10 +1,11 @@
     // Discovery is independent of the speech scheduler and never toggles a player's CC button.
-    let subtitleDiscoveryStarted=false,subtitleDiscoveryTimer=null,subtitleDiscoveryPoll=null,subtitleDiscoveryDue=0;
+    let subtitleDiscoveryStarted=false,subtitleDiscoveryTimer=null,subtitleDiscoveryDue=0,subtitleDiscoveryPaused=false;
     let subtitleDiscoveryKey='',subtitleRetry=0,subtitleScanQueued=false;
     const subtitleRetryDelays=[2000,5000,12000];
     function scheduleSubtitleDiscovery(delay=150){
         if(!subtitleDiscoveryStarted)return;
         subtitleScanQueued=true;
+        if(subtitleDiscoveryPaused)return;
         const due=Date.now()+delay;
         if(subtitleDiscoveryTimer!==null){if(subtitleDiscoveryDue<=due)return;clearTimeout(subtitleDiscoveryTimer);}
         subtitleDiscoveryDue=due;subtitleDiscoveryTimer=setTimeout(async()=>{
@@ -20,7 +21,7 @@
         },delay);
     }
     function refreshSubtitleDiscovery(){
-        if(!subtitleDiscoveryStarted)return;
+        if(!subtitleDiscoveryStarted||subtitleDiscoveryPaused)return;
         const key=videoKey();
         if(key!==subtitleDiscoveryKey){subtitleDiscoveryKey=key;subtitleRetry=0;scheduleSubtitleDiscovery(300);}
         siteAdapter.poll?.();updateStatusByCapture();syncNativeCaptions();
@@ -34,10 +35,11 @@
         if(subtitleDiscoveryStarted)return;
         subtitleDiscoveryStarted=true;subtitleDiscoveryKey=videoKey();
         siteAdapter.subscribe?.(()=>scheduleSubtitleDiscovery());
-        subtitleDiscoveryPoll=setInterval(refreshSubtitleDiscovery,1000);
         window.addEventListener('pagehide',restoreNativeCaptions);
         scheduleSubtitleDiscovery(200);
     }
+    function pauseSubtitleDiscovery(){subtitleDiscoveryPaused=true;if(subtitleDiscoveryTimer!==null)clearTimeout(subtitleDiscoveryTimer);subtitleDiscoveryTimer=null;}
+    function resumeSubtitleDiscovery(){subtitleDiscoveryPaused=false;if(subtitleScanQueued||!verified)scheduleSubtitleDiscovery(200);}
 
     // Preserve subtitle data. Native tracks remain readable in hidden mode; only renderer
     // visibility is changed for custom players. Restore only values still owned by us.
@@ -63,8 +65,9 @@
         }}
         hiddenCaptionNodes.clear();captionOwner=captionRoot=null;captionScanAt=0;
     }
+    function suspendCaptionPresentation(){captionObserver?.disconnect();captionObserver=null;captionRoot=null;captionScanAt=0;}
     function syncNativeCaptions(){
-        if(captionSyncing)return;
+        if(captionSyncing||document.hidden)return;
         const replace=!!video&&verified?.key===videoKey()&&segments.length>0&&!!overlay?.isConnected&&!!$('subVisible')?.checked;
         if(!replace){if(captionOwner||hiddenNativeTracks.size||hiddenCaptionNodes.size)restoreNativeCaptions();return;}
         captionSyncing=true;

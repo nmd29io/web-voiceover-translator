@@ -81,31 +81,89 @@
     }
     function serviceRequestPreview(p,kind,text){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'');return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
     function serviceAbortError(){const e=Error('Aborted');e.name='AbortError';return e;}
+    // Health belongs to a model/configuration and its credentials, not to a cue.
+    // Transient outages share a model circuit so rotating keys cannot multiply retries.
+    const serviceHealth=new Map();let serviceHealthVersion=0;
+    function serviceHealthScope(p){return JSON.stringify([p.serviceId||'',p.id||'',p.revision||'',p.type||'',p.endpoint||'',p.model||'',p.method||'',p.headers||'',p.template||'',p.proxy||'',serviceKeys(p)]);}
+    function serviceHealthEntry(p,key=null){
+        const scope=serviceHealthScope(p),id=scope+'|'+(key===null?'model':JSON.stringify(key));let entry=serviceHealth.get(id);
+        if(!entry){entry={id,providerId:p.id,scope,failures:0,attempt:0,until:0,blocked:false,probe:false,version:0,lastUsed:Date.now()};serviceHealth.set(id,entry);
+            // Keep current configuration and live probes; discard old configurations at a bounded size.
+            if(serviceHealth.size>512)for(const [oldId,old] of serviceHealth){if(serviceHealth.size<=384)break;if(old.scope!==scope&&!old.probe)serviceHealth.delete(oldId);}
+        }entry.lastUsed=Date.now();return entry;
+    }
+    function serviceHealthView(entry,now=Date.now()){
+        if(entry.blocked)return {available:false,state:'blocked',retryAt:Infinity,blocked:true,probing:false};
+        if(entry.probe)return {available:false,state:'probe',retryAt:now+1000,blocked:false,probing:true};
+        if(entry.until>now)return {available:false,state:'cooldown',retryAt:entry.until,blocked:false,probing:false};
+        return {available:true,state:entry.until?'probe':'ready',retryAt:now,blocked:false,probing:false};
+    }
+    function serviceHealthStatus(p){
+        if(!p)return {available:false,state:'missing',retryAt:Infinity,retryAfterMs:Infinity,blocked:true,probing:false,label:'Chưa chọn dịch vụ'};
+        const now=Date.now(),model=serviceHealthView(serviceHealthEntry(p),now),keys=serviceKeys(p),views=(keys.length?keys:['']).map(key=>serviceHealthView(serviceHealthEntry(p,key),now));
+        let state=model;if(model.available){state=views.find(x=>x.available)||views.find(x=>x.probing)||views.reduce((a,b)=>a.retryAt<=b.retryAt?a:b);if(state.available&&model.state==='probe')state={...state,state:'probe'};}
+        const retryAfterMs=Number.isFinite(state.retryAt)?Math.max(0,state.retryAt-now):Infinity;
+        const label=state.blocked?'Tạm dừng: kiểm tra API key/quyền truy cập':state.probing?'Đang thử kết nối lại':!state.available?'Nghỉ '+Math.ceil(retryAfterMs/1000)+' giây':state.state==='probe'?'Sẵn sàng thử lại':'Sẵn sàng';
+        return {...state,retryAfterMs,label};
+    }
+    function serviceProviderStatus(p){return p?(p.name||p.modelName||p.model||p.id)+' · '+serviceHealthStatus(p).label:'Chưa chọn dịch vụ';}
+    function serviceHealthEpoch(){return serviceHealthVersion;}
+    function resetServiceHealth(providerOrId){
+        const id=typeof providerOrId==='string'?providerOrId:providerOrId?.id;
+        for(const [key,entry] of serviceHealth)if(!id||entry.providerId===id){entry.version++;entry.probe=false;serviceHealth.delete(key);}serviceHealthVersion++;
+    }
+    function serviceUnavailableError(p){const health=serviceHealthStatus(p),error=Error(serviceProviderStatus(p));error.name='ServiceUnavailableError';error.code='SERVICE_COOLDOWN';error.retryAt=health.retryAt;error.retryAfterMs=health.retryAfterMs;error.blocked=health.blocked;return error;}
+    function serviceHealthTake(p){
+        if(!serviceHealthStatus(p).available)throw serviceUnavailableError(p);
+        const model=serviceHealthEntry(p),keys=serviceKeys(p),candidates=keys.length?keys:[''],cursorId=p.serviceId||p.id||serviceHealthScope(p),cursor=serviceKeyCursor.get(cursorId)||0;
+        let key,credential;
+        for(let i=0;i<candidates.length;i++){const index=(cursor+i)%candidates.length,entry=serviceHealthEntry(p,candidates[index]);if(serviceHealthView(entry).available){key=candidates[index];credential=entry;serviceKeyCursor.set(cursorId,index+1);break;}}
+        if(!credential)throw serviceUnavailableError(p);
+        const token={model,credential,modelVersion:model.version,credentialVersion:credential.version,key};
+        if(model.until)model.probe=true;if(credential.until)credential.probe=true;return token;
+    }
+    function serviceHealthOpen(entry,delay,blocked=false){entry.failures=0;entry.attempt++;entry.until=blocked?Infinity:Date.now()+Math.max(1000,delay);entry.blocked=blocked;entry.probe=false;entry.version++;}
+    function serviceHealthFinish(token,error){
+        if(!token)return;const current=(entry,version)=>serviceHealth.get(entry.id)===entry&&entry.version===version;
+        const modelCurrent=current(token.model,token.modelVersion),keyCurrent=current(token.credential,token.credentialVersion);
+        if(error?.name==='AbortError'){if(modelCurrent)token.model.probe=false;if(keyCurrent)token.credential.probe=false;return;}
+        if(!error){for(const [entry,valid] of [[token.model,modelCurrent],[token.credential,keyCurrent]])if(valid){if(entry.until||entry.probe||entry.blocked)entry.version++;entry.failures=entry.attempt=entry.until=0;entry.blocked=entry.probe=false;}return;}
+        const status=Number(error.status)||0;
+        if(error.credentialError!==false&&(status===401||status===403||status===429)){
+            if(keyCurrent)serviceHealthOpen(token.credential,status===429?(Number.isFinite(error.retryAfterMs)?error.retryAfterMs:60000):Infinity,status!==429);
+            if(modelCurrent)token.model.probe=false;return;
+        }
+        if(keyCurrent)token.credential.probe=false;
+        if(!modelCurrent)return;
+        const entry=token.model;entry.failures++;
+        if(entry.probe||entry.failures>=2||status===503&&Number.isFinite(error.retryAfterMs))serviceHealthOpen(entry,Math.max(Math.min(300000,30000*2**entry.attempt),Number.isFinite(error.retryAfterMs)?error.retryAfterMs:0));
+    }
     function serviceWithSlot(p,text,signal,run){
         if(signal?.aborted)return Promise.reject(serviceAbortError());
-        const id=p.serviceId+'|'+p.id,limits=p.limits||{},rpm=Math.max(0,Number(limits.rpm)||0),tpm=Math.max(0,Number(limits.tpm)||0),concurrency=Math.max(1,Number(limits.concurrency)||4),tokens=Math.max(1,Math.ceil(String(text).length/4));
+        if(!serviceHealthStatus(p).available)return Promise.reject(serviceUnavailableError(p));
+        const id=(p.serviceId||'')+'|'+p.id,limits=p.limits||{},rpm=Math.max(0,Number(limits.rpm)||0),tpm=Math.max(0,Number(limits.tpm)||0),concurrency=Math.max(1,Number(limits.concurrency)||4),tokens=Math.max(1,Math.ceil(String(text).length/4));
         if(tpm&&tokens>tpm)return Promise.reject(Error('Nội dung vượt TPM đã đặt (ước lượng token); tăng giới hạn hoặc giảm batch'));
         let queue=serviceQueues.get(id);if(!queue){queue={active:0,jobs:[],history:[],timer:null};serviceQueues.set(id,queue);}
         return new Promise((resolve,reject)=>{
             const job={provider:p,started:false,signal,run,resolve,reject,rpm,tpm,concurrency,tokens,abort:null};
-            job.abort=()=>{if(job.started)return;const index=queue.jobs.indexOf(job);if(index>=0)queue.jobs.splice(index,1);signal?.removeEventListener('abort',job.abort);reject(serviceAbortError());serviceDrain(queue,p);};
-            signal?.addEventListener('abort',job.abort,{once:true});queue.jobs.push(job);serviceDrain(queue,p);
+            job.abort=()=>{if(job.started)return;const index=queue.jobs.indexOf(job);if(index>=0)queue.jobs.splice(index,1);signal?.removeEventListener('abort',job.abort);reject(serviceAbortError());serviceDrain(queue);};
+            signal?.addEventListener('abort',job.abort,{once:true});queue.jobs.push(job);serviceDrain(queue);
         });
     }
-    function serviceDrain(queue,p){
+    function serviceDrain(queue){
         clearTimeout(queue.timer);queue.timer=null;
         const now=Date.now();queue.history=queue.history.filter(x=>now-x.time<60000);
         while(queue.jobs.length){
             const job=queue.jobs[0];if(job.signal?.aborted){queue.jobs.shift();job.signal.removeEventListener('abort',job.abort);job.reject(serviceAbortError());continue;}
+            if(!serviceHealthStatus(job.provider).available){queue.jobs.shift();job.signal?.removeEventListener('abort',job.abort);job.reject(serviceUnavailableError(job.provider));continue;}
             if(queue.active>=job.concurrency)return;
             if(job.rpm&&queue.history.length>=job.rpm||job.tpm&&queue.history.reduce((n,x)=>n+x.tokens,0)+job.tokens>job.tpm){
-                queue.timer=setTimeout(()=>serviceDrain(queue,p),Math.max(1,Math.min(60000,60001-(now-(queue.history[0]?.time||now)))));return;
+                queue.timer=setTimeout(()=>serviceDrain(queue),Math.max(1,Math.min(60000,60001-(now-(queue.history[0]?.time||now)))));return;
             }
             queue.jobs.shift();job.started=true;queue.active++;job.signal?.removeEventListener('abort',job.abort);
-            const charge={time:Date.now(),tokens:job.tokens};queue.history.push(charge);
-            const provider=job.provider,keys=serviceKeys(provider),cursor=serviceKeyCursor.get(provider.serviceId||provider.id)||0,key=keys.length?keys[cursor%keys.length]:'';
-            if(keys.length)serviceKeyCursor.set(provider.serviceId||provider.id,cursor+1);
-            Promise.resolve().then(()=>job.run(key,charge)).then(job.resolve,job.reject).finally(()=>{queue.active--;serviceDrain(queue,p);});
+            const charge={time:Date.now(),tokens:job.tokens};let token;
+            try{token=serviceHealthTake(job.provider);}catch(error){queue.active--;job.reject(error);continue;}queue.history.push(charge);
+            Promise.resolve().then(()=>{if(job.signal?.aborted)throw serviceAbortError();return job.run(token.key,charge);}).then(value=>{serviceHealthFinish(token);job.resolve(value);},error=>{serviceHealthFinish(token,error);job.reject(error);}).finally(()=>{queue.active--;serviceDrain(queue);});
         }
     }
     function serviceArrayBuffer(value){if(Object.prototype.toString.call(value)==='[object ArrayBuffer]')return value;if(ArrayBuffer.isView(value))return value.buffer.slice(value.byteOffset,value.byteOffset+value.byteLength);return null;}
@@ -118,7 +176,7 @@
         const abort=()=>{finish(serviceAbortError());req?.abort?.();};if(signal?.aborted)return abort();signal?.addEventListener('abort',abort,{once:true});
         const expire=()=>{finish(Error('Timeout sau '+Math.round(timeout/1000)+' giây'));req?.abort?.();};timer=setTimeout(expire,timeout+1000);
         try{req=GM_xmlhttpRequest({method:request.method,url:request.url,headers:request.headers,data:request.data,anonymous:true,redirect:'error',responseType:binary?'arraybuffer':'text',timeout,
-            onload:r=>{if(done)return;if(r.status<200||r.status>=300)return finish(Error(serviceFailure(r,p)));const bytes=serviceArrayBuffer(r.response);if(bytes?.byteLength>(binary?serviceAudioLimit*1.5:serviceTextLimit)||!binary&&serviceResponseText(r).length>serviceTextLimit)return finish(Error('Phản hồi quá lớn'));finish(null,r);},
+            onload:r=>{if(done)return;if(r.status<200||r.status>=300){const error=Error(serviceFailure(r,p));error.status=Number(r.status);error.credentialError=request.credentialError!==false;const retry=String(r.responseHeaders||'').match(/^retry-after:\s*([^\r\n]+)/im)?.[1]?.trim();if(retry){const seconds=Number(retry),date=Date.parse(retry);if(/^\d+$/.test(retry)&&Number.isFinite(seconds))error.retryAfterMs=seconds*1000;else if(/[A-Za-z]{3}/.test(retry)&&Number.isFinite(date))error.retryAfterMs=Math.max(0,date-Date.now());}return finish(error);}const bytes=serviceArrayBuffer(r.response);if(bytes?.byteLength>(binary?serviceAudioLimit*1.5:serviceTextLimit)||!binary&&serviceResponseText(r).length>serviceTextLimit)return finish(Error('Phản hồi quá lớn'));finish(null,r);},
             onerror:()=>finish(Error('Network error: kiểm tra endpoint, proxy và quyền kết nối của userscript')),ontimeout:expire,onabort:()=>finish(serviceAbortError())});}
         catch(e){finish(Error(serviceRedact(e.message||String(e),p)));}
     });}
@@ -129,7 +187,7 @@
     }
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
     function serviceInteractionParts(json){return (json.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]);}
-    async function requestServiceText(p,input,signal){return serviceWithSlot(p,input,signal,async(key,charge)=>{
+    async function requestServiceText(p,input,signal,options={}){return serviceWithSlot(p,input,signal,async(key,charge)=>{
         const started=performance.now(),request=serviceBuildRequest(p,'translation',input,key),r=await serviceHttp(p,request,signal);let text,raw=serviceResponseText(r),usage;
         const mode=request.responseType==='auto'?(p.type==='stv'||p.type==='http'&&!/^\s*[{\[]/.test(raw)&&!/json/i.test(serviceContentType(r))?'text':'json'):request.responseType;
         if(mode==='text')text=raw;
@@ -141,9 +199,12 @@
         }
         if(typeof text!=='string'||!text.trim()||/<\/?(?:html|body|script)\b/i.test(text))throw Error('Không tìm thấy văn bản trong phản hồi; kiểm tra response path');
         if(Number.isFinite(usage)&&usage>0)charge.tokens=usage;
-        return {text:serviceRedact(text,p),raw:serviceRedact(raw,p),diagnostics:serviceRedact({provider:p.id,latencyMs:Math.round(performance.now()-started),status:r.status,requestPayload:request.data,endpoint:request.endpoint,contextSent:false},p)};
+        const diagnostics={provider:p.id,latencyMs:Math.round(performance.now()-started),status:r.status,contextSent:false};
+        if(options.details!==false){diagnostics.requestPayload=serviceRedact(request.data,p);diagnostics.endpoint=serviceRedact(request.endpoint,p);}
+        const safeText=serviceRedact(text,p);try{options.validate?.(safeText,diagnostics);}catch(error){error.diagnostics=diagnostics;throw error;}
+        return {text:safeText,raw:options.details===false?'':serviceRedact(raw,p),diagnostics};
     });}
-    function requestServiceTextCallback(p,input,callback){const ctrl=new AbortController();requestServiceText(p,input,ctrl.signal).then(r=>{if(!ctrl.signal.aborted)callback(null,r.text,r.raw,r.diagnostics);},e=>{if(!ctrl.signal.aborted)callback(serviceRedact(e.message,p),null,'',{provider:p.id,contextSent:false});});return {abort(){ctrl.abort();}};}
+    function requestServiceTextCallback(p,input,callback,options={}){const ctrl=new AbortController(),details=typeof debugCaptureEnabled==='function'&&debugCaptureEnabled();requestServiceText(p,input,ctrl.signal,{...options,details}).then(r=>{if(!ctrl.signal.aborted)callback(null,r.text,r.raw,r.diagnostics);},e=>{if(!ctrl.signal.aborted)callback(serviceRedact(e.message,p),null,'',{provider:p.id,contextSent:false,...e.diagnostics,status:e.status??e.diagnostics?.status,code:e.code,retryAt:e.retryAt,retryAfterMs:e.retryAfterMs});});return {abort(){ctrl.abort();}};}
     function serviceBase64(value){
         if(typeof value!=='string'||!value.trim())throw Error('Response path không chứa Base64 audio');
         let mime='',encoded=value.trim();const data=encoded.match(/^data:([^;,]+);base64,([\s\S]*)$/i);if(data){mime=data[1];encoded=data[2];}
@@ -187,7 +248,7 @@
             if(mode==='url'){
                 if(typeof value!=='string'||!value)throw Error('Response path không chứa URL audio');const url=serviceUrl(value).href;
                 // A returned CDN URL receives no provider credentials, even on a different origin.
-                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined},signal,true),bytes=serviceArrayBuffer(audio.response);
+                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined,credentialError:false},signal,true),bytes=serviceArrayBuffer(audio.response);
                 return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,serviceContentType(audio)||p.audioMime||'');
             }
             const decoded=serviceBase64(value);mime=decoded.mime||mime||p.audioMime||'';

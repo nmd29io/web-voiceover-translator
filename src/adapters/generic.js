@@ -3,13 +3,37 @@
         const ids=new WeakMap(),nativeIds=new WeakMap(),nativeRevisions=new WeakMap(),listeners=new Set(),nativeListeners=new Map();let serial=0,trackSerial=0,selected=null,watchedVideo=null,watchCleanup=[],lastNativeSignature='';
         const notify=()=>{for(const fn of listeners)try{fn();}catch{}};
         const fingerprint=value=>{let n=2166136261;for(let i=0;i<value.length;i++)n=Math.imul(n^value.charCodeAt(i),16777619);return (n>>>0).toString(36);};
-        function videos(root=document){const out=[...root.querySelectorAll('video')];for(const el of root.querySelectorAll('*'))if(el.shadowRoot)out.push(...videos(el.shadowRoot));return out;}
+        let videoCandidates=[],selectionDirty=true,nextSelectionScan=0,selectionLocation=location.href;
+        const observedVideoRoots=new WeakSet();let videoTreeObserver=null;
+        function observeVideoRoot(root){if(videoTreeObserver&&!observedVideoRoots.has(root)){observedVideoRoots.add(root);videoTreeObserver.observe(root,{childList:true,subtree:true});}}
+        function videos(root=document){observeVideoRoot(root);const out=[...root.querySelectorAll('video')];for(const el of root.querySelectorAll('*'))if(el.shadowRoot)out.push(...videos(el.shadowRoot));return out;}
+        if(typeof MutationObserver==='function'&&!['www.bilibili.com','m.bilibili.com'].includes(location.hostname)){
+            videoTreeObserver=new MutationObserver(records=>{
+                if(selected&&!selected.isConnected)selectionDirty=true;
+                for(const record of records)for(const node of record.addedNodes){
+                    if(node.nodeType!==1||node.id==='wv-overlay'||node.dataset?.wvCaption)continue;
+                    if(node.matches?.('video')||node.shadowRoot||node.querySelector?.('video')){selectionDirty=true;break;}
+                }
+            });
+            observeVideoRoot(document);
+        }
+        document.addEventListener?.('playing',e=>{if(e.target?.tagName==='VIDEO'&&e.target!==selected){selectionDirty=true;nextSelectionScan=0;}},true);
+        document.addEventListener?.('visibilitychange',()=>{if(!document.hidden){selectionDirty=true;nextSelectionScan=0;}},true);
         function selectVideo(){
-            const list=videos().filter(v=>v.isConnected);
+            // Preserve the current playing media when offscreen/locked. Never measure
+            // layout or walk the document on every cue, request or timer callback.
+            if(selected?.isConnected&&!selected.ended&&(!selected.paused||document.hidden)&&selectionLocation===location.href&&!selectionDirty)return selected;
+            const now=performance.now();
+            if(!selectionDirty&&now<nextSelectionScan&&selectionLocation===location.href&&(!selected||selected.isConnected))return selected;
+            if(selectionLocation!==location.href)selectionDirty=true;
+            if(selectionDirty||now>=nextSelectionScan)videoCandidates=videos();
+            selectionDirty=false;selectionLocation=location.href;nextSelectionScan=now+(document.hidden?15000:2000);
+            const list=videoCandidates.filter(v=>v.isConnected);
+            if(document.hidden&&selected?.isConnected&&!selected.ended)return selected;
             const score=v=>{const r=v.getBoundingClientRect();const area=Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0))*Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0));return area+(area&&!v.paused&&!v.ended?1e9:0);};
-            list.sort((a,b)=>score(b)-score(a));
-            if(selected&&list.includes(selected)&&!selected.paused&&!selected.ended&&score(selected)>0)return selected;
-            selected=list.find(v=>score(v)>0)||null;return selected;
+            const ranked=list.map(v=>({v,score:score(v)})).sort((a,b)=>b.score-a.score);
+            if(selected&&list.includes(selected)&&!selected.paused&&!selected.ended)return selected;
+            selected=ranked.find(item=>item.score>0)?.v||(selected?.isConnected?selected:null);return selected;
         }
         function identity(v){if(!v)return location.href+'|no-video';if(!ids.has(v))ids.set(v,++serial);return JSON.stringify([location.href,ids.get(v),v.currentSrc||v.src]);}
 
