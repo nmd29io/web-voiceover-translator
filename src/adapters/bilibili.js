@@ -296,3 +296,39 @@
         return /\/ai_subtitle\//.test(item.subtitle_url || '') || /^ai-/i.test(item.lan || '');
     }
 
+
+    const bilibiliAdapter = {
+        id: 'bilibili',
+        key: videoKey,
+        async getMedia(valid) {
+            const bvid=currentBvid();
+            if(!bvid) throw Error('Strict mode: hiện chỉ hỗ trợ video BV.');
+            const part=Number(new URLSearchParams(location.search).get('p')||1);
+            const j=JSON.parse(await gmGet('https://api.bilibili.com/x/web-interface/view?'+new URLSearchParams({bvid})));
+            const page=j.data?.pages?.find(p=>Number(p.page)===part);
+            if(j.code!==0 || j.data?.bvid!==bvid || !page?.cid)throw Error('Không xác minh được metadata video/Part');
+            const info={bvid,aid:j.data.aid,cid:page.cid,duration:Number(page.duration),title:j.data.title,description:j.data.desc||'',tags:[],p:part};
+            if (!valid()) throw Error('Stale media');
+            try{const tagData=JSON.parse(await gmGet('https://api.bilibili.com/x/tag/archive/tags?'+new URLSearchParams({bvid})));if(tagData.code===0&&Array.isArray(tagData.data))info.tags=tagData.data.map(t=>t.tag_name).filter(Boolean).slice(0,20);}catch{}
+            if(!valid())throw Error('Stale media');
+            return info;
+        },
+        async getTracks(info, {key, valid, allowApi}) {
+            const same = () => store.key === key && store.bvid===info.bvid && String(store.cid) === String(info.cid);
+            let captured = same() ? store.list.slice() : [];
+            let apiList = [];
+            if (allowApi && !captured.length) apiList = await queryPlayerApi(info);
+            if (!valid()) throw Error('Stale media');
+            if (same()) captured = mergeSubs(store.list, captured);
+            let tracks = mergeSubs(captured, apiList);
+            tracks=tracks.filter(t=>t.identity?.bvid===info.bvid && String(t.identity.cid)===String(info.cid));
+            return tracks;
+        },
+        async getCues(track, info) {
+            if (!info || track?.identity?.bvid!==info.bvid || String(track.identity.cid)!==String(info.cid)) throw Error('Subtitle identity mismatch');
+            const body=pickBody(await fetchSubtitleJson(track.subtitle_url));
+            if(!body) throw Error('JSON body khong hop le');
+            return body.map((s,id)=>({id,start:Number(s.from),end:Number(s.to),text:String(s.content||'').trim()}));
+        }
+    };
+    const siteAdapter=bilibiliAdapter;

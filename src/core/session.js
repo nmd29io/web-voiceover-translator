@@ -8,28 +8,14 @@
         const token = generation, key = videoKey();
         const valid = () => token === generation && key === videoKey();
         try {
-            const bvid=currentBvid();
-            if(!bvid) throw Error('Strict mode: hiện chỉ hỗ trợ video BV.');
-            const part=Number(new URLSearchParams(location.search).get('p')||1);
-            const j=JSON.parse(await gmGet('https://api.bilibili.com/x/web-interface/view?'+new URLSearchParams({bvid})));
-            const page=j.data?.pages?.find(p=>Number(p.page)===part);
-            if(j.code!==0 || j.data?.bvid!==bvid || !page?.cid)throw Error('Không xác minh được metadata video/Part');
-            const info={bvid,aid:j.data.aid,cid:page.cid,duration:Number(page.duration),title:j.data.title,description:j.data.desc||'',tags:[],p:part};
-            if (!valid()) return;
-            try{const tagData=JSON.parse(await gmGet('https://api.bilibili.com/x/tag/archive/tags?'+new URLSearchParams({bvid})));if(tagData.code===0&&Array.isArray(tagData.data))info.tags=tagData.data.map(t=>t.tag_name).filter(Boolean).slice(0,20);}catch{}
+            const info=await siteAdapter.getMedia(valid);
             if(!valid())return;
             $('contextMeta').textContent=[info.title,...info.tags].join(' | ');
             mediaInfo=info; $('media').textContent = `${info.title} | ${info.bvid} | CID: ${info.cid} | P${info.p}`;
             if (!info.cid) throw Error('Chua co CID; hay phat video va thu lai.');
             status('Dang tim subtitle...');
-            const same = () => store.key === key && store.bvid===info.bvid && String(store.cid) === String(info.cid);
-            let captured = same() ? store.list.slice() : [];
-            let apiList = [];
-            if ($('api').checked && !captured.length) apiList = await queryPlayerApi(info);
-            if (!valid()) return;
-            if (same()) captured = mergeSubs(store.list, captured);
-            tracks = mergeSubs(captured, apiList);
-            tracks=tracks.filter(t=>t.identity?.bvid===info.bvid && String(t.identity.cid)===String(info.cid));
+            tracks=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked});
+            if(!valid())return;
             if (!tracks.length) throw Error('Khong tim thay track. Bat CC, dang nhap va thu lai; API co the bi han che.');
             tracks.forEach((t,i)=>$('tracks').add(new Option(`${t.lan_doc || t.lan || 'Subtitle'} (${t.lan || '?'})`,i)));
             const preferred = tracks.findIndex(t=>/^(ai-zh|zh)/i.test(t.lan || ''));
@@ -44,11 +30,9 @@
         try {
             status('Dang tai JSON...');
             const track=tracks[i], info=mediaInfo;
-            if(!info || track?.identity?.bvid!==info.bvid || String(track.identity.cid)!==String(info.cid))throw Error('Subtitle identity mismatch');
-            const body=pickBody(await fetchSubtitleJson(track.subtitle_url));
+            const cues=await siteAdapter.getCues(track,info);
             if(token!==generation || key!==videoKey()) return;
-            if(!body) throw Error('JSON body khong hop le');
-            segments=body.map((s,id)=>({id,start:Number(s.from),end:Number(s.to),text:String(s.content||'').trim()})).filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&s.text).sort((a,b)=>a.start-b.start);
+            segments=cues.filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&s.text).sort((a,b)=>a.start-b.start);
             const rawCount=segments.length;
             const duration=Number(info.duration);
             const limit=Number.isFinite(duration)&&duration>0?duration:Infinity;
