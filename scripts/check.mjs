@@ -11,4 +11,6 @@ assert.ok(s.includes('function refreshTtsVoiceUI('),'Missing contextual voice se
 assert.ok(s.includes('https://github.com/Tan-TanZi/bili-subtitle-downloader'));
 assert.equal((s.match(/^\/\/ ==UserScript==$/gm)||[]).length,1);
 assert.ok(!/(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/.test(s),'Possible embedded GitHub credential');
+assert.ok(s.includes('function parseTimedText('),'Missing subtitle parser');
+assert.ok(!s.includes('// @noframes'),'Frame support disabled');
 console.log('Metadata and baseline checks passed: '+version);
