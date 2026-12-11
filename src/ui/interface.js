@@ -94,7 +94,7 @@
         function savePanelPosition(){const r=host.getBoundingClientRect();try{localStorage.setItem('bili-ai-panel-position',JSON.stringify({x:r.left,y:r.top}));}catch{}}
         dragHandle.addEventListener('pointerdown',e=>{
             if(drag||!e.isPrimary||e.button!==0)return;
-            if(dragHandle.dataset.editing==='true')return;
+            if(e.target.closest('[data-id][data-origin]'))return;
             const r=host.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};
             // Capture only after a real drag, preserving normal button taps.
         });
