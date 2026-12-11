@@ -16,7 +16,7 @@
         // closing settings must never cancel an active narration utterance.
         if(!utterance)try{synth?.cancel();}catch{}
     }
-    function stopVoicePreviews(){stopSystemVoicePreview();voicePreviewStopper?.();}
+    function stopVoicePreviews(){if(typeof stopBufferPreview==='function')stopBufferPreview();stopSystemVoicePreview();voicePreviewStopper?.();}
     function startSystemVoicePreview(){
         if(enabled||active){previewStatus('Tắt TTS trước khi nghe thử');return;}
         stopSystemVoicePreview();

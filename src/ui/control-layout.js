@@ -6,7 +6,7 @@
         const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
         const paths={audio:'M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4',source:'M4 5h16v14H4zM10 10a2 2 0 1 0 0 4m8-4a2 2 0 1 0 0 4',translate:'M3 5h12M9 2v3m3 0q-1 9-9 12M5 7q3 7 10 10m0 4 4-10 4 10m-7-3h6',engine:'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm-6 8a6 6 0 0 0 12 0m-6 6v4m-3 0h6',font:'M3 5h18M12 5v15M8 20h8',sync:'M4 7h16l-4-4M20 17H4l4 4',merge:'M4 5h5l9 14m-14 0h5L18 5m-5 0h5v5m-5 9h5v-5',buffer:'M3 4h18v5H3zM3 15h18v5H3z',debug:'M8 8h8v10H8zM4 9l4 2m8 0 4-2M4 16h4m8 0h4M9 8V5m6 3V5',volume:'M3 9v6h4l5 4V5L7 9H3zm13-1q6 4 0 8',right:'m9 6 6 6-6 6',left:'m15 6-6 6 6 6',close:'m6 6 12 12M18 6 6 18',check:'m5 12 4 4L19 6'};
         const svg=id=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
-        const pages=[['source','Nguồn phụ đề','source'],['translate','Dịch thuật','translate'],['engine','Giọng đọc','engine'],['font','Hiển thị phụ đề','font'],['sync','Đồng bộ TTS','sync'],['volume','Âm lượng','volume'],['buffer','Buffer','buffer'],['debug','Debug','debug']];
+        const pages=[['source','Nguồn phụ đề','source'],['translate','Dịch thuật','translate'],['engine','Giọng đọc','engine'],['volume','Âm lượng','volume'],['buffer','Buffer','buffer'],['advanced','Cài đặt nâng cao','sync']];
         const style=make('style');style.textContent=":host{color-scheme:dark}\nsection,section.collapsed{position:relative;display:block;width:max-content;max-width:none;max-height:none;padding:0;overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none;color:#f4f4f4;font:13px/1.4 Arial,sans-serif}\nsection>header{position:static;display:flex;min-height:0;padding:0;margin:0;gap:0;background:transparent;touch-action:none;user-select:none}\n.wvLauncher{display:grid;place-items:center;position:relative;width:40px;height:40px;padding:0;margin:0;border:1px solid #ffffff20;border-radius:50%;background:#181818dc;color:#f4f4f4;box-shadow:0 2px 8px #0004;cursor:pointer;touch-action:none;backdrop-filter:blur(10px)}\n.wvLauncher:hover,.wvLauncher[aria-expanded=true]{background:#363636ed}\n.wvLauncher svg{width:23px;height:23px}.wvDot{position:absolute;right:5px;bottom:5px;width:6px;height:6px;border-radius:50%;background:#777;box-shadow:0 0 0 2px #181818}\n.wvLauncher[data-active=true] .wvDot{background:#8adbb2}.wvLauncher[data-active=false] svg{opacity:.65}\n.wvLauncher svg,.wvMenuPanel svg{stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}\n.wvMenuPanel{position:absolute;z-index:5;display:flex;flex-direction:column;box-sizing:border-box;width:290px;overflow:hidden;background:#222222f2;color:#f5f5f5;border:1px solid #ffffff15;border-radius:12px;box-shadow:0 6px 24px #0007;backdrop-filter:blur(14px);font:13px/1.45 Arial,sans-serif;overscroll-behavior:contain}\n.wvMenuHead{flex:none;display:flex;align-items:center;gap:8px;min-height:38px;padding:5px 8px;border-bottom:1px solid #ffffff15;box-sizing:border-box}\n.wvMenuHead b{min-width:0;flex:1;font-size:13px;font-weight:600}\n.wvMenuHead button{display:grid;place-items:center;flex:none;width:28px;height:28px;margin:0;padding:4px;border:0;background:transparent;color:inherit;border-radius:50%}\n.wvMenuHead button:hover{background:#ffffff18}.wvMenuHead svg{width:17px;height:17px}\n.wvMenuScroll{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#666 transparent;padding:4px 0}\n.wvHome,.wvChoices{padding:0 4px}.wvMenuRow{display:flex;align-items:center;width:100%;min-height:36px;box-sizing:border-box;gap:9px;padding:8px;margin:0;border:0;border-radius:5px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}\n.wvMenuRow:hover,.wvMenuRow:focus-visible{background:#ffffff14}.wvMenuRow .wvLabel{flex:1;min-width:0}.wvMenuRow .wvValue{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdbdbd;font-size:11px;flex:none}\n.wvMenuRow svg{width:17px;height:17px;flex:none;vertical-align:middle}.wvMenuRow .wvArrow svg{width:13px;height:13px;color:#bdbdbd}\n.wvSwitch{width:33px;height:18px;border-radius:20px;background:#666;position:relative;flex:none}.wvSwitch:after{content:\"\";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#eee;transition:transform .15s}\n.wvMenuRow[aria-checked=true] .wvSwitch{background:#e8e8e8}.wvMenuRow[aria-checked=true] .wvSwitch:after{transform:translateX(15px);background:#292929}\n.wvPage{padding:5px 10px 9px;min-width:0;overflow-wrap:anywhere}.wvPage .tabpane{overflow:visible}.wvPage .group,.wvPage details{background:transparent;border:0;border-radius:0;border-bottom:1px solid #ffffff13;padding:7px 0;margin:3px 0}\n.wvPage .group>b,.wvPage summary,.wvPage .sectionTitle{font-size:12px;color:#e4e4e4}.wvPage label{margin:6px 0}.wvPage small{color:#aaa}\n.wvPage button:not(.wvMenuRow){border:0;background:#ffffff12;color:#eee;border-radius:6px;min-height:30px;padding:5px 9px;margin:3px 2px}\n.wvPage button:not(.wvMenuRow):hover{background:#ffffff26}\n.wvPage select,.wvPage input:not([type=checkbox]):not([type=range]):not([type=color]),.wvPage textarea{background:#333;color:#eee;border:1px solid #ffffff20;border-radius:6px;min-height:30px;padding:5px 7px}\n.wvPage input[type=range]{accent-color:#ddd;width:100%;max-width:none}.wvPage input[type=checkbox]{accent-color:#ddd;width:16px;height:16px}\n.wvPage .metric,.wvPage .metric.wide{background:#ffffff08;border:0;border-radius:6px}.wvPage .meter i{background:#bbb}.wvPage #status{color:#ddd;border:0;padding:4px 0;max-height:none}\n.wvPage #volumeControls{display:block}.wvPage #volumeControls label{margin:8px 0}\n.wvPage .wvChoiceSource{display:none!important}.wvPage .wvChoiceLink{padding:8px 4px}.wvPage .wvChoiceLink:disabled{opacity:.4}\n.wvMenuFoot{flex:none;padding:5px 9px;border-top:1px solid #ffffff13;color:#999;font-size:10px}\n@media (pointer:coarse){.wvLauncher{width:42px;height:42px}.wvMenuRow{min-height:40px}.wvMenuHead button{width:34px;height:34px}}";style.textContent+="\n.wvMenuPanel{font-size:13px}.wvMenuRow{min-height:36px;padding:7px 8px}.wvMenuRow[aria-pressed=true]{background:#ffffff12}.wvMenuRow:disabled{opacity:.45;cursor:default}.wvMenuHead{background:#242424;min-height:40px}\n.wvMenuFoot{padding:4px 9px;font-size:10px}.wvPage{padding:5px 8px 8px}\n.wvPage .group,.wvPage details{margin:0;padding:5px 0;border:0}.wvPage .group:empty{display:none}.wvPage .group>b{display:block;margin:5px 3px;font-size:11px;color:#aaa;font-weight:500}\n.wvPage .wvField{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;padding:3px 5px;margin:0;box-sizing:border-box}.wvField>span:first-child{flex:1;min-width:0}\n.wvPage .wvToggleField input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;width:32px;height:18px;flex:none;margin:0;border:0;border-radius:20px;background:#666;cursor:pointer;vertical-align:middle}\n.wvPage .wvToggleField input[type=checkbox]:before{content:\"\";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#eee;border-radius:50%;transition:transform .15s}\n.wvPage .wvToggleField input[type=checkbox]:checked{background:#ddd}.wvPage .wvToggleField input[type=checkbox]:checked:before{transform:translateX(14px);background:#292929}\n.wvPage .wvField input:disabled{opacity:.4;cursor:default}.wvPage .wvField input[type=number]{width:68px;max-width:42%;flex:none;text-align:right;height:28px;min-height:28px}.wvPage .wvField input[type=color]{width:38px;height:24px;flex:none;border:0;background:#444;border-radius:5px;padding:2px}\n.wvPage .wvSelectLabel{display:block;margin:0;padding:0}.wvPage .wvChoiceLink{min-height:34px;padding:6px 4px;gap:5px}.wvPage .wvChoiceLink>span:first-child{display:none}.wvPage .wvChoiceLink .wvValue{max-width:48%}\n.wvPage .rangeLabel,.wvPage .wvVolumeField{display:flex;flex-direction:column;padding:5px;margin:1px 0;gap:2px}.wvPage .rangeHead{font-size:12px}.wvPage input[type=range]{height:18px;max-width:none;margin:1px 0;padding:0}\n.wvPage #captionPreview{height:56px;background:#141414;margin:3px 0 6px}.wvPage .compactGrid,.wvPage .pair{display:block}.wvPage .compactGrid label{margin:0}\n.wvPage .wvDetailLink{border-top:1px solid #ffffff10;margin-top:3px}.wvPage .wvDetailLink>span:first-child{display:none}\n.wvPage .wvSourceSummary{padding:8px;background:#ffffff08;border-radius:8px;margin:2px 0 5px;overflow-wrap:anywhere}.wvSourceSummary b{display:block;font-size:13px}.wvSourceSummary small{font-size:11px;margin:2px 0}\n.wvPage .wvAction{width:100%;margin:4px 0!important}.wvPage #media{color:#ccc}.wvPage #status{color:#bdbdbd;font-size:11px}\n.wvPage .wvSection{display:block;color:#bdbdbd;font-size:11px;font-weight:500;margin:8px 5px 3px}.wvPage .metrics{display:flex;flex-direction:column;gap:2px;margin:3px 0 6px}\n.wvPage .metric{display:flex;justify-content:space-between;align-items:center;gap:6px;background:transparent;padding:4px 5px}.wvPage .metric span{margin:0;color:#aaa}.wvPage .metric strong{font-size:12px;font-weight:500;text-align:right}.wvPage .metric.wide{display:grid;grid-template-columns:1fr auto;padding:8px;background:#ffffff09}.wvPage .metric.wide strong{font-size:14px}.wvPage .metric.wide .meter{grid-column:1/-1;height:4px;background:#ffffff20;margin:3px 0 0}.wvPage .metric.wide span{display:inline}.wvPage .metric[data-warning=true] strong{color:#efb68a}\n.wvPage #inspectSummary,.wvPage #inspectDetail{background:#181818;max-height:none!important;overflow-wrap:anywhere;padding:5px;white-space:pre-wrap}\n.wvPage [data-pane=\"3\"] .compactGrid label{display:flex;grid-template-columns:none;gap:5px}.wvPage [data-pane=\"3\"] .compactGrid label span:first-child{flex:1}\n@media (pointer:coarse){.wvPage .wvField,.wvPage .wvChoiceLink{min-height:40px}.wvPage input[type=range]{height:24px}}\n";root.append(style);
         const polish=make('style');polish.textContent=`
             .wvMenuPanel{isolation:isolate}.wvMenuPanel[data-compact=true] .wvMenuFoot{display:none}.wvPage,.wvMenuScroll{scrollbar-gutter:stable}
@@ -48,6 +48,10 @@
         // Keep commonly used actions on the first page and move advanced settings to a page stack.
         const source=pane(0),caption=pane(5),translation=pane(1),enginePane=pane(2),buffer=pane(3),debug=pane(4);
         const detailsPages=[],parentPages=new Map(),pageNames=new Map(pages.map(([id,title])=>[id,title]));
+        content('advanced',[]);
+        for(const [id,title] of [['font','Cài đặt phụ đề'],['sync','Đồng bộ TTS'],['debug','Debug']]){
+            parentPages.set(id,'advanced');pageNames.set(id,title);detailsPages.push({id,title,parent:'advanced'});
+        }
         function advanced(id,title,parent,nodes){
             const live=[...new Set(nodes.filter(Boolean))];if(!live.length)return;
             content(id,live);parentPages.set(id,parent);pageNames.set(id,title);detailsPages.push({id,title,parent});
@@ -58,15 +62,15 @@
         const verifyBox=$('verified').closest('details');advanced('source-info','Thông tin nguồn','source',detachDetails(verifyBox));
         const context=$('contextAuto').closest('details'),prompt=$('promptSingle').closest('details');
         const providerGroup=$('wvServiceManager');
-        advanced('translation-context','Ngữ cảnh dịch','translate',detachDetails(context));
-        advanced('translation-prompt','Prompt dịch','translate',detachDetails(prompt));
-        advanced('services','Dịch vụ và model','translate',[providerGroup]);
+        advanced('translation-context','Ngữ cảnh dịch','advanced',detachDetails(context));
+        advanced('translation-prompt','Prompt dịch','advanced',detachDetails(prompt));
+        advanced('services','Dịch vụ và model','advanced',[providerGroup]);
         stash.append($('languageProviderNote'));
         stash.append($('translationStatus'));
         const mergeGroup=label('mergeCue').closest('.group'),musicDetails=$('skipMusic').closest('details'),fontDetails=$('subFont').closest('details');
         advanced('caption-style','Kiểu chữ và nền','font',detachDetails(fontDetails));
         advanced('caption-process','Xử lý phụ đề','font',[mergeGroup,...detachDetails(musicDetails)]);
-        const cfg=$('batchMax').closest('details');advanced('buffer-config','Cài đặt buffer','buffer',detachDetails(cfg));
+        const cfg=$('batchMax').closest('details');advanced('buffer-config','Cấu hình buffer','advanced',detachDetails(cfg));
         const inspector=$('inspectList').closest('details'),monitor=$('debugCards').closest('details');
         // Preserve the pane ancestor required by Core, but move each panel's actual contents.
         const monitorNodes=detachDetails(monitor);debug.prepend(...monitorNodes,$('sync'));
@@ -75,7 +79,7 @@
         for(const e of [buffer.querySelector('b'),...buffer.querySelectorAll(':scope > b'),debug.querySelector(':scope > b')].filter(Boolean))e.classList.add('wvSection');
         // Retain access to video defaults without duplicating the player's own control bar.
         const videoRate=$('videoRate'),videoTime=$('videoTime');
-        const videoSettings=make('div');videoSettings.append(videoTime,videoRate);advanced('video-defaults','Video mặc định','sync',[videoSettings]);
+        const videoSettings=make('div');videoSettings.append(videoTime,videoRate);advanced('video-defaults','Video mặc định','advanced',[videoSettings]);
         for(const id of ['translate','fallbackEnabled','speechFallback','duckEnabled','debugCapture','mergeCue','skipMusic','showMusic','subVisible','api','contextAuto']){
             const el=$(id),l=label(id);if(!el||!l||l===el)continue;
             const text=[...l.childNodes].filter(n=>n!==el).map(n=>n.textContent).join('').trim();if(!text)continue;
@@ -92,9 +96,13 @@
             const b=make('button','wvMenuRow');b.type='button';const pic=make('span');if(icon)pic.innerHTML=svg(icon);else pic.style.width='17px';b.append(pic,make('span','wvLabel',text));const value=make('span','wvValue');b.append(value);if(suffix){const a=make('span','wvArrow');a.innerHTML=svg('right');b.append(a);}b.onclick=fn;parent.append(b);return {b,value,pic};
         }
         const tts=row(home,'Thuyết minh TTS','audio',()=>{$('ttsToggle').click();refresh();},false);tts.value.remove();tts.b.setAttribute('role','switch');tts.b.append(make('span','wvSwitch'));
+        const cc=row(home,'Hiện phụ đề','font',()=>{$('captionToggle').click();refresh();},false);cc.value.remove();cc.b.setAttribute('role','switch');cc.b.append(make('span','wvSwitch'));
+        stash.append(label('subVisible'));
         for(const [id,text,icon] of pages)rows.set(id,row(home,text,icon,()=>show(id)));
+        const cacheUI=installBufferPreview(make,rows.get('buffer'),contents.buffer,content,()=>show('buffer'),()=>show('buffer-preview'));
+        parentPages.set('buffer-preview','buffer');pageNames.set('buffer-preview','Buffer Preview');
         for(const d of detailsPages){const l=row(contents[d.parent],d.title,null,()=>{if(d.id==='services')parentPages.set('services',d.parent);show(d.id);});l.b.classList.add('wvDetailLink');}
-        if(contents.services){const link=row(contents.engine,'Dịch vụ và model',null,()=>{parentPages.set('services','engine');show('services');});link.b.classList.add('wvDetailLink');}
+
         const selectNames={sourceLanguage:'Ngôn ngữ nguồn',targetLanguage:'Dịch sang',videoRate:'Tốc độ mặc định',contextPrev:'Câu trước',contextNext:'Câu sau',tracks:'Phụ đề',engine:'Engine TTS',edgeVoice:'Giọng đọc',voices:'Giọng đọc',primaryProvider:'Provider chính',fallbackProvider:'Provider dự phòng',subFont:'Font',subWeight:'Kiểu chữ',subMode:'Ngôn ngữ phụ đề',contextStyle:'Phong cách dịch'};
         for(const [id,name] of Object.entries(selectNames)){const el=$(id);if(!el||!el.closest('.wvPage'))continue;const container=make('div'),lab=el.closest('label');if(lab&&lab.contains(el)&&lab.querySelectorAll('input,select,textarea').length===1){lab.replaceChildren(el,container);lab.classList.add('wvSelectLabel');}else el.after(container);const l=row(container,name,null,()=>showChoice(el,name));l.b.classList.add('wvChoiceLink');if(id==='tracks')l.b.classList.add('wvTrackChoice');el.classList.add('wvChoiceSource');links.push({el,container,...l});}
         function status(id){switch(id){
@@ -142,13 +150,14 @@
             }
             if(!choiceList.childElementCount)choiceList.append(make('small','wvEmpty','Không có lựa chọn phù hợp'));
         }
-        function show(id,remember=true){if(remember)rememberScroll();if(page==='services'&&id!=='services')$('wvServiceManager')?.stopTests?.();page=id;choice=null;choiceSignature='';home.hidden=id!=='home';choices.hidden=true;back.hidden=id==='home';for(const [key,p] of Object.entries(contents))p.hidden=key!==id;title.textContent=id==='home'?'Web Voice-over':pageNames.get(id)||'Cài đặt';scroll.scrollTop=scrollPositions.get(id)||0;syncFormActions();if(id==='buffer'||id==='debug')renderMetrics();if(id==='debug-inspector')renderInspector();refresh();notifyView();}
+        function show(id,remember=true){if(remember)rememberScroll();if(page==='buffer-preview'&&id!=='buffer-preview')stopBufferPreview();if(id==='buffer-preview'&&page!=='buffer-preview')cacheUI.openPreview();if(page==='services'&&id!=='services')$('wvServiceManager')?.stopTests?.();page=id;choice=null;choiceSignature='';home.hidden=id!=='home';choices.hidden=true;back.hidden=id==='home';for(const [key,p] of Object.entries(contents))p.hidden=key!==id;title.textContent=id==='home'?'Web Voice-over':pageNames.get(id)||'Cài đặt';scroll.scrollTop=scrollPositions.get(id)||0;syncFormActions();if(id==='buffer'||id==='debug')renderMetrics();if(id==='debug-inspector')renderInspector();refresh();notifyView();}
         function showChoice(el,name){rememberScroll();choice={el,name};choiceSearch.value='';choiceSignature='';home.hidden=true;for(const p of Object.values(contents))p.hidden=true;choices.hidden=false;back.hidden=false;title.textContent=name;drawChoices();scroll.scrollTop=0;syncFormActions();place();notifyView();}
-        function close(){if(!isOpen)return;rememberScroll();$('wvServiceManager')?.stopTests?.();const hadFocus=panel.contains(root.activeElement);isOpen=false;panel.hidden=true;launch.setAttribute('aria-expanded','false');choice=null;syncFormActions();if(hadFocus)launch.focus({preventScroll:true});notifyView();}
+        function close(){if(!isOpen)return;stopBufferPreview();rememberScroll();$('wvServiceManager')?.stopTests?.();const hadFocus=panel.contains(root.activeElement);isOpen=false;panel.hidden=true;launch.setAttribute('aria-expanded','false');choice=null;syncFormActions();if(hadFocus)launch.focus({preventScroll:true});notifyView();}
         function open(id='home'){isOpen=true;panel.hidden=false;launch.setAttribute('aria-expanded','true');show(id,false);}
         function refresh(){
-            if(document.hidden)return;launch.dataset.active=String(enabled);tts.b.setAttribute('aria-checked',String(enabled));if(!isOpen)return;sourceCount.textContent=segments.length?segments.length.toLocaleString('vi-VN')+' cue · '+(verified?'Đã xác minh':'Chưa xác minh'):(busy?'Đang quét phụ đề…':'Chưa có phụ đề');for(const [id,r] of rows){const value=status(id);if(r.value.textContent!==value)r.value.textContent=value;}
+            if(document.hidden)return;launch.dataset.active=String(enabled);tts.b.setAttribute('aria-checked',String(enabled));if(!isOpen)return;cc.b.setAttribute('aria-checked',String($('subVisible').checked));sourceCount.textContent=segments.length?segments.length.toLocaleString('vi-VN')+' cue · '+(verified?'Đã xác minh':'Chưa xác minh'):(busy?'Đang quét phụ đề…':'Chưa có phụ đề');for(const [id,r] of rows){if(id==='buffer')continue;const value=status(id);if(r.value.textContent!==value)r.value.textContent=value;}
             for(const l of links){l.container.hidden=l.el.hidden||l.el.style.display==='none';l.b.disabled=l.el.disabled;const v=l.el.selectedOptions[0]?.textContent||'Chưa chọn';if(l.value.textContent!==v)l.value.textContent=v;l.b.title=v;}
+            if(!choice&&['home','buffer','buffer-preview'].includes(page))cacheUI.refresh(page);
             if(page==='buffer'){$('providerHealth').textContent=translationProviderStatus();}if(choice)drawChoices();syncFormActions();place();
         }
         launch.onclick=()=>{if(isOpen)close();else open();};back.onclick=()=>show(choice?page:parentPages.get(page)||'home');closeButton.onclick=close;
@@ -162,3 +171,106 @@
         return {open,close,refresh,busy:()=>isOpen,currentPage:()=>choice?'choice:'+page:page};
     }
 
+
+    // Read-only cache views. No API requests or scans when UI is closed.
+    let bufferPreviewStopper=null;
+    function stopBufferPreview(){bufferPreviewStopper?.();}
+    function cacheCueState(c){
+        const translated=translations.get(translationKey(c)),useTranslation=$('translate').checked,text=useTranslation?translated:c.text;
+        const key=text&&edgeEnabled()?audioKey(c,text):null;
+        return {translated,ready:!useTranslation||!!translated,audio:key?audioCache.get(key):null,key};
+    }
+    function bufferSnapshot(){
+        const useTranslation=$('translate').checked,hasAudio=enabled&&edgeEnabled();
+        if(!verified||!video||!sentences.length)return {total:0,tr:0,au:0,useTranslation,hasAudio};
+        const start=cueStart(video.currentTime),total=bufferCapacity(start);let tr=0,au=0,tGap=false,aGap=false;
+        for(let i=start;i<start+total;i++){
+            const s=cacheCueState(sentences[i]);if(!s.ready)tGap=true;if(!tGap)tr++;
+            if(!s.ready||!s.audio)aGap=true;if(!aGap)au++;if(tGap&&aGap)break;
+        }
+        return {total,tr:useTranslation?tr:0,au:hasAudio?au:0,useTranslation,hasAudio};
+    }
+    function installBufferPreview(make,homeRow,buffer,content,openBuffer,openPreview){
+        const style=make('style');style.textContent='.wvCacheBar{height:6px;background:#484848;border-radius:5px;overflow:hidden;display:flex;gap:0;margin:3px 0 6px}.wvCacheBar i{height:100%;display:block;flex:none}.wvCacheAudio{background:#66bb8a}.wvCacheText{background:#6299db}.wvCacheHome{margin:0 8px 5px;cursor:pointer}.wvCacheSummary{padding:6px;background:#ffffff08;border-radius:8px;margin:4px 0 8px}.wvCacheLine{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:11px;color:#ccc}.wvCacheLegend{font-size:10px;color:#aaa;line-height:1.5}.wvTimelineTrack{position:relative;margin:10px 0 6px;height:18px}.wvTimelineTrack canvas{width:100%;height:12px;display:block;border-radius:3px;cursor:pointer;touch-action:pan-y}.wvTimelineCursor{position:absolute;width:2px;height:20px;top:-4px;background:#fff;pointer-events:none}.wvTimelinePreview{position:absolute;width:5px;height:5px;background:#e4bf75;border-radius:50%;top:13px;pointer-events:none}.wvPreviewItem{background:#ffffff09;border-radius:7px;padding:7px;margin:5px 0;overflow-wrap:anywhere}.wvPreviewItem small{margin:2px 0;color:#aaa}.wvPreviewItem p{margin:4px 0;white-space:pre-wrap;font-size:12px}.wvPreviewNav{display:flex;align-items:center;justify-content:space-between}.wvCacheHome:focus-visible{outline:2px solid #8ecfff}.wvLauncher{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}';root.append(style);
+        const write=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
+        const fmt=t=>{const s=Math.max(0,Math.floor(Number(t)||0));return(s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+        function bar(parent){const shell=make('div','wvCacheBar'),a=make('i','wvCacheAudio'),tr=make('i','wvCacheText');shell.append(a,tr);parent.append(shell);return {a,tr};}
+        const homeWrap=make('div','wvCacheHome');homeWrap.tabIndex=0;homeWrap.setAttribute('role','button');homeWrap.setAttribute('aria-label','Mở Buffer');homeWrap.onclick=openBuffer;homeWrap.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openBuffer();}};homeRow.b.after(homeWrap);
+        const homeBar=bar(homeWrap),summary=make('div','wvCacheSummary'),label=make('div','wvCacheLine'),count=make('strong');label.append(make('span','','Buffer hiện tại'),count);summary.append(label);const mainBar=bar(summary),legend=make('div','wvCacheLegend');summary.append(legend);
+        const timeHeading=make('div','wvCacheLine'),timeNow=make('span'),durationLabel=make('span');timeHeading.append(timeNow,durationLabel);
+        const track=make('div','wvTimelineTrack'),canvas=make('canvas'),marker=make('i','wvTimelineCursor'),previewMarker=make('i','wvTimelinePreview');canvas.width=720;canvas.height=12;canvas.setAttribute('aria-label','Cache toàn video; chạm để xem trước');track.append(canvas,marker,previewMarker);
+        const range=make('input');range.type='range';range.min='0';range.step='0.1';range.setAttribute('aria-label','Vị trí xem cache');
+        const rangeLabel=make('div','wvCacheLine'),rangeTime=make('span');rangeLabel.append(make('span','','Vị trí xem cache'),rangeTime);
+        const timeline=make('div','wvCacheSummary');timeline.append(make('b','','Cache toàn video'),timeHeading,track,make('div','wvCacheLegend','Xanh lá: audio · Xanh dương: bản dịch · Xám: chưa cache · Tối: không có lời thoại'),rangeLabel,range,make('small','','Vạch trắng: đang phát. Chấm vàng: xem trước, không tua video.'));
+        const open=make('button','wvAction','Xem trước bản dịch và audio');open.type='button';open.onclick=openPreview;buffer.prepend(summary,timeline,open);
+        const view=make('div'),mode=make('select'),filter=make('select'),previewTitle=make('small'),notice=make('small'),list=make('div'),nav=make('div','wvPreviewNav'),prev=make('button','','‹ Trước'),next=make('button','','Sau ›'),pageLabel=make('small');
+        mode.setAttribute('aria-label','Loại preview');filter.setAttribute('aria-label','Trạng thái cache');
+        for(const [name,value] of [['Tất cả','both'],['Bản dịch','translation'],['Audio','audio']])mode.add(new Option(name,value));
+        for(const [name,value] of [['Tất cả trạng thái','all'],['Đã sẵn sàng','ready'],['Chưa sẵn sàng','missing']])filter.add(new Option(name,value));
+        prev.type=next.type='button';nav.append(prev,pageLabel,next);view.append(mode,filter,previewTitle,notice,list,nav);content('buffer-preview',[view]);
+        let previewAt=null,previewPage=0,media=null,items=null,timelineSignature='',lastDraw=0,previewSignature='',lastPreviewKey=null,previewAudio=null,previewUrl=null,previewButton=null;
+        function stopPreview(){
+            if(previewAudio){previewAudio.onended=previewAudio.onerror=null;previewAudio.pause();previewAudio.removeAttribute('src');previewAudio.load();previewAudio=null;}
+            if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}
+            if(previewButton)previewButton.textContent='▶ Nghe';previewButton=null;lastPreviewKey=null;
+        }
+        bufferPreviewStopper=stopPreview;
+        function playPreview(c,button){
+            if(!video||document.hidden||(enabled&&!video.paused)){write(notice,'Tạm dừng video hoặc tắt TTS để nghe thử.');return;}
+            const state=cacheCueState(c);if(!state.audio){write(notice,'Audio không còn trong cache.');return;}
+            if(lastPreviewKey===state.key){stopPreview();return;}
+            stopVoicePreviews();$('wvServiceManager')?.stopTests?.();
+            previewUrl=URL.createObjectURL(state.audio.blob);const p=new Audio(previewUrl);previewAudio=p;lastPreviewKey=state.key;previewButton=button;p.volume=ttsVolume;
+            button.textContent='■ Dừng';write(notice,'Đang nghe audio cache · '+state.audio.duration.toFixed(1)+'s');
+            const finish=message=>{if(previewAudio!==p)return;stopPreview();write(notice,message);};
+            p.onended=()=>finish('Nghe thử hoàn tất');p.onerror=()=>finish('Không phát được audio cache');p.play().catch(()=>finish('Không phát được audio cache'));
+        }
+        function updateBar(target,s){const denom=Math.max(1,s.total),aw=s.au/denom*100+'%',tw=Math.max(0,s.tr-s.au)/denom*100+'%';if(target.a.style.width!==aw)target.a.style.width=aw;if(target.tr.style.width!==tw)target.tr.style.width=tw;}
+        function selectTime(v){previewAt=clamp(Number(v)||0,0,Number.isFinite(video?.duration)?video.duration:Math.max(0,Number(v)||0));previewPage=0;previewSignature='';stopPreview();renderPosition();}
+        range.oninput=()=>selectTime(range.value);
+        canvas.onclick=e=>{const r=canvas.getBoundingClientRect();if(r.width&&Number.isFinite(video?.duration))selectTime((e.clientX-r.left)/r.width*video.duration);};
+        function renderPosition(){
+            const d=video?.duration,t=video?.currentTime||0,finite=Number.isFinite(d)&&d>0;write(timeNow,fmt(t));write(durationLabel,finite?fmt(d):'Live / chưa rõ');range.disabled=!finite;track.hidden=!finite;
+            const chosen=previewAt??t;write(rangeTime,fmt(chosen));if(!finite)return;
+            range.max=String(d);if(root.activeElement!==range)range.value=String(clamp(chosen,0,d));
+            marker.style.left=clamp(t/d*100,0,100)+'%';previewMarker.style.left='calc('+clamp(chosen/d*100,0,100)+'% - 2px)';
+        }
+        function drawTimeline(sig){
+            const d=video?.duration;if(!(d>0&&Number.isFinite(d))||sig===timelineSignature)return;
+            const now=performance.now();if(timelineSignature&&now-lastDraw<1000)return;timelineSignature=sig;lastDraw=now;
+            const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height,cached=new Uint8Array(w);
+            for(const c of sentences){const a=Math.max(0,Math.floor(c.start/d*w)),b=Math.min(w,Math.max(a+1,Math.ceil(c.end/d*w)));if(a>=w||b<=a)continue;const s=cacheCueState(c),level=s.audio?3:s.translated?2:1;for(let x=a;x<b;x++)if(level>cached[x])cached[x]=level;}
+            const colors=['#252525','#484848','#6299db','#66bb8a'];for(let a=0;a<w;){let b=a+1;while(b<w&&cached[b]===cached[a])b++;ctx.fillStyle=colors[cached[a]];ctx.fillRect(a,0,b-a,h);a=b;}
+        }
+        function drawPreview(signature){
+            const t=previewAt??video?.currentTime??0,start=cueStart(t),end=Math.min(sentences.length,start+bufferConfig.bufferMax);
+            const sig=[signature,start,end,mode.value,filter.value,previewPage,!!video?.paused,enabled].join('|');if(sig===previewSignature)return;previewSignature=sig;
+            const data=[];for(let i=start;i<end;i++){const c=sentences[i],s=cacheCueState(c),ready=mode.value==='audio'?!!s.audio:mode.value==='translation'?!!s.translated:(s.ready&&(!edgeEnabled()||!!s.audio));if(filter.value!=='all'&&(filter.value==='ready')!==ready)continue;data.push({c,s,i});}
+            const pages=Math.max(1,Math.ceil(data.length/10));previewPage=Math.min(previewPage,pages-1);
+            write(previewTitle,fmt(t)+' · '+data.length+' cue'+(!edgeEnabled()?' · Web Speech không có audio cache':''));
+            if(!previewAudio)write(notice,enabled&&!video?.paused?'Tạm dừng video hoặc tắt TTS để nghe thử.':'Chỉ đọc cache hiện có; không gửi API.');
+            list.replaceChildren();previewButton=null;
+            for(const {c,s,i} of data.slice(previewPage*10,previewPage*10+10)){
+                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':'Chưa dịch');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
+                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',s.translated||($('translate').checked?'Chưa có bản dịch':c.text)));
+                if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=enabled&&!video?.paused;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
+                list.append(item);
+            }
+            if(!data.length)list.append(make('small','','Không có cue phù hợp tại vị trí này.'));
+            prev.disabled=previewPage===0;next.disabled=previewPage+1>=pages;write(pageLabel,(previewPage+1)+' / '+pages);
+        }
+        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,$('translate').checked,$('engine').value,video?.duration,verified?.key].join('|');}
+        mode.onchange=filter.onchange=()=>{previewPage=0;previewSignature='';stopPreview();drawPreview(signature());};
+        prev.onclick=()=>{previewPage=Math.max(0,previewPage-1);previewSignature='';stopPreview();drawPreview(signature());};
+        next.onclick=()=>{previewPage++;previewSignature='';stopPreview();drawPreview(signature());};
+        return {openPreview(){if(previewAt===null)previewAt=video?.currentTime||0;previewPage=0;previewSignature='';},refresh(page){
+            if(document.hidden)return;
+            if(media!==video||items!==sentences){media=video;items=sentences;previewAt=null;previewPage=0;timelineSignature=previewSignature='';stopPreview();}
+            if(page==='home'||page==='buffer'){
+                const s=bufferSnapshot(),text=!s.total?'0/0':s.hasAudio?(s.useTranslation?s.au+'/'+s.tr+'/'+s.total:s.au+'/'+s.total):s.useTranslation?s.tr+'/'+s.total:'Tắt';
+                write(homeRow.value,text);homeWrap.title='Audio / bản dịch / số cue';updateBar(homeBar,s);updateBar(mainBar,s);write(count,text);
+                write(legend,(s.useTranslation?'Bản dịch: '+s.tr+'/'+s.total:'Dịch thuật tắt')+' · '+(s.hasAudio?'Audio: '+s.au+'/'+s.total:enabled?'Web Speech / không có audio cache':'TTS tắt'));
+                if(page==='buffer'){renderPosition();drawTimeline(signature());}
+            }else if(page==='buffer-preview'){if(previewAt===null)previewAt=video?.currentTime||0;drawPreview(signature());}
+        }};
+    }

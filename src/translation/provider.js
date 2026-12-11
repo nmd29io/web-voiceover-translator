@@ -1,6 +1,7 @@
     const spokenKeys=new Set();
     let measuredAhead=0, readyCount=0, missingCount=0, bufferCues=0, ramHits=0, apiTranslated=0;
-    function remember(k,v){translations.set(k,v);if(translations.size>10000)translations.delete(translations.keys().next().value);}
+    let translationCacheRevision=0;
+    function remember(k,v){translationCacheRevision++;translations.set(k,v);if(translations.size>10000)translations.delete(translations.keys().next().value);}
     let translationEpoch=0, translationError='',translationActualProvider='',translationRetryUntil=0,translationHealthEpoch=0;
     function invalidateTranslation(){translationEpoch++;bufferEnd=-1;retryCues.clear();translationRetryUntil=0;translationActualProvider='';keyMemo=new WeakMap();nextTranslation=nextAudio=nextMetrics=0;cancelAudioJobs();readyCount=missingCount=bufferCues=measuredAhead=0;for(const r of new Set(pending.values()))r.abort();pending.clear();translationError='';}
     const contextDefaults={auto:true,prev:5,next:3,style:'auto',};

@@ -93,7 +93,7 @@
     function runtimeVisibilityChanged(){
         if(document.hidden){
             // Hiding a page is not a stop command. Audio, translation and sync continue.
-            suspendCaptionPresentation();
+            suspendCaptionPresentation();if(typeof stopBufferPreview==='function')stopBufferPreview();
         }else{
             nextCaption=nextMetrics=0;runtimeNextBind=runtimeNextLayout=runtimeNextRender=0;
             runtimeNextDiscovery=0;

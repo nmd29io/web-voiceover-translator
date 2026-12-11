@@ -52,12 +52,13 @@ try{
     passed('late native source auto-loads and translates while TTS stays off');
 
     await page.locator('.wvLauncher').click();
-    await page.getByRole('button',{name:/^Hiển thị phụ đề/}).click();
-    await page.getByLabel('Hiện subtitle trên video').uncheck();
+    await page.getByRole('switch',{name:'Hiện phụ đề',exact:true}).click();
     assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'showing');
     assert.equal(await page.locator('.plyr__captions').evaluate(el=>getComputedStyle(el).visibility),'visible');
-    await page.getByLabel('Hiện subtitle trên video').check();
+    await page.getByRole('switch',{name:'Hiện phụ đề',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('video').textTracks[0].mode==='hidden');
+    await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();
+    await page.getByRole('button',{name:'Cài đặt phụ đề',exact:true}).click();
     await page.getByRole('button',{name:/^Ngôn ngữ phụ đề/}).click();
     await page.getByRole('button',{name:'Song ngữ',exact:true}).click();
     assert.equal(await page.locator('#subMode').inputValue(),'both');
@@ -65,6 +66,7 @@ try{
     await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('\n'));
     passed('caption toggle restores native player state and select changes persist');
 
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();
     await page.getByRole('button',{name:'Quay lại',exact:true}).click();
     await page.getByRole('button',{name:/^Dịch thuật/}).click();
     assert.equal(await page.locator('#translationStatus').isVisible(),false);
@@ -79,6 +81,7 @@ try{
     await page.getByRole('button',{name:/Tiếng Việt/}).click();
     passed('language search and target selection work without duplicate statistics');
 
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();
     await page.getByRole('button',{name:'Dịch vụ và model',exact:true}).click();
     const indexCard=page.locator('.wvServiceCard').filter({hasText:'Index Translate'});
     assert.equal(await indexCard.locator('.wvModelRow').count(),2);
@@ -124,6 +127,7 @@ try{
     assert.equal(await page.locator('#ttsTestStatus').isVisible(),true);
     passed('migrated TTS model plays audio and reports results on the voice page');
 
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();
     await page.getByRole('button',{name:'Dịch vụ và model',exact:true}).click();
     await page.getByRole('button',{name:'+ Thêm dịch vụ',exact:true}).click();
     await page.locator('#wvServiceField-serviceName').fill('Dịch vụ kiểm thử');
@@ -187,8 +191,7 @@ try{
     await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử'));
     assert.match(await page.locator('#tracks').textContent(),/Disabled English/);
     assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'disabled');
-    await page.locator('.wvLauncher').click();await page.getByRole('button',{name:/^Hiển thị phụ đề/}).click();
-    await page.getByLabel('Hiện subtitle trên video').uncheck();
+    await page.locator('.wvLauncher').click();await page.getByRole('switch',{name:'Hiện phụ đề',exact:true}).click();
     assert.equal(await page.evaluate(()=>document.querySelector('video').textTracks[0].mode),'disabled');
     assert.deepEqual(report.errors,[],'uncaught browser errors after disabled track acquisition');
     passed('CC-disabled native track loads itself and retains its disabled display state');
@@ -201,14 +204,14 @@ try{
     await page.locator('#duckHold').fill('650');await page.locator('#duckHold').dispatchEvent('change');
     assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-duckHold')),'650');
     assert.equal(await page.locator('#duckSettings').isVisible(),true);
-    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:/^Đồng bộ TTS/}).click();
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();await page.getByRole('button',{name:/^Đồng bộ TTS/}).click();
     assert.equal(await page.locator('#adaptiveRate').count(),0);assert.equal(await page.locator('#syncOffset').isVisible(),true);
     await page.locator('#syncOffset').fill('-250');await page.locator('#syncOffset').dispatchEvent('change');
     assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-syncOffset')),'-250');
-    await page.getByRole('button',{name:'Video mặc định',exact:true}).click();
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Video mặc định',exact:true}).click();
     assert.equal(await page.locator('#videoVolume').isVisible(),false,'volume remains duplicated in video settings');
     await page.getByRole('button',{name:'Đóng',exact:true}).click();await page.locator('.wvLauncher').click();
-    await page.getByRole('button',{name:/^Debug/}).click();
+    await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();await page.getByRole('button',{name:/^Debug/}).click();
     assert.equal(await page.locator('#debugCapture').isChecked(),false);
     await page.locator('#debugCapture').check();await page.locator('#debugCapture').uncheck();
     await page.getByRole('button',{name:'Translation Inspector',exact:true}).click();
@@ -233,6 +236,15 @@ try{
     assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true);
     await page.locator('.wvLauncher').click();await page.getByRole('button',{name:/^Buffer/}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay').shadowRoot.getElementById('audioStatsCards').textContent.includes('Giọng thử cũ'));
+    await page.waitForFunction(()=>__fixture.requests.every(r=>r.finished||r.aborted));
+    await page.getByRole('button',{name:'Xem trước bản dịch và audio',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#wv-overlay').shadowRoot.querySelector('.wvPreviewItem')?.textContent.includes('Bản dịch thử'));
+    const previewRequests=await page.evaluate(()=>__fixture.requests.length);
+    const listen=page.getByRole('button',{name:'▶ Nghe',exact:true}).first();
+    await listen.click();await page.getByRole('button',{name:'■ Dừng',exact:true}).click();
+    assert.equal(await page.evaluate(()=>__fixture.requests.length),previewRequests,'preview must not fetch');
+    passed('cache preview renders real cached cues and never invokes API');
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();
     assert.equal(await page.locator('#translationStatus').isVisible(),false,'translation service status is duplicated');
     await page.getByRole('button',{name:'Đóng',exact:true}).click();
     passed('real HTML audio ducks proportionally and user pause restores baseline without auto-resume');
@@ -274,6 +286,19 @@ try{
     await page.locator('.wvLauncher').waitFor({state:'visible'});
     assert.deepEqual(report.errors,[],'uncaught errors after media visibility/lifecycle tests');
     passed('offscreen or removed video closes the overlay without a wake loop and rebinds on return');
+    await page.setViewportSize({width:430,height:800});
+    const cdp=await context.newCDPSession(page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+    await page.waitForTimeout(1100);
+    const startBox=await page.locator('.wvLauncher').boundingBox();const vBox=await page.locator('video').boundingBox();
+    const startX=startBox.x+startBox.width/2,startY=startBox.y+startBox.height/2;
+    const endX=Math.max(vBox.x+30,startX-90),endY=Math.max(vBox.y+30,startY-40);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:startX,y:startY}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:endX,y:endY}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const moved=await page.locator('.wvLauncher').boundingBox();assert.ok(Math.hypot(moved.x-startBox.x,moved.y-startBox.y)>8,'touch drag did not move launcher');
+    assert.ok(moved.x>=Math.max(0,vBox.x)-1&&moved.x+moved.width<=Math.min(430,vBox.x+vBox.width)+1,'launcher escaped player');
+    assert.equal(await page.locator('.wvMenuPanel').isVisible(),false,'drag opened menu');
+    passed('CDP touch drag moves launcher within visible player without opening menu');
 }catch(error){
     report.failure=error.stack||String(error);
     if(page){try{await page.screenshot({path:resolve(output,'failure.png'),fullPage:true});await writeFile(resolve(output,'failure.html'),await page.content());}catch{}}

@@ -19,9 +19,22 @@
         }
         document.addEventListener?.('playing',e=>{if(e.target?.tagName==='VIDEO'&&e.target!==selected){selectionDirty=true;nextSelectionScan=0;}},true);
         document.addEventListener?.('visibilitychange',()=>{if(!document.hidden){selectionDirty=true;nextSelectionScan=0;}},true);
+        let userSelected=null;
+        function chooseFromGesture(e){
+            if(document.hidden||!e.isTrusted||e.composedPath().some(n=>n?.id==='wv-overlay'))return;
+            const path=e.composedPath();let candidate=path.find(n=>n?.tagName==='VIDEO');
+            if(!candidate){const player=path.find(n=>n?.matches?.('.plyr,.video-js,.jwplayer,.shaka-video-container,.dplayer,.bpx-player-container,[data-player]'));const found=player?[...player.querySelectorAll('video')]:[];if(found.length===1)candidate=found[0];}
+            if(!candidate||!candidate.isConnected)return;
+            userSelected=candidate;selectionDirty=true;nextSelectionScan=0;notify();if(typeof wake==='function')wake();
+        }
+        document.addEventListener?.('pointerdown',chooseFromGesture,{capture:true,passive:true});
+        document.addEventListener?.('touchstart',chooseFromGesture,{capture:true,passive:true});
         function selectVideo(){
             // Preserve the current playing media when offscreen/locked. Never measure
             // layout or walk the document on every cue, request or timer callback.
+            if(document.hidden&&selected?.isConnected&&!selected.ended)return selected;
+            if(userSelected?.isConnected&&!document.hidden){selected=userSelected;userSelected=null;selectionLocation=location.href;selectionDirty=false;nextSelectionScan=performance.now()+2000;return selected;}
+            userSelected=null;
             if(selected?.isConnected&&!selected.ended&&(!selected.paused||document.hidden)&&selectionLocation===location.href&&!selectionDirty)return selected;
             const now=performance.now();
             if(!selectionDirty&&now<nextSelectionScan&&selectionLocation===location.href&&(!selected||selected.isConnected))return selected;
@@ -32,7 +45,7 @@
             if(document.hidden&&selected?.isConnected&&!selected.ended)return selected;
             const score=v=>{const r=v.getBoundingClientRect();const area=Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0))*Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0));return area+(area&&!v.paused&&!v.ended?1e9:0);};
             const ranked=list.map(v=>({v,score:score(v)})).sort((a,b)=>b.score-a.score);
-            if(selected&&list.includes(selected)&&!selected.paused&&!selected.ended)return selected;
+            if(selected&&list.includes(selected)&&!selected.ended&&(!selected.paused||score(selected)>0))return selected;
             selected=ranked.find(item=>item.score>0)?.v||(selected?.isConnected?selected:null);return selected;
         }
         function identity(v){if(!v)return location.href+'|no-video';if(!ids.has(v))ids.set(v,++serial);return JSON.stringify([location.href,ids.get(v),v.currentSrc||v.src]);}
