@@ -1,6 +1,7 @@
     let decodeContext=null;
     const audioCache=new Map(), audioJobs=new Map(), audioFailures=new Map();
     let audioEpoch=0,audioBytes=0,audioPlayer=null,audioUrl=null,audioHits=0,audioErrors=0,audioUnderruns=0,audioLatency=0,audioDuration=0,audioGenerated=0,audioWait=0;
+    let edgeCooldownUntil=0;
     const edgeEnabled=()=> $('engine').value==='edge' && voiceLanguage()==='vi';
     function audioKey(c,text){return JSON.stringify([mediaInfo?.key,c.start,c.end,$('edgeVoice').value,text]);}
     function cancelAudioJobs(){audioEpoch++;for(const j of audioJobs.values())j.abort();audioJobs.clear();audioFailures.clear();audioWait=0;}
@@ -17,7 +18,7 @@
     }
     function restoreVideoRate(){const h=speedHold;speedHold=null;if(h&&Math.abs(h.video.playbackRate-h.applied)<.005)h.video.playbackRate=h.base;}
     function onVideoRateChange(){if(speedHold&&Math.abs(video.playbackRate-speedHold.applied)>=.005){speedHold=null;}wake();}
-    function requestAudio(c,text){const k=audioKey(c,text);if(audioCache.has(k)||audioJobs.has(k)||audioJobs.size>=bufferConfig.audioParallel||(audioFailures.get(k)?.until||0)>Date.now())return;
+    function requestAudio(c,text){const k=audioKey(c,text);if(Date.now()<edgeCooldownUntil||audioCache.has(k)||audioJobs.has(k)||audioJobs.size>=bufferConfig.audioParallel||(audioFailures.get(k)?.until||0)>Date.now())return;
         const epoch=audioEpoch,ctrl=new AbortController(),start=performance.now();audioJobs.set(k,ctrl);
         let timer;const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(Error("TTS hard timeout"));},20000);});
         (async()=>{try{const lib=typeof EdgeTTS!=='undefined'?EdgeTTS:pageWindow.EdgeTTS; if(!lib)throw Error('EdgeTTS library unavailable');
@@ -29,7 +30,7 @@
             if(blob.size>cacheLimit())throw Error('Audio too large');
             while(audioBytes+blob.size>cacheLimit()&&audioCache.size){const old=audioCache.keys().next().value;audioBytes-=audioCache.get(old).blob.size;audioCache.delete(old);}
             audioCache.set(k,{blob,duration,end:c.end,media:videoKey(),played:false});audioBytes+=blob.size;audioGenerated++;audioLatency+=performance.now()-start;audioDuration+=duration;audioFailures.delete(k);nextAudio=0;
-        }catch(e){if(epoch===audioEpoch){audioErrors++;const count=(audioFailures.get(k)?.count||0)+1;audioFailures.set(k,{count,until:Date.now()+(count>=3?60000:2000)});console.warn('[Bilibili AI] Edge TTS',e);}}finally{clearTimeout(timer);if(audioJobs.get(k)===ctrl){audioJobs.delete(k);nextAudio=0;wake();}}})();
+        }catch(e){if(epoch===audioEpoch){audioErrors++;if(/websocket|network|timeout|socket/i.test(String(e)))edgeCooldownUntil=Date.now()+30000;const count=(audioFailures.get(k)?.count||0)+1;audioFailures.set(k,{count,until:Date.now()+(count>=3?60000:2000)});console.warn('[Bilibili AI] Edge TTS',e);}}finally{clearTimeout(timer);if(audioJobs.get(k)===ctrl){audioJobs.delete(k);nextAudio=0;wake();}}})();
     }
     function audioPrefetch(t){if(!edgeEnabled()){ $('audioStats').textContent='Edge Audio đang tắt';return;}
         const start=cueStart(t),limit=sharedEnd(start);

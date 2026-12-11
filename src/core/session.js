@@ -1,6 +1,6 @@
     function status(t) { if ($) $('status').textContent = t; console.log('[Web Voice-over]', t); }
     function updateStatusByCapture() { if ($) $('capture').textContent = siteAdapter.capture(); }
-    function stop(resume=true) { clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth.cancel(); synth.resume(); releaseHold(resume); }
+    function stop(resume=true) { clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth?.cancel(); synth?.resume(); releaseHold(resume); }
     function reset() { verified=null; mediaInfo=null; if($) $('contextMeta').textContent=''; if($) $('verified').textContent="Chưa xác minh — TTS khóa"; invalidateTranslation(); ++generation; stop(false); segments = []; sentences=[]; cursor=0; skippedMusic=completed=errors=skippedLate=0; tracks = []; last = -1; busy = false; if ($) { $('tracks').replaceChildren();  $('load').disabled = false; } if (overlay) overlay.textContent = ''; }
     async function analyze() {
         if (busy) return;
@@ -52,15 +52,20 @@
         const lan=String(tracks[Number($('tracks').value)]?.lan||'zh').toLowerCase().replace(/^ai-/, '').replace(/_/g,'-');
         return lan.split('-')[0] || 'zh';
     }
+    function systemSpeechAvailable(){return !!synth && typeof pageWindow.SpeechSynthesisUtterance==='function';}
+    function speechEngineLabel(){return $('engine').value==='system'?'System TTS (Web Speech)':'Web Speech';}
     function loadVoices() {
-        const lang=voiceLanguage(), old=localStorage.getItem('bili-ai-voice-'+lang)||$('voices').value;
-        voices=synth.getVoices().filter(v=>v.lang.toLowerCase().split('-')[0]===lang);
-        $('voices').replaceChildren();
-        voices.forEach(v=>$('voices').add(new Option(`${v.name} (${v.lang})`,v.voiceURI)));
-        $('voices').value=voices.find(v=>v.voiceURI===old)?.voiceURI || voices.find(v=>/natural/i.test(v.name))?.voiceURI || voices[0]?.voiceURI || '';
-        if(!voices.length)$('voices').add(new Option(`Không có giọng ${lang}`,''));
-        $('voices').disabled=!voices.length;
-        $('voiceStatus').textContent=voices.length?`${voices.length} voices (${lang})`:`Không có giọng ${lang} — TTS khóa`;
+        const lang=voiceLanguage(), select=$('voices');
+        let old=null;try{old=localStorage.getItem('bili-ai-voice-'+lang);}catch{}
+        voices=Array.from(synth?.getVoices?.()||[]);
+        const matches=v=>v.lang.toLowerCase().split('-')[0]===lang;
+        voices.sort((a,b)=>Number(matches(b))-Number(matches(a))||Number(b.localService)-Number(a.localService));
+        select.replaceChildren(new Option('Mặc định hệ thống ('+lang+')',''));
+        voices.forEach(v=>select.add(new Option(v.name+' ('+v.lang+')'+(v.localService?' · Local':''),v.voiceURI)));
+        select.value=old!==null&&[...select.options].some(o=>o.value===old)?old:(voices.find(v=>matches(v)&&v.localService)?.voiceURI||voices.find(matches)?.voiceURI||'');
+        select.disabled=!systemSpeechAvailable();
+        $('voiceStatus').textContent=systemSpeechAvailable()?voices.length+' voices · '+voices.filter(matches).length+' ('+lang+')':'Trình duyệt không hỗ trợ Web Speech';
+        if(systemSpeechAvailable()&&!voices.length)$('voiceStatus').textContent='Danh sách giọng trống; thử giọng mặc định '+lang;
     }
     function renderMetrics(){if(!enabled||!verified){$('bufferDetail').textContent=$('audioStats').textContent='Chưa bật TTS hoặc chưa tải phụ đề';}for(const id of ['bufferDetail','audioStats','debug']){const target=$(id+'Cards'),raw=$(id).textContent;if(target.closest('[data-pane]').hidden||$('body').hidden)continue;if(target.dataset.raw===raw)continue;target.dataset.raw=raw;target.replaceChildren();for(const part of raw.split(' | ')){if(id!=='debug'&&part==='Pending: 0')continue;if(!/^(Buffer|Audio buffer|Coverage|Missing translation|Missing audio|First missing|Ready|Missing|Pending|Avg latency|Avg successful API latency|RTF|Thiếu audio khi phát|Lỗi tạo audio|Lỗi phát TTS|Quá hạn|Đã đọc|Lỗi|Formats|Failed|Partial|Last batch error|Limit|RAM|Mode|Cửa sổ|Ngưỡng tải|Lỗi audio|Cue|Câu|Nhạc bỏ|Video):/.test(part)&&raw.includes(' | '))continue;const n=part.indexOf(':');const card=document.createElement('div');card.className='metric';const label=document.createElement('span'),value=document.createElement('strong');label.textContent=n<0?'Trạng thái':id!=='debug'&&part.startsWith('Pending:')?'Đang tải':id==='audioStats'&&part.startsWith('Audio buffer:')?'Buffer':id==='audioStats'&&part.startsWith('RAM:')?'RAM audio':part.slice(0,n);value.textContent=n<0?part:part.slice(n+1).trim();card.append(label,value);const m=value.textContent.match(/^(\d+(?:\.\d+)?) \/ (\d+(?:\.\d+)?) cue$/);if(m){card.classList.add('wide');const bar=document.createElement('div'),fill=document.createElement('i');bar.className='meter';fill.style.width=clamp(Number(m[1])/Math.max(1,Number(m[2]))*100,0,100)+'%';bar.append(fill);card.append(bar);}target.append(card);}}}
     let nextTranslation=0,nextAudio=0,nextMetrics=0,nextCaption=0,nextBind=0;
