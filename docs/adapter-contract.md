@@ -1,3 +1,3 @@
 # Adapter contract
 
-`key()` identifies media; `getMedia(valid)` returns metadata; `getTracks(info,{key,valid,allowApi})` returns tracks; `getCues(track,info)` returns normalized cues in seconds. Bilibili remains selected. HTML5 adapter is experimental and not wired into session identity/UI or metadata matches. No ASR/OCR. Browser testing and build execution pending.
+Bilibili is selected on www.bilibili.com; other hosts select HTML5 when explicitly enabled in userscript matches. Shared runtime uses adapter key, media, tracks, cues, video selection and capture status. Native TextTrack support is experimental; no ASR/OCR, no custom player caption extraction. Production metadata remains Bilibili-only; opt in to a test host by adding a specific @match. No broad all-sites permissions yet.

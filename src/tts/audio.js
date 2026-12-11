@@ -2,7 +2,7 @@
     const audioCache=new Map(), audioJobs=new Map(), audioFailures=new Map();
     let audioEpoch=0,audioBytes=0,audioPlayer=null,audioUrl=null,audioHits=0,audioErrors=0,audioUnderruns=0,audioLatency=0,audioDuration=0,audioGenerated=0,audioWait=0;
     const edgeEnabled=()=> $('engine').value==='edge' && voiceLanguage()==='vi';
-    function audioKey(c,text){return JSON.stringify([mediaInfo?.bvid,mediaInfo?.cid,c.start,c.end,$('edgeVoice').value,text]);}
+    function audioKey(c,text){return JSON.stringify([mediaInfo?.key,c.start,c.end,$('edgeVoice').value,text]);}
     function cancelAudioJobs(){audioEpoch++;for(const j of audioJobs.values())j.abort();audioJobs.clear();audioFailures.clear();audioWait=0;}
     function clearAudioPlayer(){if(audioPlayer){audioPlayer.onended=audioPlayer.onerror=null;audioPlayer.pause();audioPlayer.removeAttribute('src');audioPlayer.load();audioPlayer=null;}if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}}
     let speedHold=null;

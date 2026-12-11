@@ -1,5 +1,5 @@
-    function status(t) { if ($) $('status').textContent = t; console.log('[Bilibili AI]', t); }
-    function updateStatusByCapture() { if ($) $('capture').textContent = `Network: ${store.list.length} tracks`; }
+    function status(t) { if ($) $('status').textContent = t; console.log('[Web Voice-over]', t); }
+    function updateStatusByCapture() { if ($) $('capture').textContent = siteAdapter.capture(); }
     function stop(resume=true) { clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth.cancel(); synth.resume(); releaseHold(resume); }
     function reset() { verified=null; mediaInfo=null; if($) $('contextMeta').textContent=''; if($) $('verified').textContent="Chưa xác minh — TTS khóa"; invalidateTranslation(); ++generation; stop(false); segments = []; sentences=[]; cursor=0; skippedMusic=completed=errors=skippedLate=0; tracks = []; last = -1; busy = false; if ($) { $('tracks').replaceChildren();  $('load').disabled = false; } if (overlay) overlay.textContent = ''; }
     async function analyze() {
@@ -11,12 +11,11 @@
             const info=await siteAdapter.getMedia(valid);
             if(!valid())return;
             $('contextMeta').textContent=[info.title,...info.tags].join(' | ');
-            mediaInfo=info; $('media').textContent = `${info.title} | ${info.bvid} | CID: ${info.cid} | P${info.p}`;
-            if (!info.cid) throw Error('Chua co CID; hay phat video va thu lai.');
+            mediaInfo={...info, key}; $('media').textContent=siteAdapter.describe(info);
             status('Dang tim subtitle...');
             tracks=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked});
             if(!valid())return;
-            if (!tracks.length) throw Error('Khong tim thay track. Bat CC, dang nhap va thu lai; API co the bi han che.');
+            if (!tracks.length) throw Error('Không tìm thấy phụ đề có sẵn; hãy bật CC và thử lại.');
             tracks.forEach((t,i)=>$('tracks').add(new Option(`${t.lan_doc || t.lan || 'Subtitle'} (${t.lan || '?'})`,i)));
             const preferred = tracks.findIndex(t=>/^(ai-zh|zh)/i.test(t.lan || ''));
             $('tracks').value = String(Math.max(0,preferred));
@@ -41,8 +40,8 @@
             segments=segments.filter(c=>c.end>0&&c.start<limit&&c.start>=-2&&c.end<=limit+2).map(c=>({...c,start:Math.max(0,c.start),end:Math.min(limit,c.end)})).filter(c=>c.end>c.start);
             if(!segments.length)throw Error('Timeline không hợp lệ: không còn cue hợp lệ');
             if(outside)console.warn('[Bilibili AI] Timeline: bỏ cue ngoài phạm vi',outside,rawCount,duration);
-            verified={key,bvid:info.bvid,cid:info.cid};
-            $('verified').textContent=`Đã khớp BVID/CID | ${track.source} | ${track.identity.bvid} / ${track.identity.cid}`;
+            verified={key};
+            $('verified').textContent=`Đã xác minh | ${track.source} | ${siteAdapter.id}`;
             loadVoices(); rebuildSpeech(); console.table(segments.slice(0,10));
         } catch(e) { if(token===generation) status(e.message); }
     }

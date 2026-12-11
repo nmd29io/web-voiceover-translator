@@ -15,7 +15,7 @@
     // ==================== 通用工具 ====================
 
     /** 当前视频标识：视频页用 bvid + 分P，番剧页用路径 */
-    function videoKey() {
+    function bilibiliKey() {
         const bvid = currentBvid();
         if (bvid) {
             const p = new URLSearchParams(location.search).get('p') || '1';
@@ -88,7 +88,7 @@
             (!info.aid || !d.aid || String(d.aid)===String(info.aid));
     }
     function rememberPlayerJson(json) {
-        const d=json?.data, key=videoKey(), bvid=currentBvid();
+        const d=json?.data, key=bilibiliKey(), bvid=currentBvid();
         if(!bvid || d?.bvid!==bvid || !d.cid || json.code!==0) return;
         const subs=extractFromPlayerJson(json);
         if(!subs?.length)return;
@@ -100,16 +100,17 @@
     }
     /** hook 页面 fetch */
     (function hookFetch() {
+        if(location.hostname!=='www.bilibili.com')return;
         const orig = pageWindow.fetch;
         if (typeof orig !== 'function') return;
         pageWindow.fetch = function (input) {
             const url = typeof input === 'string' ? input : (input && input.url) || '';
-            const key = videoKey();
+            const key = bilibiliKey();
             const promise = orig.apply(this, arguments);
             try {
                 if (PLAYER_API_RE.test(url)) {
                     promise.then(res => res.clone().json()
-                        .then(json => { if (key === videoKey()) rememberPlayerJson( json); })
+                        .then(json => { if (key === bilibiliKey()) rememberPlayerJson( json); })
                         .catch(() => {})).catch(() => {});
                 }
             } catch (e) { /* 忽略 hook 自身异常 */ }
@@ -119,6 +120,7 @@
 
     /** hook 页面 XMLHttpRequest */
     (function hookXHR() {
+        if(location.hostname!=='www.bilibili.com')return;
         const XHR = pageWindow.XMLHttpRequest;
         if (!XHR) return;
         const origOpen = XHR.prototype.open;
@@ -130,11 +132,11 @@
         };
         XHR.prototype.send = function () {
             const url = this.__bsubUrl || '';
-            const key = videoKey();
+            const key = bilibiliKey();
             if (PLAYER_API_RE.test(url)) {
                 this.addEventListener('load', () => {
                     try {
-                        if (key !== videoKey()) return;
+                        if (key !== bilibiliKey()) return;
                         const type = this.responseType;
                         if (type && type !== 'text' && type !== 'json') return;
                         if (type === 'json') {
@@ -188,7 +190,7 @@
         }
 
         // 兜底：本次会话内抓到的（仅当属于当前视频时可信）
-        if (store.key === videoKey()) {
+        if (store.key === bilibiliKey()) {
             if (info.cid == null) info.cid = store.cid;
             if (info.aid == null) info.aid = store.aid;
             if (!info.bvid) info.bvid = store.bvid;
@@ -299,7 +301,11 @@
 
     const bilibiliAdapter = {
         id: 'bilibili',
-        key: videoKey,
+        key: bilibiliKey,
+        selectVideo:()=>document.querySelector('.bpx-player-video-wrap video')||document.querySelector('video'),
+        describe:info=>`${info.title} | ${info.bvid} | CID: ${info.cid} | P${info.p}`,
+        capture:()=>`Network: ${store.list.length} tracks`,
+        resetCapture:key=>{if(store.key!==key)Object.assign(store,{key:'',cid:null,aid:null,bvid:null,list:[]});},
         async getMedia(valid) {
             const bvid=currentBvid();
             if(!bvid) throw Error('Strict mode: hiện chỉ hỗ trợ video BV.');
@@ -331,4 +337,4 @@
             return body.map((s,id)=>({id,start:Number(s.from),end:Number(s.to),text:String(s.content||'').trim()}));
         }
     };
-    const siteAdapter=bilibiliAdapter;
+

@@ -48,7 +48,7 @@
         return {metadata,previous,next,style:cfg.style};
     }
     let keyMemo=new WeakMap();
-    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,mediaInfo?.bvid,mediaInfo?.cid,tracks[Number($('tracks').value)]?.lan,c.contextIndex,c.text,(isIndex(provider('primaryProvider'))||($('fallbackEnabled').checked&&isIndex(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
+    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,DEFAULT_MODEL,mediaInfo?.key,tracks[Number($('tracks').value)]?.lan,c.contextIndex,c.text,(isIndex(provider('primaryProvider'))||($('fallbackEnabled').checked&&isIndex(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
     function translatedContext(c){return sentences.slice(Math.max(0,c.contextIndex-3),c.contextIndex).map(x=>({source:x.text,target:translations.get(translationKey(x))})).filter(x=>x.target);}
     function applyContext(){
         contextConfig={auto:$('contextAuto').checked,prev:Number($('contextPrev').value),next:Number($('contextNext').value),style:$('contextStyle').value};
