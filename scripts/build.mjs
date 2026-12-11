@@ -4,4 +4,4 @@ const paths=["src/metadata.js","src/core/bootstrap.js","src/adapters/bilibili.js
 const source=(await Promise.all(paths.map(p=>readFile(new URL('../'+p,import.meta.url),'utf8')))).join('\n')+'\n';
 new Script(source);
 await mkdir(new URL('../dist/',import.meta.url),{recursive:true});
-await writeFile(new URL('../dist/web-voiceover-translator.user.js',import.meta.url),source);
+await writeFile(new URL('../dist/web-voiceover-translator-preview.user.js',import.meta.url),source);

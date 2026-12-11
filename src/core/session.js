@@ -13,15 +13,16 @@
             $('contextMeta').textContent=[info.title,...info.tags].join(' | ');
             mediaInfo={...info, key}; $('media').textContent=siteAdapter.describe(info);
             status('Dang tim subtitle...');
-            tracks=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked});
+            const found=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked});
             if(!valid())return;
+            tracks=found;
             if (!tracks.length) throw Error('Không tìm thấy phụ đề có sẵn; hãy bật CC và thử lại.');
             tracks.forEach((t,i)=>$('tracks').add(new Option(`${t.lan_doc || t.lan || 'Subtitle'} (${t.lan || '?'})`,i)));
             const preferred = tracks.findIndex(t=>/^(ai-zh|zh)/i.test(t.lan || ''));
             $('tracks').value = String(Math.max(0,preferred));
             await loadTrack(Number($('tracks').value));
         } catch(e) { if(valid()) status(e.message); }
-        finally { if(key === videoKey()) { busy=false; $('load').disabled=false; } }
+        finally { if(key === videoKey() && (token===generation || token+1===generation)) { busy=false; $('load').disabled=false; } }
     }
     async function loadTrack(i) {
         const token=++generation, key=videoKey(); verified=null; $('verified').textContent="Đang xác minh — TTS khóa"; invalidateTranslation(); stop(); last=-1; segments=[]; sentences=[]; cursor=0;
@@ -29,6 +30,7 @@
         try {
             status('Dang tai JSON...');
             const track=tracks[i], info=mediaInfo;
+            if(!track || !info || info.key!==key)throw Error('Subtitle identity mismatch');
             const cues=await siteAdapter.getCues(track,info);
             if(token!==generation || key!==videoKey()) return;
             segments=cues.filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&s.text).sort((a,b)=>a.start-b.start);
