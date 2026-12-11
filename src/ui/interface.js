@@ -5,7 +5,6 @@
         const sample=$('captionSample');Object.assign(sample.style,style,{position:'absolute',bottom:'auto',top:'50%',transform:'translate(-50%,-50%)',maxHeight:'100%',overflow:'auto'});sample.textContent=$('subMode').value==='zh'?'你就是鬼帝吗？':$('subMode').value==='both'?'你就是鬼帝吗？\nNgươi chính là Quỷ Đế sao?':'Ngươi chính là Quỷ Đế sao?';sample.hidden=!$('subVisible').checked;
     }
     function bind(){const v=siteAdapter.selectVideo();if(v===video)return;if(video)Object.entries(events).forEach(([k,f])=>video.removeEventListener(k,f));stop(false);last=-1;video=v;buffering=false;reposition();if(overlay)overlay.remove();if(!v){renderVideoControls();renderVolumes();return;}if(preferredRate!==null)v.playbackRate=preferredRate;if(videoVolume!==null){try{v.volume=videoVolume;}catch{}}renderVideoControls();renderVolumes();Object.entries(events).forEach(([k,f])=>v.addEventListener(k,f));const parent=v.closest('.bpx-player-container')||v.parentElement||v.getRootNode().host;if(!parent)return;overlay=document.createElement('div');overlay.style.cssText='position:absolute;bottom:65px;left:5%;width:90%;text-align:center;color:white;font:600 16px Arial;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;text-shadow:0 2px 4px black;pointer-events:none;z-index:999';if(getComputedStyle(parent).position==='static')parent.style.position='relative';parent.append(overlay);applyOverlayStyle();}
-    function findPlayerContainer(v){if(!v)return null;const full=document.fullscreenElement;if(full&&full!==v&&full.contains(v))return full;const known=v.closest('.bpx-player-container,.video-js,.plyr,.jwplayer,.art-video-player');if(known)return known;let node=v.parentElement||v.getRootNode().host, best=node;const vr=v.getBoundingClientRect();for(let i=0;node&&i<7&&node!==document.body;i++,node=node.parentElement){const r=node.getBoundingClientRect();if(r.width>vr.width*1.2+24||r.height>vr.height*1.3+40)break;if(node.querySelector('button[aria-label*="setting" i],button[title*="setting" i],button[data-tour*="setting" i],button:has(svg[class*="settings" i]),button:has(svg.lucide-captions)'))return node;best=node;}return best;}
     let uiStarted=false;
     function init(){
         if(uiStarted)return;
@@ -79,7 +78,7 @@
 
         for(const id of ['engine','edgeVoice'])$(id).onchange=()=>{edgeCooldownUntil=0;cancelAudioJobs();stop();reposition();loadVoices();};
 
-        $('fallbackEnabled').onchange=()=>{invalidateTranslation();stop();reposition();wake();};$('translate').onchange=()=>{invalidateTranslation();stop();reposition();$('voices').value='';loadVoices();};$('collapse').onclick=()=>{const anchor=host.getBoundingClientRect();const collapsed=!$('body').hidden;$('body').hidden=collapsed;root.querySelector('section').classList.toggle('collapsed',collapsed);$('collapse').innerHTML=collapsed?'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>':'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>';$('collapse').setAttribute('aria-expanded',String(!collapsed));$('collapse').title=collapsed?'Mo rong':'Thu gon';$('collapse').setAttribute('aria-label',$('collapse').title);if(positionMoved){const r=host.getBoundingClientRect();placePanel(anchor.right-r.width,anchor.top);savePanelPosition();}};$('skipMusic').onchange=()=>{if(segments.length)rebuildSpeech();};$('load').onclick=analyze;$('tracks').onchange=()=>loadTrack(Number($('tracks').value));$('ttsToggle').onclick=()=>{enabled=!enabled;$('ttsToggle').setAttribute('aria-checked',String(enabled));if(enabled){synth?.resume();loadVoices();reposition();tick();}else{invalidateTranslation();stop();}};$('export').onclick=()=>{if(segments.length)download('subtitle.json',JSON.stringify(segments,null,2),false);};
+        $('fallbackEnabled').onchange=()=>{invalidateTranslation();stop();reposition();wake();};$('translate').onchange=()=>{invalidateTranslation();stop();reposition();$('voices').value='';loadVoices();};$('skipMusic').onchange=()=>{if(segments.length)rebuildSpeech();};$('load').onclick=analyze;$('tracks').onchange=()=>loadTrack(Number($('tracks').value));$('ttsToggle').onclick=()=>{enabled=!enabled;$('ttsToggle').setAttribute('aria-checked',String(enabled));if(enabled){synth?.resume();loadVoices();reposition();tick();}else{invalidateTranslation();stop();}};$('export').onclick=()=>{if(segments.length)download('subtitle.json',JSON.stringify(segments,null,2),false);};
         // Persist controls previously missing storage; existing handlers remain intact.
         for(const [id,title,anchor] of [['primaryProvider','Dịch chính',$('fallbackEnabled')],['fallbackProvider','Fallback',$('fallbackEnabled')]]){const label=document.createElement('label');label.textContent=title;const sel=document.createElement('select');sel.id=id;sel.innerHTML='<option value="index">Index 35B</option><option value="index9">Index 9B</option>'+'<option value="stv">Sáng Tác Việt</option>';try{const saved=localStorage.getItem('bili-ai-'+id);sel.value=['index','index9','stv'].includes(saved)?saved:(saved==='vp'||id==='fallbackProvider')?'stv':'index';if(!saved?.startsWith('custom:'))localStorage.setItem('bili-ai-'+id,sel.value);}catch{}label.append(sel);anchor.closest('label').before(label);sel.onchange=()=>{try{localStorage.setItem('bili-ai-'+id,sel.value);}catch{}invalidateTranslation();stop();reposition();wake();};}
         for(const id of ['engine','edgeVoice','speechFallback','translate','api','fallbackEnabled']){const el=$(id);try{const v=localStorage.getItem('bili-ai-'+id)??(id==='fallbackEnabled'?localStorage.getItem('bili-ai-stvEnabled'):null);if(v!==null){if(el.type==='checkbox')el.checked=v==='true';else if([...el.options].some(o=>o.value===v))el.value=v;}}catch{}el.addEventListener('change',()=>{try{localStorage.setItem('bili-ai-'+id,el.type==='checkbox'?String(el.checked):el.value);}catch{status('Không lưu được cài đặt');}});}
@@ -88,112 +87,52 @@
         for(const id of Object.values(promptFields))$(id).addEventListener('change',()=>{$('promptSave').click();});
         $('ttsToggle').addEventListener('click',()=>{try{localStorage.setItem('bili-ai-enabled',String(enabled));}catch{}});
         try{enabled=siteAdapter.id==='bilibili'&&localStorage.getItem('bili-ai-enabled')==='true';$('ttsToggle').setAttribute('aria-checked',String(enabled));}catch{}
-        // Drag the header without interfering with interactive controls.
-        const dragHandle=root.querySelector('header');dragHandle.style.touchAction='none';dragHandle.style.cursor='grab';dragHandle.style.userSelect='none';$('collapse').style.touchAction='none';
-        let drag=null,ignoreDragClickUntil=0,positionMoved=false;
-        function panelViewport(){const v=window.visualViewport, p=findPlayerContainer(video||siteAdapter.selectVideo()),r=p?.getBoundingClientRect();return r&&r.width>0&&r.height>0?{left:r.left,top:r.top,width:r.width,height:r.height}:{left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight};}
-        function placePanel(x,y){
-            const r=host.getBoundingClientRect();
-            const b=panelViewport(),dock=host.dataset.wvDock;
-            if(dock==='left')x=b.left;else if(dock==='right')x=b.left+b.width-r.width;
-            host.style.left=Math.max(b.left,Math.min(Math.max(b.left,b.left+b.width-r.width),x))+'px';
-            host.style.top=Math.max(b.top,Math.min(Math.max(b.top,b.top+b.height-r.height),y))+'px';
-            host.style.right='auto';host.style.bottom='auto';
+        // Position relative to visible video geometry, independent of any player library.
+        const dragHandle=root.querySelector('header');
+        let drag=null,ignoreDragClickUntil=0,relative=null;
+        try{const pos=JSON.parse(localStorage.getItem('wv-overlay-position-v2')||'null');if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.y))relative={x:clamp(pos.x,0,1),y:clamp(pos.y,0,1)};}catch{}
+        function panelViewport(){
+            const r=video?.getBoundingClientRect(),vv=window.visualViewport,l=vv?.offsetLeft||0,t=vv?.offsetTop||0,right=l+(vv?.width||innerWidth),bottom=t+(vv?.height||innerHeight);
+            if(!r)return {left:l,top:t,width:0,height:0};const x=Math.max(l,r.left),y=Math.max(t,r.top);
+            return {left:x,top:y,width:Math.max(0,Math.min(right,r.right)-x),height:Math.max(0,Math.min(bottom,r.bottom)-y)};
         }
-        function savePanelPosition(){const r=host.getBoundingClientRect();try{localStorage.setItem('bili-ai-panel-position',JSON.stringify({x:r.left,y:r.top}));}catch{}}
-        dragHandle.addEventListener('pointerdown',e=>{
-            if(drag||!e.isPrimary||e.button!==0)return;
-            if(e.target.closest('[data-id][data-origin],.wvEdit'))return;
-            const r=host.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false,grip:!!e.target.closest('.wvGrip')};
-            if(drag.grip){dragHandle.setPointerCapture(e.pointerId);e.preventDefault();}
-            // Capture only after a real drag, preserving normal button taps.
-        });
-        dragHandle.addEventListener('pointermove',e=>{
-            if(!drag||drag.id!==e.pointerId)return;
-            const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-            if(!drag.moved&&Math.hypot(dx,dy)<(drag.grip?1:6))return;
-            if(!drag.moved&&!dragHandle.hasPointerCapture(e.pointerId))dragHandle.setPointerCapture(e.pointerId);
-            drag.moved=true;positionMoved=true;dragHandle.style.cursor='grabbing';placePanel(drag.left+dx,drag.top+dy);if(e.cancelable)e.preventDefault();
-        });
-        function endPanelDrag(e){
-            if(!drag||drag.id!==e.pointerId)return;
-            if(drag.moved){ignoreDragClickUntil=performance.now()+350;savePanelPosition();}
-            drag=null;dragHandle.style.cursor='grab';
-            if(dragHandle.hasPointerCapture(e.pointerId))dragHandle.releasePointerCapture(e.pointerId);
-        }
-        root.addEventListener('pointerup',endPanelDrag);dragHandle.addEventListener('pointercancel',endPanelDrag);dragHandle.addEventListener('lostpointercapture',endPanelDrag);
+        function limits(){const b=panelViewport(),r=host.getBoundingClientRect(),pad=4;return {b,minX:b.left+pad,minY:b.top+pad,maxX:Math.max(b.left+pad,b.left+b.width-r.width-pad),maxY:Math.max(b.top+pad,b.top+b.height-r.height-pad)};}
+        function placePanel(x,y){const z=limits();host.style.left=clamp(x,z.minX,z.maxX)+'px';host.style.top=clamp(y,z.minY,z.maxY)+'px';host.style.right=host.style.bottom='auto';}
+        function rememberPosition(){const z=limits(),r=host.getBoundingClientRect();relative={x:clamp((r.left-z.minX)/Math.max(1,z.maxX-z.minX),0,1),y:clamp((r.top-z.minY)/Math.max(1,z.maxY-z.minY),0,1)};try{localStorage.setItem('wv-overlay-position-v2',JSON.stringify(relative));}catch{}}
+        function followVideo(){const z=limits();if(relative)placePanel(z.minX+(z.maxX-z.minX)*relative.x,z.minY+(z.maxY-z.minY)*relative.y);else placePanel(z.maxX,Math.max(z.minY,z.maxY-Math.min(48,z.b.height*.15)));}
+        dragHandle.addEventListener('pointerdown',e=>{if(drag||!e.isPrimary||e.button!==0)return;const r=host.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};});
+        document.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<6)return;if(!drag.moved)try{dragHandle.setPointerCapture(e.pointerId);}catch{}drag.moved=true;placePanel(drag.left+dx,drag.top+dy);if(e.cancelable)e.preventDefault();},true);
+        function endDrag(e){if(!drag||drag.id!==e.pointerId)return;if(drag.moved){ignoreDragClickUntil=performance.now()+350;rememberPosition();}drag=null;}
+        document.addEventListener('pointerup',endDrag,true);document.addEventListener('pointercancel',endDrag,true);dragHandle.addEventListener('lostpointercapture',endDrag);
         dragHandle.addEventListener('click',e=>{if(e.isTrusted&&performance.now()<ignoreDragClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
-        function clampPanel(){if(positionMoved){const r=host.getBoundingClientRect();placePanel(r.left,r.top);}}
-        $('collapse').addEventListener('click',()=>requestAnimationFrame(clampPanel));
-        dragHandle.addEventListener('pointerleave',e=>{if(drag&&!drag.moved)endPanelDrag(e);});
-        window.addEventListener('resize',clampPanel);window.visualViewport?.addEventListener('resize',clampPanel);window.visualViewport?.addEventListener('scroll',clampPanel);
-        $('collapse').addEventListener('click',()=>{try{localStorage.setItem('bili-ai-collapsed',String($('body').hidden));}catch{}});try{if(localStorage.getItem('bili-ai-collapsed')==='true')$('collapse').click();}catch{}
-        try{const pos=JSON.parse(localStorage.getItem('bili-ai-panel-position')||'null');if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){positionMoved=true;placePanel(pos.x,pos.y);}}catch{}
         try{if(/Android/i.test(navigator.userAgent)&&localStorage.getItem('bili-ai-engine')===null)$('engine').value='system';}catch{}synth?.addEventListener?.('voiceschanged',loadVoices);loadVoices();setTimeout(loadVoices,1000);setTimeout(loadVoices,3000);updateStatusByCapture();
         const testBox=document.createElement('div');testBox.style.cssText='padding:6px;border:1px solid #555';const runButton=document.createElement('button'),exportButton=document.createElement('button'),testStatus=document.createElement('pre');runButton.textContent='Run provider tests';exportButton.textContent='Export report JSON';testStatus.style.whiteSpace='pre-wrap';testBox.append(runButton,exportButton,testStatus);$('inspectList').parentElement.append(testBox);
         let report=[];runButton.onclick=async()=>{runButton.disabled=true;report=[];try{for(const p of ['index','index9','stv']){const started=performance.now();const result=await new Promise(resolve=>providerBatch(p,[{contextIndex:1,text:'你是谁？'}],'Translate into Vietnamese. Return only dialogue: 你是谁？',(error,values)=>resolve({provider:p,error,values,ms:performance.now()-started})));report.push(result);testStatus.textContent=JSON.stringify(report,null,2);}}finally{runButton.disabled=false;}};
         exportButton.onclick=()=>download('bilibili-runtime-report.json',JSON.stringify({version:VERSION,tests:report,latencies:providerSamples,audio:{generated:audioGenerated,errors:audioErrors,underruns:audioUnderruns,bytes:audioBytes},skippedLate},null,2),false);
         installCustomProviderEditor();
         installCustomTtsEditor(voiceTest);
-        const layout=installControlLayout({viewport:panelViewport,place:(x,y)=>{positionMoved=true;placePanel(x,y);},save:savePanelPosition});
-        // Prefer supported player extension APIs. Do not infer or rewrite arbitrary site menus.
-        let playerRoot=null, lastAction=performance.now(), apiMount=null, nextApiProbe=0, settingsVisible=false;
-        const activity=()=>{lastAction=performance.now();host.style.opacity='1';host.style.pointerEvents='auto';};
-        const uiAdapterRegistry=[
-            {id:'videojs',detect(v,p){
-                const lib=pageWindow.videojs;if(!lib||typeof lib.getPlayers!=='function')return null;
-                return Object.values(lib.getPlayers()).find(x=>x&&typeof x.el==='function'&&x.el()?.contains(v)&&x.getChild?.('ControlBar'))||null;
-            },mount(instance,actions){
-                const bar=instance.getChild('ControlBar');const button=bar.addChild('Button',{controlText:'Web Voice-over TTS'});const menu=bar.addChild('Button',{controlText:'Web Voice-over settings'});
-                button.el().appendChild(document.createTextNode('WV'));menu.el().appendChild(document.createTextNode('⚙'));button.on('click',actions.toggle);menu.on('click',actions.settings);
-                return {sync(on){button.el()?.setAttribute('aria-pressed',String(on));button.el()?.classList.toggle('wv-active',on);if(button.el())button.el().style.color=on?'#65e6a5':'';},dispose(){for(const item of [button,menu])try{bar.removeChild(item);item.dispose();}catch{}}};
-            }},
-            {id:'artplayer',detect(v,p){
-                const list=pageWindow.Artplayer?.instances;if(!Array.isArray(list))return null;
-                return list.find(x=>x?.video===v&&typeof x.controls?.add==='function'&&typeof x.controls?.remove==='function')||null;
-            },mount(instance,actions){
-                const name='web-voiceover',settingsName='web-voiceover-settings';let button=null;
-                try{instance.controls.add({name,position:'right',html:'WV',tooltip:'Web Voice-over TTS',click:actions.toggle,mounted(el){button=el;}});
-                    instance.controls.add({name:settingsName,position:'right',html:'⚙',tooltip:'Web Voice-over settings',click:actions.settings});
-                }catch(e){try{instance.controls.remove(name);instance.controls.remove(settingsName);}catch{}throw e;}
-                return {sync(on){if(button){button.setAttribute('aria-pressed',String(on));button.style.color=on?'#65e6a5':'';}},dispose(){try{instance.controls.remove(name);instance.controls.remove(settingsName);}catch{}}};
-            }}
-        ];
-        function disposeApi(){try{apiMount?.handle.dispose();}catch{}apiMount=null;settingsVisible=false;layout.close();}
-        function mountNativeUI(){
-            const p=findPlayerContainer(video);
-            if(p!==playerRoot){
-                if(playerRoot){playerRoot.removeEventListener('pointermove',activity);playerRoot.removeEventListener('pointerdown',activity);}
-                disposeApi();playerRoot=p;nextApiProbe=0;
-                if(p){p.addEventListener('pointermove',activity,{passive:true});p.addEventListener('pointerdown',activity,{passive:true});}activity();
-            }
-            if(!p){host.hidden=true;return;}
-            if(apiMount&&(apiMount.video!==video||!p.isConnected))disposeApi();
-            if(!apiMount&&performance.now()>=nextApiProbe){
-                nextApiProbe=performance.now()+3000;
-                for(const adapter of uiAdapterRegistry){
-                    try{const instance=adapter.detect(video,p);if(!instance)continue;
-                        const handle=adapter.mount(instance,{toggle:()=>{$('ttsToggle').click();apiMount?.handle.sync(enabled);},settings:()=>{settingsVisible=!settingsVisible;activity();if(!settingsVisible)layout.close();mountNativeUI();}});
-                        apiMount={id:adapter.id,instance,handle,video};break;
-                    }catch(e){console.debug('[WV] UI adapter unavailable',adapter.id,e);}
-                }
-            }
-            host.removeAttribute('data-wv-native');
-            host.dataset.wvUiAdapter=apiMount?.id||'overlay';
-            if(apiMount){try{apiMount.handle.sync(enabled);}catch{disposeApi();}if(apiMount&&!settingsVisible){host.hidden=true;return;}}
-            host.hidden=false;host.style.position='fixed';host.style.width='max-content';host.style.maxWidth='100%';
-            if(host.parentElement!==p){p.append(host);const r=p.getBoundingClientRect();placePanel(r.right-host.offsetWidth-5,r.top+5);}
-            const r=host.getBoundingClientRect();placePanel(r.left,r.top);
-            const idle=!apiMount&&!video.paused&&!layout.busy()&&performance.now()-lastAction>2500;
+        const layout=installControlLayout({viewport:panelViewport});
+        let lastAction=performance.now(),lastVideo=null;
+        function activity(e){
+            if(e&&!e.composedPath().includes(host)){const r=video?.getBoundingClientRect();if(!r||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;}
+            lastAction=performance.now();host.style.opacity='1';host.style.pointerEvents='auto';
+        }
+        function mountOverlayUI(){
+            if(video!==lastVideo){lastVideo=video;layout.close();activity();}
+            const b=panelViewport(),full=document.fullscreenElement;
+            if(!video||!video.isConnected||b.width<48||b.height<48||(full&&(full===video||!full.contains(video)))){host.hidden=true;layout.close();return;}
+            const parent=full||document.body;if(host.parentElement!==parent)parent.append(host);
+            host.hidden=false;host.style.position='fixed';host.style.width='max-content';host.style.maxWidth='none';
+            if(!drag?.moved)followVideo();layout.refresh();
+            const idle=!video.paused&&!video.ended&&!layout.busy()&&!drag&&performance.now()-lastAction>2500;
             host.style.opacity=idle?'0':'1';host.style.pointerEvents=idle?'none':'auto';host.style.transition='opacity 180ms';
         }
-        document.addEventListener('fullscreenchange',mountNativeUI);
-        window.addEventListener('scroll',mountNativeUI,{passive:true});
-        
+        document.addEventListener('pointermove',activity,{capture:true,passive:true});document.addEventListener('pointerdown',activity,{capture:true,passive:true});
+        document.addEventListener('fullscreenchange',mountOverlayUI);window.addEventListener('scroll',mountOverlayUI,{capture:true,passive:true});window.addEventListener('resize',mountOverlayUI);window.visualViewport?.addEventListener('resize',mountOverlayUI);window.visualViewport?.addEventListener('scroll',mountOverlayUI);
         let nextRender=0;
-        setInterval(()=>{const k=videoKey();if(k!==route){route=k;reset();siteAdapter.resetCapture(k);updateStatusByCapture();status('Video changed; verifying subtitle...');clearTimeout(autoTimer);autoTimer=setTimeout(()=>{if(videoKey()===k)analyze();},800);}const now=performance.now();if(now>=nextBind){nextBind=now+500;bind();mountNativeUI();}tick();if(now>=nextRender){nextRender=now+500;renderMetrics();}},250);
+        setInterval(()=>{const k=videoKey();if(k!==route){route=k;reset();siteAdapter.resetCapture(k);updateStatusByCapture();status('Video changed; verifying subtitle...');clearTimeout(autoTimer);autoTimer=setTimeout(()=>{if(videoKey()===k)analyze();},800);}const now=performance.now();if(now>=nextBind){nextBind=now+500;bind();mountOverlayUI();}tick();if(now>=nextRender){nextRender=now+500;renderMetrics();}},250);
         document.addEventListener('visibilitychange',()=>{nextTranslation=nextAudio=nextMetrics=nextCaption=0;wake();});
-        bind();mountNativeUI();
+        bind();mountOverlayUI();
         autoTimer=setTimeout(analyze,800);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
