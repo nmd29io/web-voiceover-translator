@@ -16,4 +16,6 @@ assert.ok(!s.includes('// @noframes'),'Frame support disabled');
 assert.ok(s.includes('function mountOverlayUI('),'Missing universal overlay');
 assert.ok(s.includes('wvLauncher'),'Missing icon launcher');
 assert.ok(!s.includes('const uiAdapterRegistry='),'Old native UI registry present');
+assert.ok(s.includes('function advanced(id,title,parent,nodes)'),'Missing settings page stack');
+assert.ok(!s.includes("$('inspectList').closest('[data-pane]').hidden || $('body').hidden"),'Inspector uses obsolete panel state');
 console.log('Metadata and baseline checks passed: '+version);
