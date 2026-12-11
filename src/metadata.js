@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Web Voice-over Translator (Preview)
 // @namespace    https://github.com/nmd29io/web-voiceover-translator
-// @version      0.1.16
+// @version      0.1.17
 // @author       nmd29io
 // @description  Subtitle translation and synchronized voice-over for web videos.
 // @homepageURL  https://github.com/nmd29io/web-voiceover-translator-release

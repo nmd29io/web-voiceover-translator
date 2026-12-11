@@ -85,25 +85,29 @@
         // Drag the header without interfering with interactive controls.
         const dragHandle=root.querySelector('header');dragHandle.style.touchAction='none';dragHandle.style.cursor='grab';dragHandle.style.userSelect='none';$('collapse').style.touchAction='none';
         let drag=null,ignoreDragClickUntil=0,positionMoved=false;
+        function panelViewport(){const v=window.visualViewport;return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight};}
         function placePanel(x,y){
             const r=host.getBoundingClientRect();
-            host.style.left=Math.max(0,Math.min(Math.max(0,innerWidth-r.width),x))+'px';
-            host.style.top=Math.max(0,Math.min(Math.max(0,innerHeight-r.height),y))+'px';
+            const b=panelViewport(),dock=host.dataset.wvDock;
+            if(dock==='left')x=b.left;else if(dock==='right')x=b.left+b.width-r.width;
+            host.style.left=Math.max(b.left,Math.min(Math.max(b.left,b.left+b.width-r.width),x))+'px';
+            host.style.top=Math.max(b.top,Math.min(Math.max(b.top,b.top+b.height-r.height),y))+'px';
             host.style.right='auto';host.style.bottom='auto';
         }
         function savePanelPosition(){const r=host.getBoundingClientRect();try{localStorage.setItem('bili-ai-panel-position',JSON.stringify({x:r.left,y:r.top}));}catch{}}
         dragHandle.addEventListener('pointerdown',e=>{
             if(drag||!e.isPrimary||e.button!==0)return;
-            if(e.target.closest('[data-id][data-origin]'))return;
-            const r=host.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};
+            if(e.target.closest('[data-id][data-origin],.wvEdit'))return;
+            const r=host.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false,grip:!!e.target.closest('.wvGrip')};
+            if(drag.grip){dragHandle.setPointerCapture(e.pointerId);e.preventDefault();}
             // Capture only after a real drag, preserving normal button taps.
         });
         dragHandle.addEventListener('pointermove',e=>{
             if(!drag||drag.id!==e.pointerId)return;
             const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-            if(!drag.moved&&Math.hypot(dx,dy)<6)return;
-            if(!drag.moved)dragHandle.setPointerCapture(e.pointerId);
-            drag.moved=true;positionMoved=true;dragHandle.style.cursor='grabbing';placePanel(drag.left+dx,drag.top+dy);
+            if(!drag.moved&&Math.hypot(dx,dy)<(drag.grip?1:6))return;
+            if(!drag.moved&&!dragHandle.hasPointerCapture(e.pointerId))dragHandle.setPointerCapture(e.pointerId);
+            drag.moved=true;positionMoved=true;dragHandle.style.cursor='grabbing';placePanel(drag.left+dx,drag.top+dy);if(e.cancelable)e.preventDefault();
         });
         function endPanelDrag(e){
             if(!drag||drag.id!==e.pointerId)return;
@@ -116,7 +120,7 @@
         function clampPanel(){if(positionMoved){const r=host.getBoundingClientRect();placePanel(r.left,r.top);}}
         $('collapse').addEventListener('click',()=>requestAnimationFrame(clampPanel));
         dragHandle.addEventListener('pointerleave',e=>{if(drag&&!drag.moved)endPanelDrag(e);});
-        window.addEventListener('resize',clampPanel);
+        window.addEventListener('resize',clampPanel);window.visualViewport?.addEventListener('resize',clampPanel);window.visualViewport?.addEventListener('scroll',clampPanel);
         $('collapse').addEventListener('click',()=>{try{localStorage.setItem('bili-ai-collapsed',String($('body').hidden));}catch{}});try{if(localStorage.getItem('bili-ai-collapsed')==='true')$('collapse').click();}catch{}
         try{const pos=JSON.parse(localStorage.getItem('bili-ai-panel-position')||'null');if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){positionMoved=true;placePanel(pos.x,pos.y);}}catch{}
         try{if(/Android/i.test(navigator.userAgent)&&localStorage.getItem('bili-ai-engine')===null)$('engine').value='system';}catch{}synth?.addEventListener?.('voiceschanged',loadVoices);loadVoices();setTimeout(loadVoices,1000);setTimeout(loadVoices,3000);updateStatusByCapture();
@@ -125,7 +129,7 @@
         exportButton.onclick=()=>download('bilibili-runtime-report.json',JSON.stringify({version:VERSION,tests:report,latencies:providerSamples,audio:{generated:audioGenerated,errors:audioErrors,underruns:audioUnderruns,bytes:audioBytes},skippedLate},null,2),false);
         installCustomProviderEditor();
         installCustomTtsEditor(voiceTest);
-        installControlLayout();
+        installControlLayout({viewport:panelViewport,place:(x,y)=>{positionMoved=true;placePanel(x,y);},save:savePanelPosition});
         let nextRender=0;
         setInterval(()=>{const k=videoKey();if(k!==route){route=k;reset();siteAdapter.resetCapture(k);updateStatusByCapture();status('Video changed; verifying subtitle...');clearTimeout(autoTimer);autoTimer=setTimeout(()=>{if(videoKey()===k)analyze();},800);}const now=performance.now();if(now>=nextBind){nextBind=now+500;bind();}tick();if(now>=nextRender){nextRender=now+500;renderMetrics();}},250);
         document.addEventListener('visibilitychange',()=>{nextTranslation=nextAudio=nextMetrics=nextCaption=0;wake();});
