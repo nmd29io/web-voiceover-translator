@@ -1,0 +1,28 @@
+name: Build userscript
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'dist/web-voiceover-translator-preview.user.js'
+      - '.github/workflows/build.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/build.mjs
+      - run: node --check dist/web-voiceover-translator-preview.user.js
+      - run: node scripts/check.mjs
+      - run: git diff --exit-code -- dist/web-voiceover-translator-preview.user.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-voiceover-translator-preview
+          path: dist/web-voiceover-translator-preview.user.js
