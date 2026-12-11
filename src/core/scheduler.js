@@ -29,15 +29,15 @@
         if(!systemSpeechAvailable()){$('voiceStatus').textContent='Web Speech không khả dụng';return;}
         if($('translate').checked){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}cursor++;active=c;
         const u=new pageWindow.SpeechSynthesisUtterance(speechText);utterance=u;
-        if(v)u.voice=v;u.lang=v?.lang||({vi:'vi-VN',zh:'zh-CN',en:'en-US'}[voiceLanguage()]||voiceLanguage());
+        if(v)u.voice=v;u.volume=ttsVolume;u.lang=v?.lang||({vi:'vi-VN',zh:'zh-CN',en:'en-US'}[voiceLanguage()]||voiceLanguage());
         const key=v?.voiceURI||'default:'+u.lang;const n=units(speechText);const cps=speedByVoice.get(key)||(/zh/i.test(u.lang)?4.5:12);
         adaptVideo(c,t,n/cps);
         const available=Math.max(.25,(c.end-Math.max(t,c.start))/Math.max(.1,video.playbackRate));
-        u.rate=clamp(n/cps/available,minRate(),maxRate());
+        u.volume=ttsVolume;u.rate=clamp(n/cps/available,minRate(),maxRate());
         let started=0,pausedAt=0,pausedTotal=0;speechDeadline=performance.now()+Math.max(10000,n/cps/u.rate*2000+5000);u.onstart=()=>{started=performance.now();speechDeadline=started+Math.max(10000,n/cps/u.rate*2000+5000);$('voiceStatus').textContent=speechEngineLabel()+' · '+(v?.name||u.lang+' mặc định');};
         u.onpause=()=>{pausedAt=performance.now();};u.onresume=()=>{if(pausedAt){const delta=performance.now()-pausedAt;pausedTotal+=delta;speechDeadline+=delta;}pausedAt=0;};
         function finish(error){if(utterance!==u)return;const elapsed=(performance.now()-started-pausedTotal)/1000;if(!error&&started&&elapsed>.2&&!pausedAt){const measured=n/elapsed/u.rate;speedByVoice.set(key,.8*cps+.2*clamp(measured,1,40));}if(error)errors++;else completed++;utterance=null;active=null;speechDeadline=0;releaseHold();$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();}
         u.onend=()=>finish();u.onerror=e=>finish(e.error);try{synth.resume();synth.speak(u);}catch(e){finish(e.message);}
         updateSync(t,u.rate);
     }
-    const events={timeupdate:()=>{renderVideoControls();wake();},durationchange:renderVideoControls,loadedmetadata:renderVideoControls,play:renderVideoControls,ratechange:onVideoRateChange,pause:()=>{renderVideoControls();if(utterance&&!hold)synth.pause();if(audioPlayer&&!hold)audioPlayer.pause();},playing:()=>{buffering=false;hold=null;if(utterance)synth.resume();if(audioPlayer)audioPlayer.play().catch(()=>{});},waiting:()=>{buffering=true;if(utterance&&!hold)synth.pause();if(audioPlayer&&!hold)audioPlayer.pause();},seeking:()=>{invalidateTranslation();stop(false);reposition();},seeked:()=>{buffering=false;reposition();},ended:()=>{stop(false);renderVideoControls();}};
+    const events={volumechange:onVideoVolumeChange,timeupdate:()=>{renderVideoControls();wake();},durationchange:renderVideoControls,loadedmetadata:renderVideoControls,play:renderVideoControls,ratechange:onVideoRateChange,pause:()=>{renderVideoControls();if(utterance&&!hold)synth.pause();if(audioPlayer&&!hold)audioPlayer.pause();},playing:()=>{buffering=false;hold=null;if(utterance)synth.resume();if(audioPlayer)audioPlayer.play().catch(()=>{});},waiting:()=>{buffering=true;if(utterance&&!hold)synth.pause();if(audioPlayer&&!hold)audioPlayer.pause();},seeking:()=>{invalidateTranslation();stop(false);reposition();},seeked:()=>{buffering=false;reposition();},ended:()=>{stop(false);renderVideoControls();}};
