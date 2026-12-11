@@ -125,5 +125,5 @@
         section.addEventListener('pointerup',e=>end(e,false));section.addEventListener('pointercancel',e=>end(e,true));section.addEventListener('lostpointercapture',e=>end(e,true));
         // Initial state and live values remain synchronized with the original controls.
         render();if(config.uiHidden)dockToEdge();setInterval(refresh,500);
-        return {open(id){editing=false;activePanel=id;render();if(root.host.hasAttribute('data-wv-native')){panel.hidden=!contents[id];for(const [key,p] of Object.entries(contents))p.hidden=key!==id; if(id==='buffer')renderMetrics();if(id==='debug')renderInspector();}},close(){activePanel='';panel.hidden=true;},busy(){return editing||!panel.hidden||!body.hidden;}};
+        return {fields:id=>contents[id],value:status,open(id){editing=false;activePanel=id;render();if(root.host.hasAttribute('data-wv-native')){panel.hidden=!contents[id];for(const [key,p] of Object.entries(contents))p.hidden=key!==id; if(id==='buffer')renderMetrics();if(id==='debug')renderInspector();}},close(){activePanel='';panel.hidden=true;},busy(){return editing||!panel.hidden||!body.hidden;}};
     }

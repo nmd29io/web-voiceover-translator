@@ -14,4 +14,5 @@ assert.ok(!/(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/.test(s)
 assert.ok(s.includes('function parseTimedText('),'Missing subtitle parser');
 assert.ok(!s.includes('// @noframes'),'Frame support disabled');
 assert.ok(s.includes('function mountNativeUI('),'Missing native UI integration');
+assert.ok(s.includes('function nativeFieldTree('),'Missing native settings renderer');
 console.log('Metadata and baseline checks passed: '+version);
