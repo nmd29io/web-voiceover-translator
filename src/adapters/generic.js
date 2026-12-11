@@ -24,7 +24,7 @@
             if(document.hidden||!e.isTrusted||e.composedPath().some(n=>n?.id==='wv-overlay'))return;
             const path=e.composedPath();let candidate=path.find(n=>n?.tagName==='VIDEO');
             if(!candidate){const player=path.find(n=>n?.matches?.('.plyr,.video-js,.jwplayer,.shaka-video-container,.dplayer,.bpx-player-container,[data-player]'));const found=player?[...player.querySelectorAll('video')]:[];if(found.length===1)candidate=found[0];}
-            if(!candidate||!candidate.isConnected)return;
+            if(!candidate||!candidate.isConnected||candidate===selected)return;
             userSelected=candidate;selectionDirty=true;nextSelectionScan=0;notify();if(typeof wake==='function')wake();
         }
         document.addEventListener?.('pointerdown',chooseFromGesture,{capture:true,passive:true});

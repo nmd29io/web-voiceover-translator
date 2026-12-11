@@ -237,6 +237,7 @@ try{
     await page.locator('.wvLauncher').click();await page.getByRole('button',{name:/^Buffer/}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay').shadowRoot.getElementById('audioStatsCards').textContent.includes('Giọng thử cũ'));
     await page.waitForFunction(()=>__fixture.requests.every(r=>r.finished||r.aborted));
+    assert.ok(await page.locator('.wvTimelineTrack canvas').evaluate(c=>{const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return Array.from({length:c.width},(_,i)=>i*4).some(i=>data[i]===102&&data[i+1]===187&&data[i+2]===138);}), 'cached audio not painted on timeline');
     await page.getByRole('button',{name:'Xem trước bản dịch và audio',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#wv-overlay').shadowRoot.querySelector('.wvPreviewItem')?.textContent.includes('Bản dịch thử'));
     const previewRequests=await page.evaluate(()=>__fixture.requests.length);
@@ -299,6 +300,22 @@ try{
     assert.ok(moved.x>=Math.max(0,vBox.x)-1&&moved.x+moved.width<=Math.min(430,vBox.x+vBox.width)+1,'launcher escaped player');
     assert.equal(await page.locator('.wvMenuPanel').isVisible(),false,'drag opened menu');
     passed('CDP touch drag moves launcher within visible player without opening menu');
+    await page.setViewportSize({width:800,height:900});
+    await page.evaluate(async()=>{
+        const first=document.querySelector('#fixture-video');first.currentTime=0;await first.play();
+        const wrapper=document.createElement('div');wrapper.id='other-player';wrapper.className='plyr';wrapper.style.cssText='position:fixed;right:8px;bottom:8px;width:240px;height:135px;z-index:1000';
+        const second=document.createElement('video');second.id='other-video';second.muted=true;second.controls=true;second.src=first.currentSrc;wrapper.append(second);document.body.append(wrapper);await second.play();
+    });
+    await page.waitForTimeout(1200);
+    assert.equal(await page.locator('#other-player [data-wv-caption]').count(),0,'autoplay stole active player');
+    const other=await page.locator('#other-video').boundingBox();
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:other.x+other.width/2,y:other.y+other.height/2}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.waitForFunction(()=>!!document.querySelector('#other-player [data-wv-caption]'));
+    const bound=await page.locator('.wvLauncher').boundingBox();
+    assert.ok(bound.x>=other.x-1&&bound.x+bound.width<=other.x+other.width+1&&bound.y>=other.y-1&&bound.y+bound.height<=other.y+other.height+1,'launcher did not bind to touched player');
+    assert.deepEqual(report.errors,[],'uncaught errors after multiple player binding');
+    passed('multiple players: autoplay preserves current playing session; touching a different player rebinds launcher and caption');
 }catch(error){
     report.failure=error.stack||String(error);
     if(page){try{await page.screenshot({path:resolve(output,'failure.png'),fullPage:true});await writeFile(resolve(output,'failure.html'),await page.content());}catch{}}

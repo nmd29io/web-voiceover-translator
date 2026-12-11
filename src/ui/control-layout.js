@@ -178,7 +178,7 @@
     function cacheCueState(c){
         const translated=translations.get(translationKey(c)),useTranslation=$('translate').checked,text=useTranslation?translated:c.text;
         const key=text&&edgeEnabled()?audioKey(c,text):null;
-        return {translated,ready:!useTranslation||!!translated,audio:key?audioCache.get(key):null,key};
+        return {translated,text,ready:!useTranslation||!!translated,audio:key?audioCache.get(key):null,key};
     }
     function bufferSnapshot(){
         const useTranslation=$('translate').checked,hasAudio=enabled&&edgeEnabled();
@@ -212,7 +212,7 @@
         function stopPreview(){
             if(previewAudio){previewAudio.onended=previewAudio.onerror=null;previewAudio.pause();previewAudio.removeAttribute('src');previewAudio.load();previewAudio=null;}
             if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}
-            if(previewButton)previewButton.textContent='▶ Nghe';previewButton=null;lastPreviewKey=null;
+            if(previewButton){previewButton.textContent='▶ Nghe';write(notice,'Đã dừng nghe thử');}previewButton=null;lastPreviewKey=null;
         }
         bufferPreviewStopper=stopPreview;
         function playPreview(c,button){
@@ -251,8 +251,8 @@
             if(!previewAudio)write(notice,enabled&&!video?.paused?'Tạm dừng video hoặc tắt TTS để nghe thử.':'Chỉ đọc cache hiện có; không gửi API.');
             list.replaceChildren();previewButton=null;
             for(const {c,s,i} of data.slice(previewPage*10,previewPage*10+10)){
-                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':'Chưa dịch');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
-                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',s.translated||($('translate').checked?'Chưa có bản dịch':c.text)));
+                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':$('translate').checked?'Chưa dịch':'Câu gốc');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
+                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',mode.value==='audio'?(s.text||'Chưa có bản dịch'):(s.translated||($('translate').checked?'Chưa có bản dịch':c.text))));if(mode.value==='both'&&s.audio&&s.text!==s.translated&&s.translated)item.append(make('small','','Audio đọc: '+s.text));
                 if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=enabled&&!video?.paused;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
                 list.append(item);
             }

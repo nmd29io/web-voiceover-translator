@@ -1,6 +1,6 @@
-    const bufferDefaults={bufferMax:60,batchMax:15};
-    const bufferConfig={...bufferDefaults,translationParallel:2,audioParallel:5,audioMB:64};
-    function normalizeBuffer(){bufferConfig.batchMax=clamp(Math.round(bufferConfig.batchMax),1,15);bufferConfig.bufferMax=clamp(Math.round(bufferConfig.bufferMax),bufferConfig.batchMax,600);}
+    const bufferDefaults={bufferMax:60,batchMax:15,audioMB:64};
+    const bufferConfig={...bufferDefaults,translationParallel:2,audioParallel:5};
+    function normalizeBuffer(){bufferConfig.batchMax=clamp(Math.round(bufferConfig.batchMax),1,15);bufferConfig.bufferMax=clamp(Math.round(bufferConfig.bufferMax),bufferConfig.batchMax,600);bufferConfig.audioMB=clamp(Math.round(bufferConfig.audioMB),32,256);}
     try{const saved=JSON.parse(localStorage.getItem('bili-ai-buffer-unified')||'{}');for(const k of Object.keys(bufferDefaults))if(Number.isFinite(saved[k]))bufferConfig[k]=saved[k];}catch{}
     normalizeBuffer();
     const refillThreshold=()=>bufferConfig.bufferMax-bufferConfig.batchMax;

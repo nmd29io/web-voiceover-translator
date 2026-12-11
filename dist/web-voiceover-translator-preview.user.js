@@ -443,7 +443,7 @@
             if(document.hidden||!e.isTrusted||e.composedPath().some(n=>n?.id==='wv-overlay'))return;
             const path=e.composedPath();let candidate=path.find(n=>n?.tagName==='VIDEO');
             if(!candidate){const player=path.find(n=>n?.matches?.('.plyr,.video-js,.jwplayer,.shaka-video-container,.dplayer,.bpx-player-container,[data-player]'));const found=player?[...player.querySelectorAll('video')]:[];if(found.length===1)candidate=found[0];}
-            if(!candidate||!candidate.isConnected)return;
+            if(!candidate||!candidate.isConnected||candidate===selected)return;
             userSelected=candidate;selectionDirty=true;nextSelectionScan=0;notify();if(typeof wake==='function')wake();
         }
         document.addEventListener?.('pointerdown',chooseFromGesture,{capture:true,passive:true});
@@ -964,9 +964,9 @@
         },options);
     }
 
-    const bufferDefaults={bufferMax:60,batchMax:15};
-    const bufferConfig={...bufferDefaults,translationParallel:2,audioParallel:5,audioMB:64};
-    function normalizeBuffer(){bufferConfig.batchMax=clamp(Math.round(bufferConfig.batchMax),1,15);bufferConfig.bufferMax=clamp(Math.round(bufferConfig.bufferMax),bufferConfig.batchMax,600);}
+    const bufferDefaults={bufferMax:60,batchMax:15,audioMB:64};
+    const bufferConfig={...bufferDefaults,translationParallel:2,audioParallel:5};
+    function normalizeBuffer(){bufferConfig.batchMax=clamp(Math.round(bufferConfig.batchMax),1,15);bufferConfig.bufferMax=clamp(Math.round(bufferConfig.bufferMax),bufferConfig.batchMax,600);bufferConfig.audioMB=clamp(Math.round(bufferConfig.audioMB),32,256);}
     try{const saved=JSON.parse(localStorage.getItem('bili-ai-buffer-unified')||'{}');for(const k of Object.keys(bufferDefaults))if(Number.isFinite(saved[k]))bufferConfig[k]=saved[k];}catch{}
     normalizeBuffer();
     const refillThreshold=()=>bufferConfig.bufferMax-bufferConfig.batchMax;
@@ -2175,7 +2175,7 @@
     function cacheCueState(c){
         const translated=translations.get(translationKey(c)),useTranslation=$('translate').checked,text=useTranslation?translated:c.text;
         const key=text&&edgeEnabled()?audioKey(c,text):null;
-        return {translated,ready:!useTranslation||!!translated,audio:key?audioCache.get(key):null,key};
+        return {translated,text,ready:!useTranslation||!!translated,audio:key?audioCache.get(key):null,key};
     }
     function bufferSnapshot(){
         const useTranslation=$('translate').checked,hasAudio=enabled&&edgeEnabled();
@@ -2209,7 +2209,7 @@
         function stopPreview(){
             if(previewAudio){previewAudio.onended=previewAudio.onerror=null;previewAudio.pause();previewAudio.removeAttribute('src');previewAudio.load();previewAudio=null;}
             if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}
-            if(previewButton)previewButton.textContent='▶ Nghe';previewButton=null;lastPreviewKey=null;
+            if(previewButton){previewButton.textContent='▶ Nghe';write(notice,'Đã dừng nghe thử');}previewButton=null;lastPreviewKey=null;
         }
         bufferPreviewStopper=stopPreview;
         function playPreview(c,button){
@@ -2248,8 +2248,8 @@
             if(!previewAudio)write(notice,enabled&&!video?.paused?'Tạm dừng video hoặc tắt TTS để nghe thử.':'Chỉ đọc cache hiện có; không gửi API.');
             list.replaceChildren();previewButton=null;
             for(const {c,s,i} of data.slice(previewPage*10,previewPage*10+10)){
-                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':'Chưa dịch');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
-                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',s.translated||($('translate').checked?'Chưa có bản dịch':c.text)));
+                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':$('translate').checked?'Chưa dịch':'Câu gốc');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
+                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',mode.value==='audio'?(s.text||'Chưa có bản dịch'):(s.translated||($('translate').checked?'Chưa có bản dịch':c.text))));if(mode.value==='both'&&s.audio&&s.text!==s.translated&&s.translated)item.append(make('small','','Audio đọc: '+s.text));
                 if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=enabled&&!video?.paused;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
                 list.append(item);
             }
@@ -2352,10 +2352,10 @@
         const dp=pane(4), inspectorPanel=$('inspectList').closest('details');inspectorPanel.open=true;dp.prepend(inspectorPanel);dp.querySelector('details:nth-child(2)')?.removeAttribute('open');
         const bp=pane(3);
         const cfgPanel=document.createElement('details');cfgPanel.open=true;cfgPanel.innerHTML='<summary>Cài đặt buffer</summary>';bp.append(cfgPanel);
-        const configFields=[['batchMax','Batch (cue)',1,15],['bufferMax','Tải trước tối đa (cue)',1,600]];
+        const configFields=[['batchMax','Batch (cue)',1,15],['bufferMax','Tải trước tối đa (cue)',1,600],['audioMB','Giới hạn audio RAM (MB)',32,256]];
         const cfgGrid=document.createElement('div');cfgGrid.className='compactGrid';cfgPanel.append(cfgGrid);
         for(const [id,label,min,max] of configFields){const l=document.createElement('label');l.textContent=label;const e=document.createElement('input');Object.assign(e,{id,type:'number',min,max,step:1,defaultValue:bufferDefaults[id],value:bufferConfig[id]});l.append(e);cfgGrid.append(l);}
-        function saveBuffer(){for(const [id,,min,max] of configFields){const e=$(id);bufferConfig[id]=clamp(e.value!==''&&Number.isFinite(+e.value)?Math.round(+e.value):bufferDefaults[id],min,max);}normalizeBuffer();for(const [id] of configFields)$(id).value=bufferConfig[id];bufferEnd=-1;nextTranslation=nextAudio=nextMetrics=0;try{localStorage.setItem('bili-ai-buffer-unified',JSON.stringify({batchMax:bufferConfig.batchMax,bufferMax:bufferConfig.bufferMax}));}catch{status('Không lưu được cài đặt');}wake();}
+        function saveBuffer(){for(const [id,,min,max] of configFields){const e=$(id);bufferConfig[id]=clamp(e.value!==''&&Number.isFinite(+e.value)?Math.round(+e.value):bufferDefaults[id],min,max);}normalizeBuffer();while(audioBytes>cacheLimit()&&audioCache.size){const k=audioCache.keys().next().value;audioBytes-=audioCache.get(k).blob.size;audioCache.delete(k);}for(const [id] of configFields)$(id).value=bufferConfig[id];bufferEnd=-1;nextTranslation=nextAudio=nextMetrics=0;try{localStorage.setItem('bili-ai-buffer-unified',JSON.stringify({batchMax:bufferConfig.batchMax,bufferMax:bufferConfig.bufferMax,audioMB:bufferConfig.audioMB}));}catch{status('Không lưu được cài đặt');}wake();}
         for(const [id] of configFields)$(id).onchange=()=>saveBuffer(id);saveBuffer();
         const resetCfg=document.createElement('button');resetCfg.textContent='Mặc định';resetCfg.onclick=()=>{for(const [id] of configFields)$(id).value=bufferDefaults[id];saveBuffer();};cfgPanel.append(resetCfg);
         const style=document.createElement('style');style.textContent=`section{width:420px;max-height:calc(100vh - 40px);overflow:hidden;display:flex;flex-direction:column;padding:9px;font-size:12px}header,.tabbar{flex:none}.tabbar{display:grid;grid-template-columns:repeat(3,1fr);position:sticky;top:0;background:#181818;z-index:2;margin:5px 0}#body{min-height:0;overflow:hidden;display:flex;flex-direction:column}.tabpane{min-height:0;overflow:auto;overscroll-behavior:contain}.group{padding:6px;margin:4px 0}.group label,[data-pane="5"] label{margin:3px 0}button,select,input{padding:3px;font-size:12px}select{margin:2px 0}small{margin:3px 0}details{margin:3px 0;padding:4px}#captionPreview{height:78px;margin:4px 0}.compactGrid,.pair{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}.compactGrid label{display:flex;flex-direction:column;gap:2px}.compactGrid input{width:100%;box-sizing:border-box}.metric{padding:5px}.metrics{gap:4px;margin:4px 0}.metric strong{font-size:12px}#status{flex:none;max-height:32px;overflow:hidden}input[type=range]{max-width:100px}input[type=number]{max-width:90px}textarea{max-height:100px}#inspectSummary{max-height:130px;overflow:auto}section.collapsed{width:max-content}`;root.append(style);
