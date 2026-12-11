@@ -6,7 +6,11 @@
     function audioKey(c,text){return JSON.stringify([mediaInfo?.key,c.start,c.end,$('edgeVoice').value,text]);}
     function cancelAudioJobs(){audioEpoch++;for(const j of audioJobs.values())j.abort();audioJobs.clear();audioFailures.clear();audioWait=0;}
     function clearAudioPlayer(){if(audioPlayer){audioPlayer.onended=audioPlayer.onerror=null;audioPlayer.pause();audioPlayer.removeAttribute('src');audioPlayer.load();audioPlayer=null;}if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}}
-    let speedHold=null;
+    let speedHold=null, preferredRate=null;
+    try{const r=Number(localStorage.getItem('bili-ai-video-rate'));if(r>=.5&&r<=2)preferredRate=r;}catch{}
+    function saveVideoRate(r){preferredRate=r;try{localStorage.setItem('bili-ai-video-rate',String(r));}catch{}}
+    function formatVideoTime(t){if(!Number.isFinite(t)||t<0)return '--:--';const n=Math.floor(t);return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');}
+    function renderVideoControls(){if(!$||!$('videoPlay'))return;const p=$('videoPlay'),r=$('videoRate'),t=$('videoTime');const playing=!!video&&!video.paused&&!video.ended,rate=preferredRate??video?.playbackRate??1;p.disabled=!video;r.disabled=!video;if(![...r.options].some(o=>Number(o.value)===rate))r.add(new Option(rate+'x',String(rate)));r.value=String(rate);const label=playing?'Pause':'Play';p.title=label;p.setAttribute('aria-label',label);p.textContent=playing?'Ⅱ':'▶';const time=formatVideoTime(video?.currentTime)+' / '+formatVideoTime(video?.duration);if(t.textContent!==time)t.textContent=time;}
     const baseVideoRate=()=>speedHold&&speedHold.video===video?speedHold.base:(video?.playbackRate||1);
     const videoFloor=()=> $('adaptiveRate').checked?clamp(Number($('videoFloor').value)||80,50,100)/100:1;
     function adaptVideo(c,t,duration){
@@ -17,7 +21,7 @@
         speedHold.applied=target;video.playbackRate=target;
     }
     function restoreVideoRate(){const h=speedHold;speedHold=null;if(h&&Math.abs(h.video.playbackRate-h.applied)<.005)h.video.playbackRate=h.base;}
-    function onVideoRateChange(){if(speedHold&&Math.abs(video.playbackRate-speedHold.applied)>=.005){speedHold=null;}wake();}
+    function onVideoRateChange(){if(!video)return;if(speedHold&&Math.abs(video.playbackRate-speedHold.applied)>=.005)speedHold=null;if(!speedHold&&Math.abs(video.playbackRate-(preferredRate??1))>=.005)saveVideoRate(video.playbackRate);renderVideoControls();wake();}
     function requestAudio(c,text){const k=audioKey(c,text);if(Date.now()<edgeCooldownUntil||audioCache.has(k)||audioJobs.has(k)||audioJobs.size>=bufferConfig.audioParallel||(audioFailures.get(k)?.until||0)>Date.now())return;
         const epoch=audioEpoch,ctrl=new AbortController(),start=performance.now();audioJobs.set(k,ctrl);
         let timer;const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(Error("TTS hard timeout"));},20000);});
