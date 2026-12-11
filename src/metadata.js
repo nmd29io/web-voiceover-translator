@@ -1,7 +1,12 @@
 // ==UserScript==
 // @name         Web Voice-over Translator (Preview)
 // @namespace    https://github.com/nmd29io/web-voiceover-translator
-// @version      0.1.0
+// @version      0.1.1
+// @author       nmd29io
+// @description  Subtitle translation and synchronized voice-over for web videos.
+// @homepageURL  https://github.com/nmd29io/web-voiceover-translator-release
+// @credit       Tan-TanZi - original Bilibili subtitle downloader (MIT)
+// @match        https://m.bilibili.com/*
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/bangumi/play/*
 // @match        http://localhost/*
@@ -18,3 +23,7 @@
 // @noframes
 // @license      MIT
 // ==/UserScript==
+
+// Subtitle extraction adapted from Tan-TanZi (MIT):
+// https://github.com/Tan-TanZi/bili-subtitle-downloader
+// Web Voice-over Translator integration and maintenance: nmd29io.

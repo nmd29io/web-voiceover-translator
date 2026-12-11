@@ -1,8 +1,8 @@
 
 (function () {
     'use strict';
-    const VERSION = '0.1.0';
+    const VERSION = '0.1.1';
 
-    // 页面真实 window：@grant 模式下脚本运行在隔离沙箱，
-    // 必须通过 unsafeWindow 才能读写页面数据、hook 页面的 fetch/XHR
+    // With @grant, the script runs in an isolated sandbox.
+    // Use unsafeWindow to access page data and hook fetch/XHR.
     const pageWindow = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window;
