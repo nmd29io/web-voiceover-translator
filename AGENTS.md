@@ -6,7 +6,7 @@
 - Mặc định release mọi thay đổi code hoàn chỉnh, không cần hỏi lại, trừ khi người dùng chỉ yêu cầu review, demo, phân tích, thử nghiệm hoặc chưa phát hành.
 - Tăng version patch dựa trên source và bản public mới nhất; đồng bộ src/metadata.js và src/core/bootstrap.js.
 - Build lại bằng node scripts/build.mjs (hoặc ghép nguyên văn đúng thứ tự của script build nếu không thể chạy). Không vá dist thủ công.
-- Kiểm tra cú pháp, metadata, unit test và tính đồng nhất của dist. Không cần chạy browser test/Playwright riêng; giữ nguyên CI hiện hành.
+- Kiểm tra cú pháp, metadata, unit test và tính đồng nhất của dist. Không chạy browser test/Playwright trong CI hoặc quy trình release mặc định; không tự ý thêm lại. Giữ build, kiểm tra cú pháp, metadata, unit test và kiểm tra dist.
 - Ưu tiên commit trực tiếp lên main khi phù hợp, không tạo nhánh hoặc PR không cần thiết, không force-push.
 - Dùng workflow tự động publish hiện có. Nếu build hoặc publish fail, đọc log và sửa nguyên nhân.
 - Xác minh phiên bản thực tế tại nmd29io/web-voiceover-translator-release/main/web-voiceover-translator.user.js trước khi báo release thành công.

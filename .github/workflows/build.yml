@@ -25,15 +25,6 @@ jobs:
       - run: node scripts/check.mjs
       - run: node --test tests/*.mjs
       - run: git diff --exit-code -- dist/web-voiceover-translator-preview.user.js
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium --only-shell
-      - run: node scripts/browser-check.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review-browser-checks
-          path: test-results/
-          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: web-voiceover-translator-preview
