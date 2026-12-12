@@ -85,6 +85,7 @@ try{
     await page.getByRole('button',{name:'Dịch vụ và model',exact:true}).click();
     const indexCard=page.locator('.wvServiceCard').filter({hasText:'Index Translate'});
     assert.equal(await indexCard.locator('.wvModelRow').count(),2);
+    await indexCard.getByRole('button',{name:'Thao tác Index Translate',exact:true}).click();
     await indexCard.getByRole('button',{name:'Sửa',exact:true}).first().click();
     const name=page.locator('#wvServiceField-serviceName');
     await name.fill('');
@@ -99,6 +100,7 @@ try{
     passed('built-in services can be edited and text entry shields player shortcuts');
 
     const editedIndex=page.locator('.wvServiceCard').filter({hasText:'Index kiểm thử'});
+    await editedIndex.getByRole('button',{name:'Thao tác Index 9B',exact:true}).click();
     await editedIndex.locator('.wvModelRow').filter({hasText:'Index 9B'}).getByRole('button',{name:'Xóa',exact:true}).click();
     assert.equal(await page.locator('#primaryProvider option[value="index9"]').count(),0);
     await page.screenshot({path:resolve(output,'services-desktop.png')});
@@ -154,6 +156,7 @@ try{
     assert.ok(dimensions.scroll<=dimensions.client+2,'settings form overflows horizontally');
     passed('mobile settings use the visible viewport without horizontal overflow');
 
+    await page.getByRole('button',{name:'Thao tác Model kiểm thử',exact:true}).click();
     await page.locator('.wvServiceCard').filter({hasText:'Dịch vụ kiểm thử'}).locator('.wvModelRow').filter({hasText:'Model kiểm thử'}).getByRole('button',{name:'Sửa',exact:true}).click();
     await page.locator('.wvServiceForm:not([hidden]) details').evaluateAll(elements=>elements.forEach(el=>el.open=true));
     await page.setViewportSize({width:430,height:480});
