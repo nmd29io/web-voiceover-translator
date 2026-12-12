@@ -36,7 +36,7 @@
         const continuous=first??(limit-start);
         if(typeof uiPageVisible!=='function'||uiPageVisible('buffer')){
             const p=currentTts(),health=p&&typeof serviceProviderStatus==='function'?serviceProviderStatus(p):Date.now()<edgeCooldownUntil?'Edge nghỉ '+Math.ceil((edgeCooldownUntil-Date.now())/1000)+'s':'';
-            $('audioStats').textContent=`Audio buffer: ${continuous} / ${bufferCapacity(start)} cue | Pending: ${audioJobs.size} | RAM: ${(audioBytes/1048576).toFixed(2)} / ${bufferConfig.audioMB} MB | Provider: ${lastAudioProvider||p?.name||'Edge TTS'}${health?' | Dịch vụ: '+health:''}${syncRecovery?' | Chờ: '+syncRecovery.reason+' '+Math.round(audioWait)+' ms':''}${lastAudioError?' | Lỗi audio: '+lastAudioError:''}`;
+            $('audioStats').textContent=`Audio buffer: ${continuous} / ${bufferCapacity(start)} cue | Pending: ${audioJobs.size} | RAM: ${(audioBytes/1048576).toFixed(2)} / ${bufferConfig.audioMB} MB | Dịch vụ: ${health||lastAudioProvider||p?.name||'Edge TTS'}${health&&lastAudioProvider&&p?.name&&lastAudioProvider!==p.name?' · Đã phát: '+lastAudioProvider:''}${syncRecovery?' | Chờ: '+syncRecovery.reason+' '+Math.round(audioWait)+' ms':''}${lastAudioError?' | Lỗi audio: '+lastAudioError:''}`;
         }
     }
     let lastSyncRate=1;

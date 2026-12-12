@@ -18,7 +18,7 @@
         if(!video.seeking&&now>=nextTranslation){nextTranslation=now+500;prefetch(t);}
         if(metricsVisible&&now>=nextMetrics){
             nextMetrics=now+500;
-            $('debug').textContent=`Đã đọc: ${completed} | Quá hạn: ${skippedLate} | Thiếu audio khi phát: ${audioUnderruns} | Lỗi tạo audio: ${audioErrors} | Lỗi phát TTS: ${errors}`;
+            $('debug').textContent=`Đã đọc: ${completed} | Quá hạn: ${skippedLate} | Thiếu audio khi phát: ${audioUnderruns} | Lỗi tạo audio: ${audioErrors} | Lỗi phát TTS: ${errors} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}`;
             $('bufferDetail').textContent=$('translate').checked?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size} | Cached: ${translations.size} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}${translationError?' | Lỗi: '+translationError:''}`:'Dịch thuật đang tắt';
             $('translationStatus').textContent=typeof translationProviderStatus==='function'?translationProviderStatus():translationError||($('translate').checked?'Dịch thuật đang bật':'Dịch thuật đang tắt');
         }
