@@ -7,15 +7,15 @@
         const src=asrDirectUrl(info.video?.currentSrc||info.video?.src||'');if(!src)throw Error('ASR chưa hỗ trợ blob, HLS/DASH tổng quát hoặc DRM');
         return JSON.stringify(['direct',src,info.duration]);
     }
-    function asrGmGet(url,signal,progress,{json=false,referer=false,strict=false}={}){
+    function asrGmGet(url,signal,progress,{json=false,referer=false,strict=false,range=null,returnMeta=false}={}){
         return new Promise((resolve,reject)=>{
             asrCheck(signal);let handle,settled=false;
             const finish=(err,value)=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);err?reject(err):resolve(value);};
             const abort=()=>{finish(Object.assign(Error('ASR đã hủy'),{name:'AbortError'}));handle?.abort?.();};
             signal.addEventListener('abort',abort,{once:true});
-            try{handle=GM_xmlhttpRequest({method:'GET',url,anonymous:true,...(strict?{redirect:'error'}:{}),responseType:json?'text':'arraybuffer',timeout:120000,headers:referer?{Referer:'https://www.bilibili.com/'}:{},
+            try{handle=GM_xmlhttpRequest({method:'GET',url,anonymous:true,...(strict?{redirect:'error'}:{}),responseType:json?'text':'arraybuffer',timeout:120000,headers:{...(referer?{Referer:'https://www.bilibili.com/'}:{}),...(range?{Range:'bytes='+range[0]+'-'+range[1],Accept:'*/*'}:{})},
                 onprogress:e=>{if(!json&&(e.loaded>ASR_MAX_BYTES||e.total>ASR_MAX_BYTES)){finish(Error('Audio vượt giới hạn 64 MiB'));handle?.abort?.();}else if(!json)progress(e.loaded,e.total);},
-                onload:r=>{if(r.status!==200){finish(Error('Nguồn audio HTTP '+r.status));return;}try{if(json){finish(null,JSON.parse(r.responseText||r.response));return;}if(!r.response?.byteLength||r.response.byteLength>ASR_MAX_BYTES)throw Error('Audio rỗng hoặc vượt 64 MiB');finish(null,new Blob([r.response],{type:String(r.responseHeaders||'').match(/^content-type:\s*([^\r\n;]+)/im)?.[1]?.trim()||''}));}catch(e){finish(e);}},
+                onload:r=>{if(r.status!==200&&!(range&&r.status===206)){finish(Error('Nguồn audio HTTP '+r.status));return;}try{if(json){finish(null,JSON.parse(r.responseText||r.response));return;}if(!r.response?.byteLength||r.response.byteLength>ASR_MAX_BYTES)throw Error('Audio rỗng hoặc vượt 64 MiB');const blob=new Blob([r.response],{type:String(r.responseHeaders||'').match(/^content-type:\s*([^\r\n;]+)/im)?.[1]?.trim()||''});finish(null,returnMeta?{blob,status:r.status,headers:String(r.responseHeaders||'')}:blob);}catch(e){finish(e);}},
                 onerror:()=>finish(Error('Không tải được nguồn audio')),ontimeout:()=>finish(Error('Tải audio quá thời gian')),onabort:abort});}catch(e){finish(e);}
         });
     }
@@ -25,13 +25,36 @@
         const j=await asrGmGet('https://api.bilibili.com/x/player/playurl?'+query,signal,()=>{},{json:true});
         if(j.code!==0||!Array.isArray(j.data?.dash?.audio))throw Error('Bilibili không trả về DASH audio công khai');
         const items=j.data.dash.audio.filter(a=>a.baseUrl||a.base_url).sort((a,b)=>(Number(a.bandwidth)||0)-(Number(b.bandwidth)||0));
-        for(const a of items){for(const raw of [a.baseUrl||a.base_url,...(a.backupUrl||a.backup_url||[])]){
-            const url=asrDirectUrl(raw);if(url&&/(^|\.)(bilivideo\.com|bilivideo\.cn|hdslb\.com)$/.test(new URL(url).hostname))return {url,bilibili:true};
-        }}
+        for(const a of items){const urls=[];for(const raw of [a.baseUrl||a.base_url,...(a.backupUrl||a.backup_url||[])]){
+            const url=asrDirectUrl(raw);if(url&&/(^|\.)(bilivideo\.com|bilivideo\.cn|hdslb\.com)$/.test(new URL(url).hostname)&&!urls.includes(url))urls.push(url);
+        }if(urls.length)return {url:urls[0],urls,bilibili:true};}
         throw Error('Không tìm thấy CDN audio Bilibili được hỗ trợ');
     }
-    async function asrDownloadAudio(source,signal,progress){
-        if(source.bilibili)return asrGmGet(source.url,signal,progress,{referer:true});
+    // Read normal DASH byte ranges; validate contiguous coverage before decoding.
+    async function asrDownloadRanges(url,signal,progress,report=()=>{},get=asrGmGet){
+        const parts=[],step=4*1024*1024;let offset=0,total=0,mime='';
+        while(!total||offset<total){
+            asrCheck(signal);const end=Math.min(offset+step-1,(total||ASR_MAX_BYTES)-1);
+            const r=await get(url,signal,(n)=>progress(offset+n,total),{referer:true,range:[offset,end],returnMeta:true});asrCheck(signal);
+            if(r.status===200){if(offset)throw Error('CDN trả HTTP 200 giữa luồng Range');if(r.blob.size>ASR_MAX_BYTES)throw Error('Audio vượt giới hạn 64 MiB');if(!r.blob.size)throw Error('Audio rỗng');report('CDN HTTP 200 · file đầy đủ');return r.blob;}
+            const m=r.headers.match(/^content-range:\s*bytes\s+(\d+)-(\d+)\/(\d+)\s*$/im);
+            if(!m)throw Error('CDN HTTP 206 thiếu Content-Range hợp lệ');
+            const start=Number(m[1]),last=Number(m[2]),length=Number(m[3]);
+            if(!Number.isSafeInteger(length)||length>ASR_MAX_BYTES)throw Error('Audio vượt giới hạn 64 MiB');
+            if(start!==offset||last<start||last>end||last>=length||r.blob.size!==last-start+1||total&&total!==length)throw Error('CDN trả Range không liên tục hoặc sai kích thước');
+            if(!total){total=length;mime=r.blob.type;report('CDN HTTP 206 · '+(total/1048576).toFixed(1)+' MiB');}
+            parts.push(r.blob);offset=last+1;progress(offset,total);
+        }
+        return new Blob(parts,{type:mime});
+    }
+    async function asrDownloadAudio(source,signal,progress,report=()=>{}){
+        if(source.bilibili){
+            const urls=source.urls||[source.url];let lastError;
+            for(let i=0;i<urls.length;i++){asrCheck(signal);report('Tải DASH audio · CDN '+(i+1)+'/'+urls.length+' · Range 4 MiB');
+                try{return await asrDownloadRanges(urls[i],signal,progress,report);}
+                catch(e){asrCheck(signal);lastError=e;report('CDN '+(i+1)+' lỗi: '+String(e.message||e));}}
+            throw lastError||Error('Không tải được DASH audio');
+        }
         const response=await fetch(source.url,{signal,credentials:'same-origin'});
         if(!response.ok)throw Error('Media HTTP '+response.status);
         const total=Number(response.headers.get('content-length'))||0;

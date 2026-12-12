@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.60, dựa trên `f39ab047593c56e0964aff52bc082e7077f55217` (v0.1.59); nhật ký ASR.
+- Nguồn đã kiểm kê: v0.1.61, dựa trên `a2a0df382a584ed946d5e37b5cb1775904a52653` (v0.1.60); DASH audio Range.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.60. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.61. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -253,7 +253,7 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 
 | File | Trách nhiệm | Hàm |
 |---|---|---|
-| `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadAudio`, `asrDecodeAudio`, `asrTestAudioInfo`, `asrTestAudio`. |
+| `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadRanges`, `asrDownloadAudio`, `asrDecodeAudio`, `asrTestAudioInfo`, `asrTestAudio`. |
 | `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`. |
 | `src/asr/engine.js` | WAV PCM16, request ASR dùng chung registry, fallback và timestamp tuyệt đối. | `asrWav`, `asrTimestampCues`, `asrAudioContext`, `asrRequestSegment`, `asrLoadOrt`, `asrRmsScores`, `asrSileroScores`, `asrPlanChunks`, `asrVadPlan`, `asrTranscribe`. |
 | `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrLogText`, `asrRenderLog`, `asrReport`, `asrClearLog`, `asrChunkSeconds`, `asrVadMode`, `refreshAsrOptions`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
@@ -485,3 +485,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `34c9d3f1ea50654cfe4c1bb06be81a2e8e6f6d23` | v0.1.58: VAD off/RMS/Silero WASM trong Buffer, model tải khi dùng, giữ nguyên offset/chunk coverage, checkpoint plan, thêm test mock inference. 57 module không đổi. v0.1.57 CI/public đã xác minh; WASM/browser chưa kiểm thử thực tế. |
 | 12/12/2026 | `2c8fd4a93cf7e2b88766233723bde225510ae753` | v0.1.59: generic ASR polling, schema và round-trip config, timeout/cancel, chuẩn hóa cue ID, test transport. Index Echo endpoint kết quả chưa xác minh. 57 module không đổi; v0.1.58 CI pass. |
 | 12/12/2026 | `f39ab047593c56e0964aff52bc082e7077f55217` | v0.1.60: log ASR 120 mục trong RAM, gộp tiến độ lặp, Buffer details + copy/clear và link từ nguồn; log cache/audio/VAD/upload/polling/cue/error, không log body audio hoặc job ID. Khởi tạo mediaInfo sau getMedia để giảm reset khi discovery chạy. 57 module không đổi. v0.1.59 CI pass; chưa test browser. |
+| 12/12/2026 | `a2a0df382a584ed946d5e37b5cb1775904a52653` | v0.1.61: DASH audio GET Range 4 MiB, chấp nhận 206 có Content-Range liên tục, ghép đủ file và giới hạn 64 MiB, fallback CDN cùng representation từ playurl, log HTTP và test Range. Không thay đổi ASR API/polling hoặc 57 module. Chưa kiểm thử CDN thực tế. |

@@ -40,3 +40,14 @@ test('ASR diagnostic log is bounded and coalesces repetitive progress',async()=>
  assert.equal(vm.runInContext('asrLogEntries.length',sandbox),120);assert.ok(!vm.runInContext('asrLogText()',sandbox).includes('secret'));
  vm.runInContext('asrClearLog()',sandbox);assert.equal(vm.runInContext('asrLogText()',sandbox),'');
 });
+
+test('DASH byte range download assembles contiguous ranges and rejects incomplete response',async()=>{
+ const source=await readFile(new URL('../src/asr/source.js',import.meta.url),'utf8');
+ const sandbox=vm.createContext({Blob,AbortController});vm.runInContext(source,sandbox);
+ const total=4*1024*1024+3,requests=[];
+ sandbox.get=async(url,signal,progress,options)=>{const [a,b]=options.range;requests.push([a,b]);const end=Math.min(b,total-1);return {status:206,headers:'Content-Range: bytes '+a+'-'+end+'/'+total,blob:new Blob([new Uint8Array(end-a+1)],{type:'audio/mp4'})};};
+ const out=await vm.runInContext("asrDownloadRanges('test',new AbortController().signal,()=>{},()=>{},get)",sandbox);
+ assert.equal(out.size,total);assert.equal(out.type,'audio/mp4');assert.equal(requests.length,2);assert.equal(requests[1][0],4194304);
+ sandbox.get=async()=>({status:206,headers:'Content-Range: bytes 1-3/4',blob:new Blob(['abc'])});
+ await assert.rejects(vm.runInContext("asrDownloadRanges('test',new AbortController().signal,()=>{},()=>{},get)",sandbox),/Range/);
+});
