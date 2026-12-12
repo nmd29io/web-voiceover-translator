@@ -155,55 +155,6 @@
 
     // ==================== 2. Video metadata ====================
 
-    /** Read video BVID, AID, CID, title and part. */
-    function getVideoInfo() {
-        const info = { bvid: '', aid: null, cid: null, title: '', p: 1, totalP: 1 };
-
-        info.bvid = currentBvid();
-
-        const pStr = new URLSearchParams(location.search).get('p');
-        if (pStr) info.p = parseInt(pStr, 10) || 1;
-
-        const st = pageWindow.__INITIAL_STATE__;
-        if (st) {
-            // Regular video uploads
-            const vd = st.videoData?.bvid === info.bvid ? st.videoData : null;
-            if (vd) {
-                if (vd.aid) info.aid = vd.aid;
-                if (vd.bvid) info.bvid = vd.bvid;
-                info.title = vd.title || info.title;
-                if (Array.isArray(vd.pages) && vd.pages.length) {
-                    info.totalP = vd.pages.length;
-                    const page = vd.pages[info.p - 1] || vd.pages[0];
-                    info.cid = page && page.cid;
-                } else if (vd.cid) {
-                    info.cid = vd.cid;
-                }
-            }
-            // Series and films
-            const ep = location.pathname.startsWith('/bangumi/') ? st.epInfo : null;
-            if (ep) {
-                if (ep.aid) info.aid = ep.aid;
-                if (ep.cid) info.cid = ep.cid;
-                if (ep.bvid) info.bvid = ep.bvid;
-                const media = st.mediaInfo && st.mediaInfo.title;
-                info.title = [media, ep.title].filter(Boolean).join(' ') || info.title;
-            }
-        }
-
-        // Fallback to session capture only when it matches the current video.
-        if (store.key === bilibiliKey()) {
-            if (info.cid == null) info.cid = store.cid;
-            if (info.aid == null) info.aid = store.aid;
-            if (!info.bvid) info.bvid = store.bvid;
-        }
-
-        if (!info.title) {
-            info.title = document.title.replace(/[_-]哔哩哔哩.*$/, '').trim();
-        }
-        return info;
-    }
-
     /** Request subtitle tracks from the player API. */
     function verifiedApiSubs(json, info) {
         if (!matchesIdentity(json, info)) return [];

@@ -57,7 +57,7 @@ Các bài kiểm tra API dùng phản hồi giả lập, không cần key thật
 
 Browser fixture là công cụ tùy chọn cho tác vụ kiểm thử riêng, không thuộc CI hoặc quy trình release mặc định. Hướng dẫn Playwright, kiểm tra bằng userscript manager và giới hạn của fixture nằm trong [build-release.md](docs/build-release.md).
 
-`src/` là mã đang phát triển; build tạo `dist/web-voiceover-translator-preview.user.js`. `legacy/`, `src/core/runtime.js` và `dist/web-voiceover-translator.user.js` là các bản nền lịch sử, không nằm trong bản build hiện tại.
+`src/` là mã đang phát triển; build tạo `dist/web-voiceover-translator-preview.user.js`. `legacy/` (bao gồm `legacy/runtime-pre-refactor.js`) và `dist/web-voiceover-translator.user.js` là các bản nền lịch sử, không nằm trong bản build hiện tại. Mọi file JavaScript trong `src/` phải xuất hiện đúng một lần trong build manifest.
 
 ## Tài liệu và lịch sử
 

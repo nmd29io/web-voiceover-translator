@@ -19,6 +19,4 @@
         if(p.type!=='edge')return customTtsAudio(p,text,signal);
         return executeEdgeTts(p,text,signal);
     }
-    function ttsEndpoint(p){return serviceEndpoint(p,'tts');}
-    function ttsTemplate(value,vars){return serviceTemplate(value,vars);}
     function customTtsAudio(p,text,signal){return requestServiceAudio(p,text,signal);}

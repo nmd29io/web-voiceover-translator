@@ -9,7 +9,7 @@
 | `src/` | Mã userscript đang phát triển; danh sách file và hàm nằm trong tài liệu kiến trúc. |
 | `scripts/build.mjs` | Ghép các file theo manifest, kiểm tra cú pháp bằng `node:vm.Script` và ghi preview bundle. |
 | `dist/web-voiceover-translator-preview.user.js` | Sản phẩm build hiện tại; sửa nguồn rồi build lại, không vá trực tiếp file này. |
-| `legacy/`, `src/core/runtime.js`, `dist/web-voiceover-translator.user.js` | Các bản nền lịch sử không thuộc manifest build hiện tại. |
+| `legacy/` (gồm `legacy/runtime-pre-refactor.js`), `dist/web-voiceover-translator.user.js` | Các bản nền lịch sử không thuộc manifest build hiện tại. |
 
 Phiên bản source nằm trong `src/metadata.js` và `src/core/bootstrap.js`. Bản public ở repository phát hành riêng; phiên bản source và bản public phải được kiểm tra độc lập.
 

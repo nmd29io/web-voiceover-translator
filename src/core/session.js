@@ -19,4 +19,4 @@
         else{cancelAudioJobs();stop();$('audioStats').textContent='TTS đang tắt';}
         renderMetrics();
     }
-    let nextTranslation=0,nextAudio=0,nextMetrics=0,nextCaption=0,nextBind=0;
+    let nextTranslation=0,nextAudio=0,nextMetrics=0,nextCaption=0;
