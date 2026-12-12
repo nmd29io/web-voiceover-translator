@@ -54,7 +54,7 @@
         while(provider&&ttsIsAudio(provider)){
             const key=audioKey(c,speechText,provider),cached=audioCache.get(key);if(cached){playCached(c,cached,t);return;}
             requestAudio(c,speechText,provider);if(!c.audioWaited){c.audioWaited=true;audioUnderruns++;}
-            const failed=audioFailures.has(key)||(provider.type==='edge'&&Date.now()<edgeCooldownUntil);
+            const failed=audioRouteUnavailable(provider,key);
             if(!failed&&syncAwaitCue(c,'audio',t))return;
             if(provider.id!==primary?.id||!backup){provider=null;break;}
             ttsCueFallbacks.add(c);provider=backup;

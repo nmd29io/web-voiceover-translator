@@ -3,7 +3,7 @@
     let runtimeUI=null,runtimeTimer=null,runtimeTimerAt=0,runtimeRunning=false,runtimeSuspended=false;
     let runtimeNextBind=0,runtimeNextDiscovery=0,runtimeNextLayout=0,runtimeNextRender=0;
     let runtimeResizeObserver=null,runtimeObservedVideo=null,runtimeWasFrozen=false,runtimeResumePoint=null;
-    let tickQueued=false;
+    let tickQueued=false,runtimeLastErrorAt=-Infinity;
     function wake(){if(tickQueued)return;tickQueued=true;queueMicrotask(()=>{tickQueued=false;if(typeof runtimeRunning!=='undefined'&&runtimeRunning)runRuntimeCycle();else tick();});}
     function uiVisible(){return document.hidden!==true&&!!root&&!root.host?.hidden&&!!runtimeUI?.layout?.busy();}
     function uiPageVisible(id){
@@ -37,6 +37,7 @@
     }
     function runRuntimeCycle(){
         if(!runtimeRunning||runtimeSuspended)return;
+        try{
         const now=performance.now(),visible=document.hidden!==true,key=videoKey();
         if(key!==route){
             route=key;reset();siteAdapter.resetCapture(key);updateStatusByCapture();
@@ -60,7 +61,9 @@
                 runtimeNextRender=now+500;renderVolumes();renderVideoControls();runtimeUI.layout.refresh();renderMetrics();
             }
         }
-        scheduleRuntime();
+        }catch(e){
+            const now=performance.now();if(now-runtimeLastErrorAt>=5000){runtimeLastErrorAt=now;console.warn('[Web Voice-over] Runtime cycle failed',e?.name||'Error');}
+        }finally{scheduleRuntime();}
     }
     function suspendRuntime(){
         if(runtimeSuspended)return;

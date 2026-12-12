@@ -91,3 +91,10 @@ test('HTML5 media identity is stable offscreen and does not rescan the DOM on ev
     assert.equal(run(ctx,'genericAdapter.key()'),key);assert.equal(scans,1);
     v.currentSrc='https://site.test/next.mp4';assert.notEqual(run(ctx,'genericAdapter.key()'),key,'source changes remain observable without a DOM walk');
 });
+
+test('a failing runtime cycle keeps one watchdog and recovers on the next tick',()=>{
+    const f=runtimeFixture(),original=f.ctx.tick;let failed=false;
+    f.ctx.tick=()=>{if(!failed){failed=true;throw Error('transient fixture failure');}original();};
+    const before=f.calls.tick;f.advance(250);assert.equal(failed,true);assert.equal(f.timers.size,1);
+    f.advance(250);assert.ok(f.calls.tick>before);assert.equal(f.timers.size,1);
+});

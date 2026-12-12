@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.51, dựa trên `8d3a47306b9d69cb27fc3068aad239445ace64f9` (v0.1.50); dọn helper không dùng và đưa runtime lịch sử ra khỏi src.
+- Nguồn đã kiểm kê: v0.1.52, dựa trên `bd42eaf32ba3fe6114ab9925b0ec4d2753bba334` (v0.1.51); review runtime, hủy audio và fallback.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.51. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.52. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -190,7 +190,7 @@ Các file vẫn dùng chung IIFE; `reposition` còn ở cues.js, `releaseHold` c
 |---|---|---|
 | `src/tts/engine.js` | Chọn provider và route tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `customTtsAudio`. |
 | `src/tts/voices.js` | Preference, giọng, catalog Edge và ngôn ngữ đọc. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `ttsVoiceLabel`. State `ttsPreferences`, `speechWorkingVoices`, `edgeVoiceCatalog`. |
-| `src/tts/cache.js` | Cache, tạo trước audio, quản lý RAM, hủy và Edge cooldown. | `edgeEnabled`, `audioKey`, `cancelAudioJobs`, `cachedAudioForCue`, `requestAudio`, `audioPrefetch`. |
+| `src/tts/cache.js` | Cache, tạo trước audio, quản lý RAM, hủy và Edge cooldown. | `edgeEnabled`, `audioKey`, `cancelAudioJobs`, `cachedAudioForCue`, `audioRouteUnavailable`, `requestAudio`, `audioPrefetch`. |
 | `src/tts/player.js` | Quyền phát audio/Web Speech, preview hệ thống và cleanup. | `clearAudioPlayer`, `playCached`, `playSystemSpeech`, `systemSpeechAvailable`, `stopSystemVoicePreview`, `prepareTtsPreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `releaseHold`. State `audioPlayer`, `audioUrl` và preview ownership. |
 | `src/services/transport/websocket.js` | Thực thi EdgeTTS qua thư viện hiện có. | `executeEdgeTts`. |
 | `src/ui/voices.js` | Dựng danh sách giọng, cấu hình và preview audio của editor. | `refreshEdgeVoices`, `refreshTtsVoiceUI`, `ttsTestText`, `previewStatus`, `speechEngineLabel`, `loadVoices`, `installCustomTtsEditor`. |
@@ -327,7 +327,7 @@ Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành
 | `src/tts/engine.js` | Chọn provider chính/fallback và tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `customTtsAudio`; `requestServiceAudio` ở `tts/request.js` để độc lập fixture transport. `edgeEnabled` là tên tương thích hiện có cho mọi audio TTS; đổi tên rõ nghĩa khi cập nhật toàn bộ caller/test. |
 | `src/tts/voices.js` | Preference, chọn giọng và dữ liệu catalog. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `ttsVoiceLabel`; `androidBridgeVoices` ở `tts/catalog.js`; dữ liệu `edgeVoiceCatalog`. `ttsVoiceLabel` cũng cung cấp metadata cho audio cache; phần tạo option/render thuộc `ui/voices.js`. |
 | `src/tts/decoder.js` | Giải mã dữ liệu audio và PCM/WAV. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob`; tách phần đo thời lượng từ `requestAudio` khi phù hợp. Không phát audio trong decoder. |
-| `src/tts/cache.js` | Chống request trùng, cache audio/thời lượng, quản lý bộ nhớ và hủy. | `audioKey`, `cachedAudioForCue`, `requestAudio`, `cancelAudioJobs`, `audioPrefetch`; `audioCache`, `audioJobs`, `audioFailures`, epoch và số byte. Lấy ngân sách từ buffer; gọi engine để tạo audio, decoder để đo rồi lưu thời lượng; loại kết quả lỗi thời trước khi ghi. Hiện phần đo vẫn ở `requestAudio`. |
+| `src/tts/cache.js` | Chống request trùng, cache audio/thời lượng, quản lý bộ nhớ và hủy. | `audioKey`, `cachedAudioForCue`, `audioRouteUnavailable`, `requestAudio`, `cancelAudioJobs`, `audioPrefetch`; `audioCache`, `audioJobs`, `audioFailures`, epoch và số byte. Lấy ngân sách từ buffer; gọi engine để tạo audio, decoder để đo rồi lưu thời lượng; loại kết quả lỗi thời trước khi ghi. Hủy job phải kết thúc deadline kể cả provider không phản hồi abort; fallback phân biệt cooldown thực với probe/job đang chờ và lỗi cue đã hết hạn. Hiện phần đo vẫn ở `requestAudio`. |
 | `src/tts/player.js` | Quyền phát thuyết minh/nghe thử và cleanup tài nguyên. | `playCached`, `clearAudioPlayer`, `prepareTtsPreview`, `stopSystemVoicePreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `systemSpeechAvailable`; `playSystemSpeech` đã tách từ `tick`; `stopPlayback` và `playPreviewAudio` chỉ bổ sung nếu cần hợp nhất sâu hơn. |
 
 Web Speech phát trực tiếp qua `speechSynthesis`, không giả định có audio để cache hoặc biết trước thời lượng. HTTP/Edge/Android bridge tạo audio rồi đi qua cache/player. `requestAudio` sở hữu vòng đời job cache; `ttsProviderAudio` sở hữu việc tạo audio; không để cả hai tự tạo cùng một request. Preview và thuyết minh dùng chung quyền phát; các wrapper UI không giữ một engine phát độc lập.
@@ -402,7 +402,7 @@ Trong source hiện tại nhiều phần vẫn trao đổi qua phạm vi IIFE v�
 - Mốc hiện tại trong `playback/timeline.js` và `playback/sync.js`: `SYNC_LOOKAHEAD = 6`, `SYNC_MAX_GAP = 2` giây, `SYNC_RECOVERY_MS = 1500` ms. Giữ nguyên các tham số/hành vi trong bước tách file; thay chính sách cần ghi lý do và kiểm thử riêng.
 - Seek tiến giữ quyền sở hữu cue đã tiêu thụ; seek lùi có thể cho phép đọc lại theo chính sách hiện tại. Pause, stop, đổi track, thaw và kết thúc audio không được vô tình đọc lặp hoặc giữ ducking/rate nội bộ.
 - Video rate/volume do người dùng thay đổi phải được phân biệt với ghi nội bộ. Khi kết thúc/dừng phải khôi phục nền phù hợp, không lấy mức volume đã duck làm baseline mới.
-- Runtime sở hữu một watchdog; callback media/request đánh thức nó. Khi trang ẩn, giữ tác vụ cần cho video đang phát và dừng render/scan thừa. Khi paused/hidden, dùng nhịp kiểm tra thưa theo logic hiện tại.
+- Runtime sở hữu một watchdog; callback media/request đánh thức nó. Lỗi một chu kỳ được log giới hạn và watchdog vẫn được đặt lại trong finally. Khi trang ẩn, giữ tác vụ cần cho video đang phát và dừng render/scan thừa. Khi paused/hidden, dùng nhịp kiểm tra thưa theo logic hiện tại.
 - Freeze/BFCache hủy công việc tạm và khôi phục rate/volume; cache thành công có thể giữ lại khi thaw. Không tự phát lại video chỉ do visibility thay đổi.
 - Scheduler không phụ thuộc `requestAnimationFrame`, không tạo âm thanh im lặng hoặc wake lock để cố vượt việc browser/OS tạm ngưng trang. Debug chi tiết là tùy chọn, được che bí mật và giới hạn bộ nhớ.
 
@@ -427,7 +427,7 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 | P2 | Tách timeline/sync/speed/ducking. | Đã tách 4 file playback và UI playback-controls v0.1.48; chờ CI. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
 | P2 | Tách UI theo trang và trách nhiệm. | Đã tách panel, controls, navigation, buffer v0.1.49; service-manager và closure settings giữ nguyên; CI/public v0.1.49 đã xác minh. | Giữ control ID, lưu cấu hình, cuộn/kéo mobile và đóng/mở menu; phần lõi không tăng phụ thuộc vào DOM. |
 | P2 | Tập trung wake, tách diagnostics/buffer khỏi session và chia tick. | Đã tách v0.1.50; giữ state IIFE, một watchdog; CI/public v0.1.50 đã xác minh. | Dịch chạy khi TTS tắt; freeze/thaw/seek giữ cursor và cache. |
-| P2 | Dọn helper và file lịch sử, kiểm tra manifest. | v0.1.51: bỏ 7 helper không có caller, 1 biến và 1 wrapper UI; chuyển runtime cũ sang legacy; CI chờ xác minh. | Không bỏ API đang dùng; manifest đủ và không lặp; không đổi cấu hình hay thuật toán. |
+| P2 | Dọn helper và file lịch sử, kiểm tra manifest. | v0.1.51: bỏ 7 helper không có caller, 1 biến và 1 wrapper UI; chuyển runtime cũ sang legacy; CI/public đã xác minh. | Không bỏ API đang dùng; manifest đủ và không lặp; không đổi cấu hình hay thuật toán. |
 | P3 | Tách đầy đủ state/config khỏi DOM; cân nhắc ES modules/bundler. | Chưa quyết định triển khai. | Có nhu cầu và thiết kế build/migration riêng; không gộp tự động vào refactor cơ học. |
 
 Ưu tiên các commit nhỏ có thể kiểm tra. Không cần tạo trước mọi file rỗng trong cấu trúc đích. Chỉ xóa wrapper/file lịch sử sau khi xác minh caller, build và tests không còn dùng; runtime lịch sử đã nằm ngoài src; chỉ source đang build được phép nằm trong src.
@@ -461,3 +461,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `5d3bd952434c115e0ce85ece7814360775b709d0` | v0.1.49: tách panel/controller, settings controls, navigation, buffer; giữ ID và handler, cập nhật manifest 53 file và fixture UI. Chờ CI/public. |
 | 12/12/2026 | `6c689fc57b59d242df9e758c4b43c03195fc6d1f` | v0.1.50: chuyển status/metrics sang diagnostics, bufferCapacity sang core/buffer, wake sang background; chia tick theo trách nhiệm, không đổi thứ tự xử lý. Sửa đoạn lặp tài liệu v0.1.49. CI và public v0.1.49 đã xác minh; v0.1.50 chờ CI/public. |
 | 12/12/2026 | `8d3a47306b9d69cb27fc3068aad239445ace64f9` | v0.1.51: dọn 7 helper, nextBind và wrapper editor; chuyển nguyên blob runtime cũ sang legacy; kiểm tra manifest đủ/duy nhất, giữ 53 đầu vào. CI và public v0.1.50 đã xác minh; v0.1.51 chờ CI/public. |
+| 12/12/2026 | `bd42eaf32ba3fe6114ab9925b0ec4d2753bba334` | v0.1.52: review runtime/cache/scheduler; watchdog không mất timer khi chu kỳ lỗi, hủy job audio giải phóng hard timeout, xác minh duration, phân biệt cooldown/lỗi cue hết hạn và prefetch fallback audio. Thêm 4 regression tests; manifest và cấu trúc IIFE không đổi. CI/public v0.1.51 đã xác minh; v0.1.52 chờ CI/public. |

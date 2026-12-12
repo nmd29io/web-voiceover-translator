@@ -159,3 +159,27 @@ test('same-language playback uses original text and cached audio with translatio
   assert.equal(h.ctx.cursor,1);assert.equal(h.stats.translated,0);
   assert.equal(h.ctx.overlay.textContent,'Original subtitle');
 });
+
+test('cancelled audio job releases its hard timeout even if the provider ignores abort',async()=>{
+  const h=harness();h.setCues([{start:0,end:5,text:'A'}]);
+  h.ctx.ttsProviderAudio=()=>new Promise(()=>{});
+  h.run('requestAudio(sentences[0],sentences[0].text)');
+  assert.equal(h.run('audioJobs.size'),1);assert.equal(h.timers.size,1);
+  h.run('cancelAudioJobs()');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.run('audioJobs.size'),0);assert.equal(h.timers.size,0);
+  assert.equal(h.run('audioErrors'),0);
+});
+
+test('cooldown skips a blocked audio route without waiting and uses speech fallback',()=>{
+  const h=harness({scheduler:true});h.ui.speechFallback.checked=true;
+  h.ctx.serviceHealthStatus=()=>({available:false,probing:false});
+  h.setCues([{start:0,end:6,text:'A moderately long sentence.'}]);h.run('tick()');
+  assert.equal(h.stats.tts,1);assert.equal(h.ctx.cursor,1);
+});
+
+test('expired cue failure does not prevent a fresh audio wait',()=>{
+  const h=harness({scheduler:true});h.ui.speechFallback.checked=true;
+  h.setCues([{start:0,end:6,text:'A moderately long sentence.'}]);
+  h.run('audioFailures.set(audioKey(sentences[0],sentences[0].text),{count:1,until:Date.now()-1});tick()');
+  assert.equal(h.stats.tts,0);assert.equal(h.ctx.cursor,0);
+});
