@@ -1155,7 +1155,7 @@
     function customTtsAudio(p,text,signal){return requestServiceAudio(p,text,signal);}
     const edgeVoiceCatalog={vi:['vi-VN-HoaiMyNeural','vi-VN-NamMinhNeural'],en:['en-US-JennyNeural','en-US-GuyNeural'],zh:['zh-CN-XiaoxiaoNeural','zh-CN-YunxiNeural'],'zh-Hant':['zh-TW-HsiaoChenNeural','zh-TW-YunJheNeural'],ja:['ja-JP-NanamiNeural','ja-JP-KeitaNeural'],ko:['ko-KR-SunHiNeural','ko-KR-InJoonNeural'],th:['th-TH-PremwadeeNeural','th-TH-NiwatNeural'],id:['id-ID-GadisNeural','id-ID-ArdiNeural'],fr:['fr-FR-DeniseNeural','fr-FR-HenriNeural'],de:['de-DE-KatjaNeural','de-DE-ConradNeural'],es:['es-ES-ElviraNeural','es-ES-AlvaroNeural'],pt:['pt-BR-FranciscaNeural','pt-BR-AntonioNeural'],ru:['ru-RU-SvetlanaNeural','ru-RU-DmitryNeural'],ar:['ar-SA-ZariyahNeural','ar-SA-HamedNeural'],hi:['hi-IN-SwaraNeural','hi-IN-MadhurNeural'],it:['it-IT-ElsaNeural','it-IT-DiegoNeural'],tr:['tr-TR-EmelNeural','tr-TR-AhmetNeural']};
     function refreshEdgeVoices(){const lang=voiceLanguage(),sel=$('edgeVoice'),list=edgeVoiceCatalog[lang]||[];if(sel.dataset.language===lang)return;let saved;try{saved=localStorage.getItem('wv-edge-voice-'+lang)||(lang==='vi'?localStorage.getItem('bili-ai-edgeVoice'):null);}catch{}sel.replaceChildren(...list.map(v=>new Option(v.replace(/Neural$/,'').split('-').pop()+' · '+languageName(lang),v)));sel.dataset.language=lang;sel.value=list.includes(saved)?saved:list[0]||'';}
-    function refreshTtsVoiceUI(){refreshEdgeVoices();const p=ttsPrimary(),backup=ttsFallback(),edge=[p,backup].some(x=>x?.type==='edge'&&!x.voice),speech=[p,backup].some(x=>x?.type==='speech'&&!x.voice);$('edgeVoice').hidden=!edge;$('voices').hidden=!speech;const voice=$('customTtsVoice');if(voice){voice.hidden=!p?.voice;voice.textContent=p?.voice?'Giọng: '+p.voice:'';}const fallback=$('ttsFallbackProvider');if(fallback)fallback.hidden=!$('speechFallback').checked;if(p)$('voiceStatus').textContent=p.modelName||p.name;else $('voiceStatus').textContent='Chưa chọn model TTS';refreshTtsSettings?.();}
+    function refreshTtsVoiceUI(){refreshEdgeVoices();const p=ttsPrimary(),backup=ttsFallback(),edge=[p,backup].some(x=>x?.type==='edge'&&!x.voice),speech=[p,backup].some(x=>x?.type==='speech'&&!x.voice);$('edgeVoice').hidden=!edge;$('voices').hidden=!speech;const voice=$('customTtsVoice');if(voice){voice.hidden=!p?.voice;voice.textContent=p?.voice?'Giọng: '+p.voice:'';}const fallback=$('ttsFallbackProvider');if(fallback)fallback.hidden=false;if(p)$('voiceStatus').textContent=p.modelName||p.name;else $('voiceStatus').textContent='Chưa chọn model TTS';refreshTtsSettings?.();}
     function ttsTestText(){return ({vi:'Xin chào, đây là giọng đọc thử.',en:'Hello, this is a voice test.',zh:'你好，这是语音测试。','zh-Hant':'你好，這是語音測試。',ja:'こんにちは、音声テストです。',ko:'안녕하세요. 음성 테스트입니다.',fr:'Bonjour, ceci est un test vocal.',de:'Hallo, dies ist ein Sprachtest.',es:'Hola, esta es una prueba de voz.',th:'สวัสดี นี่คือการทดสอบเสียง',id:'Halo, ini tes suara.',pt:'Olá, este é um teste de voz.',ru:'Здравствуйте, это проверка голоса.',ar:'مرحبا، هذا اختبار صوتي.',hi:'नमस्ते, यह आवाज़ का परीक्षण है。',it:'Ciao, questa è una prova vocale.',tr:'Merhaba, bu bir ses testidir.'})[voiceLanguage()]||'123.';}
     let systemVoicePreview=null,systemVoiceRetry=null,voicePreviewStopper=null,refreshTtsSettings=null;
     function previewStatus(text){for(const id of ['voiceStatus','ttsTestStatus']){const node=$?.(id);if(node)node.textContent=text;}}
@@ -1494,7 +1494,7 @@
             if(epoch!==audioEpoch||ctrl.signal.aborted)return;
             if(blob.size>cacheLimit())throw Error('Audio too large');
             while((audioBytes+blob.size>cacheLimit()||audioCache.size>=1000)&&audioCache.size){const old=audioCache.keys().next().value;audioBytes-=audioCache.get(old).blob.size;audioCache.delete(old);}
-            audioCache.set(k,{blob,duration,end:c.end,media:videoKey(),played:false,provider:p.name});audioBytes+=blob.size;audioGenerated++;audioLatency+=performance.now()-start;audioDuration+=duration;audioFailures.delete(k);lastAudioError='';if(!selectedProvider)edgeConsecutiveErrors=0;nextAudio=0;
+            audioCache.set(k,{blob,duration,end:c.end,media:videoKey(),played:false,provider:p.name,modelName:p.modelName||p.name});audioBytes+=blob.size;audioGenerated++;audioLatency+=performance.now()-start;audioDuration+=duration;audioFailures.delete(k);lastAudioError='';if(!selectedProvider)edgeConsecutiveErrors=0;nextAudio=0;
         }catch(e){if(epoch===audioEpoch&&(!ctrl.signal.aborted||timedOut)&&(e?.name!=='AbortError'||timedOut)){
             if(e?.code==='SERVICE_COOLDOWN')return;
             lastAudioError=serviceRedact(e.message||String(e),selectedProvider||{});audioErrors++;
@@ -2225,7 +2225,7 @@
         advanced('services','Dịch vụ và model','advanced',[providerGroup]);
         stash.append($('languageProviderNote'));
         stash.append($('translationStatus'));
-        const mergeGroup=label('mergeCue').closest('.group'),musicDetails=$('skipMusic').closest('details'),fontDetails=$('subFont').closest('details');
+        const mergeGroup=label('mergeCue').closest('.group'),musicDetails=$('skipMusic').closest('details'),fontDetails=$('subFont').closest('details');caption.append($('export'));
         advanced('caption-style','Kiểu chữ và nền','font',detachDetails(fontDetails));
         advanced('caption-process','Xử lý lời thoại','advanced',[mergeGroup,...detachDetails(musicDetails)]);
         const cfg=$('batchMax').closest('details');advanced('buffer-config','Cấu hình buffer','buffer',detachDetails(cfg));
@@ -2245,7 +2245,7 @@
         const syncDetails=make('details');syncDetails.append(make('summary','','Cài đặt đồng bộ'),...syncGroups.filter(x=>x!==$('sync')));speedBox.append(syncDetails);
         const resetSpeed=make('button','wvAction','Khôi phục mặc định');resetSpeed.onclick=()=>{videoSlider.value='1';videoSlider.oninput();speechSlider.value='1';speechSlider.oninput();$('minRate').value='.9';$('rate').value='1.5';for(const [id,v] of [['minRate',.9],['rate',1.5],['videoFloor',80],['syncOffset',0]]){$(id).value=v;$(id).dispatchEvent(new Event('change',{bubbles:true}));}};speedBox.append(resetSpeed);
         stash.append(label('speechFallback'),label('fallbackEnabled'),$('edgeVoice'),$('voices'),$('customTtsVoice'));
-        const apiLabel=label('api');contents['source-info'].append(apiLabel);
+        const apiLabel=label('api');contents['source-info'].append(apiLabel,$('sourceLanguageInfo'));
         const duck=$('duckSettings'),duckDetails=make('details');duckDetails.append(make('summary','','Thời gian giảm âm'));for(const id of ['duckAttack','duckHold','duckRelease'])duckDetails.append(label(id));duck.append(duckDetails);const level=$('duckLevel');level.type='range';level.style.width='100%';level.style.maxWidth='none';level.addEventListener('input',()=>level.dispatchEvent(new Event('change',{bubbles:true})));
         const duckActual=make('small');duckActual.id='wvDuckActual';duck.prepend(duckActual);
         const voiceGroup=enginePane.querySelector('.group>b');if(voiceGroup)voiceGroup.remove();
@@ -2432,7 +2432,7 @@
             if(!data.length)list.append(make('small','','Không có cue phù hợp tại vị trí này.'));
             prev.disabled=previewPage===0;next.disabled=previewPage+1>=pages;write(pageLabel,(previewPage+1)+' / '+pages);
         }
-        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,$('translate').checked,$('engine').value,video?.duration,verified?.key].join('|');}
+        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,$('translate').checked,ttsPrimary()?.id,ttsPrimary()?.voice,ttsPrimary()?.prompts?.tts,ttsFallback()?.id,ttsFallback()?.voice,ttsFallback()?.prompts?.tts,video?.duration,verified?.key].join('|');}
         mode.onchange=filter.onchange=()=>{previewPage=0;previewSignature='';stopPreview();drawPreview(signature());};
         prev.onclick=()=>{previewPage=Math.max(0,previewPage-1);previewSignature='';stopPreview();drawPreview(signature());};
         next.onclick=()=>{previewPage++;previewSignature='';stopPreview();drawPreview(signature());};
