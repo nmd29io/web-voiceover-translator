@@ -34,7 +34,7 @@
     function audioPrefetch(t){if(!edgeEnabled()){if(typeof uiPageVisible!=='function'||uiPageVisible('buffer'))$('audioStats').textContent='Audio buffer đang tắt';return;}
         const relevant=cursor<sentences.length&&syncCueWindow(sentences[cursor]).deadline>t?cursor:cueStart(t-syncOffsetSeconds()),start=Math.min(cueStart(t-syncOffsetSeconds()),relevant),limit=sharedEnd(start);
         let first=null;
-        for(let i=start;i<limit;i++){const c=sentences[i];if(syncCueWindow(c,i).deadline<=t)continue;const text=$('translate').checked?translations.get(translationKey(c)):c.text;const a=cachedAudioForCue(c,text)?.audio;if(!a){if(first===null)first=i-start;if(text)requestAudio(c,text);}}
+        for(let i=start;i<limit;i++){const c=sentences[i];if(syncCueWindow(c,i).deadline<=t)continue;const text=translationNeeded()?translations.get(translationKey(c)):c.text;const a=cachedAudioForCue(c,text)?.audio;if(!a){if(first===null)first=i-start;if(text)requestAudio(c,text);}}
         const continuous=first??(limit-start);
         if(typeof uiPageVisible!=='function'||uiPageVisible('buffer')){
             const p=currentTts(),health=p&&typeof serviceProviderStatus==='function'?serviceProviderStatus(p):Date.now()<edgeCooldownUntil?'Edge nghỉ '+Math.ceil((edgeCooldownUntil-Date.now())/1000)+'s':'';

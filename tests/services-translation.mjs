@@ -31,3 +31,13 @@ test('removing all translation models yields a visible error and no hidden fallb
     assert.equal(instance.calls.length,0);assert.equal(instance.evaluate('pending.size'),0);
     assert.match(instance.evaluate('translationError'),/Chưa có model dịch/);
 });
+
+
+test('direct translation call for same language never sends or caches a translation',async()=>{
+    const instance=app();
+    instance.context.sameLanguage=()=>true;
+    instance.evaluate('translate(sentences[0],1)');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(instance.calls.length,0);
+    assert.equal(instance.evaluate('translations.size'),0);
+});

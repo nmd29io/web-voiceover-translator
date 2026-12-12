@@ -12,15 +12,15 @@
             if(i>=0&&t>=segments[i].end)i=-1;
             const text=i<0||(!$('showMusic').checked&&isMusicCue(segments[i].text))?'':segments[i].text;
             let sl=0,sr=sentences.length-1,si=-1;while(sl<=sr){const m=(sl+sr)>>1;if(sentences[m].start<=t){si=m;sl=m+1;}else sr=m-1;}
-            const sc=si>=0&&t<sentences[si].end?sentences[si]:null,vi=$('translate').checked&&sc?translations.get(translationKey(sc)):null;
+            const sc=si>=0&&t<sentences[si].end?sentences[si]:null,vi=translationNeeded()&&sc?translations.get(translationKey(sc)):null;
             if(overlay){const mode=$('subMode').value,caption=mode==='zh'?text:mode==='both'?[text,vi].filter(Boolean).join('\n'):vi||text;if(overlay.textContent!==caption)overlay.textContent=caption;const display=$('subVisible').checked&&caption?'':'none';if(overlay.style.display!==display)overlay.style.display=display;}
         }
         if(!video.seeking&&now>=nextTranslation){nextTranslation=now+500;prefetch(t);}
         if(metricsVisible&&now>=nextMetrics){
             nextMetrics=now+500;
             $('debug').textContent=`Đã đọc: ${completed} | Quá hạn: ${skippedLate} | Thiếu audio khi phát: ${audioUnderruns} | Lỗi tạo audio: ${audioErrors} | Lỗi phát TTS: ${errors} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}`;
-            $('bufferDetail').textContent=$('translate').checked?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size} | Cached: ${translations.size} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}${translationError?' | Lỗi: '+translationError:''}`:'Dịch thuật đang tắt';
-            $('translationStatus').textContent=typeof translationProviderStatus==='function'?translationProviderStatus():translationError||($('translate').checked?'Dịch thuật đang bật':'Dịch thuật đang tắt');
+            $('bufferDetail').textContent=translationNeeded()?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size} | Cached: ${translations.size} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}${translationError?' | Lỗi: '+translationError:''}`:translationIdleLabel();
+            $('translationStatus').textContent=typeof translationProviderStatus==='function'?translationProviderStatus():translationNeeded()?(translationError||'Dịch thuật đang bật'):translationIdleLabel();
         }
         if(!enabled||video.seeking){if(metricsVisible)$('audioStats').textContent=enabled?'Đang tua':'TTS đang tắt';return;}
         if(now>=nextAudio){nextAudio=now+350;audioPrefetch(t);}
@@ -36,7 +36,7 @@
         while(cursor<sentences.length&&syncCueWindow(sentences[cursor],cursor).deadline<=t){cursor++;skippedLate++;syncClearRecovery();}
         const c=sentences[cursor];if(!c||syncCueWindow(c,cursor).start>t+.04)return;
         let speechText=c.text;
-        if($('translate').checked){
+        if(translationNeeded()){
             const translated=translations.get(translationKey(c));
             if(!translated){translate(c,bufferConfig.batchMax);if(syncAwaitCue(c,'bản dịch',t))return;cursor++;skippedLate++;syncClearRecovery();wake();return;}
             speechText=translated;
@@ -57,7 +57,7 @@
             cursor++;skippedLate++;syncClearRecovery();return;
         }
         const v=ttsSystemVoice(provider);
-        if($('translate').checked){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}
+        if(translationNeeded()){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}
         cursor++;active=c;const u=new pageWindow.SpeechSynthesisUtterance(speechText);utterance=u;
         if(v)u.voice=v;u.volume=ttsVolume;u.lang=v?.lang||({vi:'vi-VN',zh:'zh-CN',en:'en-US'}[voiceLanguage()]||voiceLanguage());
         const key=v?.voiceURI||'default:'+u.lang,n=units(speechText),cps=speedByVoice.get(key)||(/zh/i.test(u.lang)?4.5:12),duration=n/cps;

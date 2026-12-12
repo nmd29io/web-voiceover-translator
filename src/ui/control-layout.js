@@ -176,7 +176,7 @@
             if(document.hidden)return;const state=!enabled?'Đã tắt':!verified?'Chờ phụ đề':video?.paused?'Tạm dừng':active?'Đang đọc':syncRecovery?'Đang tải':lastAudioError?'Lỗi TTS':'Sẵn sàng';launch.dataset.active=String(!!(enabled&&active&&!video?.paused));launch.title='Thuyết minh · '+state;tts.value.textContent=state;tts.b.setAttribute('aria-checked',String(enabled));if(!isOpen)return;cc.b.setAttribute('aria-checked',String($('subVisible').checked));sourceCount.textContent=segments.length?segments.length.toLocaleString('vi-VN')+' cue · '+(verified?'Đã xác minh':'Chưa xác minh'):(busy?'Đang quét phụ đề…':'Chưa có phụ đề');for(const [id,r] of rows){if(id==='buffer')continue;const value=status(id);if(r.value.textContent!==value)r.value.textContent=value;}
             for(const l of links){l.container.hidden=l.el.hidden||l.el.style.display==='none';l.b.disabled=l.el.disabled;const v=l.el.selectedOptions[0]?.textContent||'Chưa chọn';if(l.value.textContent!==v)l.value.textContent=v;l.b.title=v;}
             if(!choice&&['home','buffer','buffer-preview'].includes(page))cacheUI.refresh(page);
-            if(page==='buffer'){const tr=$('translate').checked,main=tr?routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked):[],ttsProviders=enabled?[ttsPrimary(),ttsFallback()].filter(Boolean):[];const retry=main.some(id=>!translationHealth(id).available)||ttsProviders.some(p=>p.type==='edge'?Date.now()<edgeCooldownUntil:p.type!=='speech'&&!serviceHealthStatus(p).available)||!!(tr&&translationError)||!!(enabled&&lastAudioError);$('providerHealth').hidden=!tr;if(tr)$('providerHealth').textContent=translationProviderStatus();$('retryProviders').hidden=!retry;}if(page==='volume')duckActual.textContent='Âm video khi đọc: '+Math.round((videoVolume??video?.volume??1)*Number(level.value))+'%';if(page==='speed')renderVideoControls();if(page==='services'&&!choice)title.textContent=$('wvServiceManager')?.viewTitle?.()||'Dịch vụ và model';if(page==='translate'){const on=$('translate').checked;for(const l of links)if(['targetLanguage','primaryProvider','fallbackProvider','contextStyle'].includes(l.el.id))l.container.hidden=!on||l.el.hidden;for(const e of translation.querySelectorAll(':scope > .wvDetailLink'))e.hidden=!on;}if(choice)drawChoices();syncFormActions();place();
+            if(page==='buffer'){const tr=translationNeeded(),main=tr?routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked):[],ttsProviders=enabled?[ttsPrimary(),ttsFallback()].filter(Boolean):[];const retry=main.some(id=>!translationHealth(id).available)||ttsProviders.some(p=>p.type==='edge'?Date.now()<edgeCooldownUntil:p.type!=='speech'&&!serviceHealthStatus(p).available)||!!(tr&&translationError)||!!(enabled&&lastAudioError);$('providerHealth').hidden=!tr;if(tr)$('providerHealth').textContent=translationProviderStatus();$('retryProviders').hidden=!retry;}if(page==='volume')duckActual.textContent='Âm video khi đọc: '+Math.round((videoVolume??video?.volume??1)*Number(level.value))+'%';if(page==='speed')renderVideoControls();if(page==='services'&&!choice)title.textContent=$('wvServiceManager')?.viewTitle?.()||'Dịch vụ và model';if(page==='translate'){const on=$('translate').checked;for(const l of links)if(['targetLanguage','primaryProvider','fallbackProvider','contextStyle'].includes(l.el.id))l.container.hidden=!on||l.el.hidden;for(const e of translation.querySelectorAll(':scope > .wvDetailLink'))e.hidden=!on;}if(choice)drawChoices();syncFormActions();place();
         }
         function navigateBack(){if(choice){show(page);return;}if(page==='services'&&$('wvServiceManager')?.closeActiveForm?.())return;if(page!=='home')show(parentPages.get(page)||'home');else close();}
         launch.onclick=()=>{if(isOpen)close();else open();};back.onclick=navigateBack;closeButton.onclick=close;
@@ -196,12 +196,12 @@
     let bufferPreviewStopper=null;
     function stopBufferPreview(){bufferPreviewStopper?.();}
     function cacheCueState(c){
-        const translated=translations.get(translationKey(c)),useTranslation=$('translate').checked,text=useTranslation?translated:c.text;
+        const useTranslation=translationNeeded(),translated=useTranslation?translations.get(translationKey(c)):null,text=useTranslation?translated:c.text;
         const cached=text?cachedAudioForCue(c,text):null;
         return {translated,text,ready:!useTranslation||!!translated,audio:cached?.audio||null,key:cached?.key||null};
     }
     function bufferSnapshot(){
-        const useTranslation=$('translate').checked,hasAudio=enabled&&edgeEnabled();
+        const useTranslation=translationNeeded(),hasAudio=enabled&&edgeEnabled();
         if(!verified||!video||!sentences.length)return {total:0,tr:0,au:0,useTranslation,hasAudio};
         const start=cueStart(video.currentTime),total=bufferCapacity(start);let tr=0,au=0,tGap=false,aGap=false;
         for(let i=start;i<start+total;i++){
@@ -271,15 +271,15 @@
             if(!previewAudio)write(notice,enabled&&!video?.paused?'Tạm dừng video hoặc tắt TTS để nghe thử.':'Chỉ đọc cache hiện có; không gửi API.');
             list.replaceChildren();previewButton=null;
             for(const {c,s,i} of data.slice(previewPage*10,previewPage*10+10)){
-                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':$('translate').checked?'Chưa dịch':'Câu gốc');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
-                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',mode.value==='audio'?(s.text||'Chưa có bản dịch'):(s.translated||($('translate').checked?'Chưa có bản dịch':c.text))));if(mode.value==='both'&&s.audio&&s.text!==s.translated&&s.translated)item.append(make('small','','Audio đọc: '+s.text));
+                const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':translationNeeded()?'Chưa dịch':'Câu gốc');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
+                if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',mode.value==='audio'?(s.text||'Chưa có bản dịch'):(s.translated||(translationNeeded()?'Chưa có bản dịch':c.text))));if(mode.value==='both'&&s.audio&&s.text!==s.translated&&s.translated)item.append(make('small','','Audio đọc: '+s.text));
                 if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=!video;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.voiceLabel||s.audio.modelName||s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
                 list.append(item);
             }
             if(!data.length)list.append(make('small','','Không có cue phù hợp tại vị trí này.'));
             prev.disabled=previewPage===0;next.disabled=previewPage+1>=pages;write(pageLabel,(previewPage+1)+' / '+pages);
         }
-        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,$('translate').checked,ttsPrimary()?.id,ttsPrimary()?.voice,ttsPrimary()?.prompts?.tts,ttsFallback()?.id,ttsFallback()?.voice,ttsFallback()?.prompts?.tts,video?.duration,verified?.key].join('|');}
+        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,translationNeeded(),ttsPrimary()?.id,ttsPrimary()?.voice,ttsPrimary()?.prompts?.tts,ttsFallback()?.id,ttsFallback()?.voice,ttsFallback()?.prompts?.tts,video?.duration,verified?.key].join('|');}
         mode.onchange=filter.onchange=()=>{previewPage=0;previewSignature='';stopPreview();drawPreview(signature());};
         prev.onclick=()=>{previewPage=Math.max(0,previewPage-1);previewSignature='';stopPreview();drawPreview(signature());};
         next.onclick=()=>{previewPage++;previewSignature='';stopPreview();drawPreview(signature());};

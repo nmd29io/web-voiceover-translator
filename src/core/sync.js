@@ -53,7 +53,7 @@
         return {start,end,deadline};
     }
     function syncCachedDuration(c){
-        const text=$('translate').checked?translations.get(translationKey(c)):c.text;
+        const text=translationNeeded()?translations.get(translationKey(c)):c.text;
         const cached=typeof cachedAudioForCue==='function'?cachedAudioForCue(c,text)?.audio:text&&audioCache.get(audioKey(c,text));
         return cached&&Number.isFinite(cached.duration)&&cached.duration>0?cached.duration:null;
     }

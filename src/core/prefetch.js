@@ -1,6 +1,6 @@
     function cueStart(t){const i=sentences.findIndex(c=>c.end>t);return i<0?sentences.length:i;}
     function prefetch(t){
-        if(!$('translate').checked){bufferCues=readyCount=missingCount=0;return;}
+        if(!translationNeeded()){bufferCues=readyCount=missingCount=0;return;}
         const start=cueStart(t),window=sentences.slice(start,sharedEnd(start));measuredAhead=window.length;
         const keys=window.map(translationKey);
         let ready=0;while(ready<keys.length&&translations.has(keys[ready]))ready++;

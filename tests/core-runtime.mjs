@@ -7,7 +7,7 @@ const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const files=Object.fromEntries(await Promise.all(['src/core/scheduler.js','src/core/session.js','src/core/subtitles.js','src/core/prefetch.js','src/adapters/generic.js'].map(async p=>[p,await read(p)])));
 const run=(ctx,source)=>vm.runInContext(source,ctx);
 const element=(extra={})=>({textContent:'',style:{display:''},checked:false,value:'',...extra});
-const context=(values={})=>vm.createContext({console,URL,TextDecoder,Response,performance,setTimeout,clearTimeout,queueMicrotask,Map,WeakMap,Set,...values});
+const context=(values={})=>vm.createContext({console,URL,TextDecoder,Response,performance,setTimeout,clearTimeout,queueMicrotask,Map,WeakMap,Set,translationNeeded:()=>!!values.$?.('translate')?.checked,translationIdleLabel:()=> 'Dịch thuật đang tắt',...values});
 
 test('translation and captions run with TTS disabled; no audio work starts',()=>{
   const ui={showMusic:element({checked:true}),translate:element({checked:true}),subMode:element({value:'both'}),subVisible:element({checked:true}),debug:element(),bufferDetail:element(),translationStatus:element(),audioStats:element()};
@@ -146,4 +146,21 @@ test('external subtitle request is opt-in, cached, and rejects previous media re
   const pending=run(ctx,'externalSubtitleTrack(mediaInfo,"current",()=>videoKey()==="current",true)');
   setKey('next');release([{start:0,end:1,text:'Wrong'}]);
   assert.equal(await pending,null);
+});
+
+
+test('same-language subtitles bypass translation without filling the translation cache',async()=>{
+  const bootstrap=await read('src/core/bootstrap.js');
+  const functions=bootstrap.slice(bootstrap.indexOf('    function normalizeLanguage('),bootstrap.indexOf('    function languageFromLabel('));
+  const registry=bootstrap.slice(bootstrap.indexOf('    const languageCodes='),bootstrap.indexOf('    function languageName('));
+  const policy=bootstrap.slice(bootstrap.indexOf('    function sameLanguage('),bootstrap.indexOf('    function allowStv('));
+  let source='vi-VN',target='vi',enabled=true,requests=0;
+  const ctx=context({$:()=>({checked:enabled}),sourceLanguage:()=>source,targetLanguage:()=>target,bufferCues:5,readyCount:5,missingCount:5,translate:()=>requests++});
+  run(ctx,registry+functions+policy+files['src/core/prefetch.js']);
+  assert.equal(run(ctx,'translationNeeded()'),false);
+  run(ctx,'prefetch(0)');assert.equal(ctx.bufferCues,0);assert.equal(ctx.missingCount,0);assert.equal(requests,0);
+  assert.match(run(ctx,'translationIdleLabel()'),/đọc phụ đề gốc/);
+  source='und';assert.equal(run(ctx,'translationNeeded()'),true);
+  source='zh-Hant';target='zh';assert.equal(run(ctx,'translationNeeded()'),true);
+  enabled=false;assert.equal(run(ctx,'translationNeeded()'),false);
 });

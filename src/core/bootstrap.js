@@ -1,7 +1,7 @@
 
 (function () {
     'use strict';
-    const VERSION = '0.1.41';
+    const VERSION = '0.1.42';
 
     // With @grant, the script runs in an isolated sandbox.
     // Use unsafeWindow to access page data and hook fetch/XHR.
@@ -35,6 +35,8 @@
     }
     function targetLanguage(){return $('targetLanguage')?.value||'vi';}
     function sourceLanguage(){const t=tracks[Number($('tracks')?.value)];return t?.overrideLang||t?.detectedLang||normalizeLanguage(t?.lan);}
-    function sameLanguage(){return sourceLanguage()!=='und'&&sourceLanguage()===targetLanguage();}
+    function sameLanguage(){const source=normalizeLanguage(sourceLanguage()),target=normalizeLanguage(targetLanguage());return source!=='und'&&source===target;}
+    function translationNeeded(){return !!$('translate')?.checked&&!sameLanguage();}
+    function translationIdleLabel(){return $('translate')?.checked&&sameLanguage()?'Trùng ngôn ngữ · đọc phụ đề gốc':'Dịch thuật đang tắt';}
     function allowStv(){return sourceLanguage()==='zh'&&targetLanguage()==='vi';}
 
