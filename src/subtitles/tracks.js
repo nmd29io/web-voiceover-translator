@@ -12,7 +12,11 @@
     function asrAppendTrack(track,previous){
         if(!track?.generatedAsr||!previous?.generatedAsr||track.asrSignature!==previous.asrSignature||!verified||verified.key!==videoKey()||verified.trackId!==subtitleTrackKey(track)||loadedTrackRevision!==subtitleTrackRevision(previous)||subtitleLoadToken)return false;
         const old=previous.cues,newCues=track.cues;
-        if(newCues.length<old.length||old.some((c,i)=>c.start!==newCues[i].start||c.end!==newCues[i].end||c.text!==newCues[i].text))return false;
+        if(newCues.length<old.length||old.some((c,i)=>c.start!==newCues[i].start||c.end!==newCues[i].end||c.text!==newCues[i].text)){
+            // A seek may fill a hole before already loaded cues. Rebuild the sorted track
+            // via loadTrack; do not append out-of-order and corrupt context indices.
+            return false;
+        }
         const limit=Number(mediaInfo?.duration)||Infinity;
         const added=newCues.slice(old.length).filter(c=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>c.start&&c.text&&c.start>=0&&c.start<limit&&c.end<=limit+2).map(c=>({...c,end:Math.min(limit,c.end)}));
         if(added.length&&segments.length&&added[0].start<segments.at(-1).start)return false;

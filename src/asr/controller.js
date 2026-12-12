@@ -1,8 +1,10 @@
     let asrJob=null,asrGeneratedTrack=null;
     const asrLogEntries=[];let asrLastStatus='Chưa bắt đầu';
     function asrBufferSnapshot(){
-        const track=asrTrackFor(videoKey()),duration=Number(mediaInfo?.duration)||0,covered=Math.min(duration,track?.covered||0);
-        return {covered,duration,cues:track?.cues.length||0,complete:!!track?.complete,running:!!asrJob};
+        const track=asrTrackFor(videoKey()),duration=Number(mediaInfo?.duration)||0,position=video?.currentTime||0;
+        const plan=asrJob?.plan||track?.plan||[],parts=asrJob?.parts||new Map((track?.done||[]).map(i=>[i,true]));
+        const coverage=asrCoverage(plan,parts,position);
+        return {...coverage,duration,cues:track?.cues.length||0,complete:!!track?.complete,running:!!asrJob,pending:asrJob?.pending?.size||0,target:asrAheadSeconds(),plan,done:[...parts.keys()],inflight:[...(asrJob?.pending?.keys()||[])]};
     }
     function asrTrackFor(key){return asrGeneratedTrack?.identity===key?asrGeneratedTrack:null;}
     function cancelAsr(clear=false){asrJob?.controller.abort();if(clear)asrGeneratedTrack=null;}
@@ -24,6 +26,8 @@
     }
     function asrClearLog(){asrLogEntries.length=0;asrRenderLog();}
     function asrChunkSeconds(){try{return Math.max(15,Math.min(120,Number(localStorage.getItem('wv-asr-chunk'))||30));}catch{return 30;}}
+    function asrAheadSeconds(){try{return Math.max(60,Math.min(600,Number(localStorage.getItem('wv-asr-ahead'))||180));}catch{return 180;}}
+    function asrParallel(){try{return Math.max(1,Math.min(8,Math.round(Number(localStorage.getItem('wv-asr-parallel'))||4)));}catch{return 4;}}
     function asrVadMode(){try{const mode=localStorage.getItem('wv-asr-vad');return ['off','rms','silero'].includes(mode)?mode:'off';}catch{return 'off';}}
     function refreshAsrOptions(change){
         const models=serviceProviders('asr').filter(p=>p.requests?.asr);
@@ -52,32 +56,57 @@
             if(!Number.isFinite(info.duration)||info.duration<=0||info.duration>ASR_MAX_SECONDS)throw Error('ASR thử nghiệm: tối đa 10 phút');
             const sourceKey=asrSourceKey(info),signature=JSON.stringify([sourceKey,'api-v1',providers.map(p=>[p.id,p.revision]),chunk,info.duration,...(vad==='off'?[]:[vad,asrVadVersion])]);
             let checkpoint=await asrCacheAccess('progress');check();if(checkpoint?.signature!==signature)checkpoint=null;
-            const publish=(items,covered,complete=false)=>{
-                check();asrGeneratedTrack={uid:'api-asr:'+primary.id,revision:signature+':'+items.length,asrSignature:signature,identity:key,generatedAsr:true,lan:'und',lan_doc:primary.displayName,source:'ASR API',cues:items.slice(),covered,complete};
-                if(items.length)scheduleSubtitleDiscovery(0);
-            };
-            let cues=checkpoint?.complete?checkpoint.cues:null;if(cues)report('Cache hoàn thành: '+cues.length+' cue');else if(checkpoint)report('Tiếp tục checkpoint: '+(checkpoint.next||0)+' đoạn');
-            if(!cues){
-                if(!confirm('Gửi audio video tới '+providers.map(p=>p.displayName).join(' / ')+'? Có thể phát sinh phí API.')){report('Đã hủy xác nhận upload');return;}report('Đã xác nhận upload');
+            const validPlan=(plan,samples)=>Array.isArray(plan)&&plan.length&&plan[0].from===0&&plan.at(-1).to===samples&&plan.every((x,i)=>Number.isInteger(x.from)&&Number.isInteger(x.to)&&x.to>x.from&&x.from===(i?plan[i-1].to:0));
+            if(!checkpoint?.complete&&!confirm('Gửi audio trong cửa sổ ASR tới '+providers.map(p=>p.displayName).join(' / ')+'? Có thể phát sinh phí API.')){report('Đã hủy xác nhận upload');return;}
+            let plan=checkpoint?.plan,pcm=null;
+            if(!checkpoint?.complete||!validPlan(plan,checkpoint.samples)){
                 const cached=await asrCacheAccess('audio');check();let blob=cached?.key===sourceKey?cached.blob:null;
                 if(blob)report('Dùng audio cache '+(blob.size/1048576).toFixed(1)+' MiB');
-                if(!blob){report('Đang tìm audio nguồn…');const source=await asrResolveAudio(info,signal);check();blob=await asrDownloadAudio(source,signal,(n,total)=>report('Tải audio '+(n/1048576).toFixed(1)+' MiB'),report);check();report('Tải audio xong '+(blob.size/1048576).toFixed(1)+' MiB');await asrCacheAccess('audio',{key:sourceKey,blob});}
-                check();report('Đang giải mã PCM 16 kHz…');const pcm=await asrDecodeAudio(blob,signal);check();report('PCM sẵn sàng: '+(pcm.length/16000).toFixed(1)+' giây');
+                if(!blob){report('Đang tìm audio nguồn…');const source=await asrResolveAudio(info,signal);check();blob=await asrDownloadAudio(source,signal,(n)=>report('Tải audio '+(n/1048576).toFixed(1)+' MiB'),report);check();await asrCacheAccess('audio',{key:sourceKey,blob});}
+                report('Đang giải mã PCM 16 kHz…');pcm=await asrDecodeAudio(blob,signal);check();report('PCM sẵn sàng: '+(pcm.length/16000).toFixed(1)+' giây');
                 if(checkpoint?.samples!==pcm.length)checkpoint=null;
-                let plan=checkpoint?.plan;
-                if(!Array.isArray(plan)||!plan.length||plan[0].from!==0||plan.at(-1).to!==pcm.length||plan.some((x,i)=>!Number.isInteger(x.from)||!Number.isInteger(x.to)||x.to<=x.from||x.from!==(i?plan[i-1].to:0))){
-                    if(vad!=='off')checkpoint=null;
-                    report('Lập kế hoạch đoạn · VAD '+vad);plan=await asrVadPlan(pcm,chunk,vad,signal,report);check();
-                }
-                report('Kế hoạch: '+plan.length+' đoạn · bắt đầu từ '+(checkpoint?.next||0));
-                if(checkpoint?.next>0&&checkpoint.cues?.length)publish(checkpoint.cues,plan[checkpoint.next-1].to/16000);
-                const save=async data=>{check();await asrCacheAccess('progress',{signature,samples:pcm.length,plan,...data});check();publish(data.cues,plan[data.next-1].to/16000);report('Buffer ASR: '+Math.round(plan[data.next-1].to/16000)+'/'+Math.round(info.duration)+'s · '+data.cues.length+' cue');};
-                cues=await asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save,plan);check();
-                await asrCacheAccess('progress',{signature,samples:pcm.length,cues,complete:true});
+                plan=checkpoint?.plan;
+                if(!validPlan(plan,pcm.length)){if(vad!=='off'&&!checkpoint?.complete)checkpoint=null;plan=await asrVadPlan(pcm,chunk,vad,signal,report);check();}
             }
-            check();if(!cues.length)throw Error('Không có lời nói có timestamp hợp lệ');
-            publish(cues,info.duration,true);
-            report('Hoàn thành '+cues.length+' cue · chuyển tới bộ nạp phụ đề');scheduleSubtitleDiscovery(0);
+            const parts=asrRestoreParts(plan,checkpoint),pending=new Map(),failed=new Map();
+            Object.assign(job,{plan,parts,pending});
+            let revision=0,write=Promise.resolve(),idle=false;
+            const publish=()=>{
+                check();const items=asrPartCues(parts);
+                asrGeneratedTrack={uid:'api-asr:'+primary.id,revision:signature+':live:'+Array.from(parts.keys()).sort((a,b)=>a-b).join(',')+':'+(++revision),asrSignature:signature,identity:key,generatedAsr:true,lan:'und',lan_doc:primary.displayName,source:'ASR API',cues:items,plan,done:[...parts.keys()],complete:parts.size===plan.length};
+                if(items.length)scheduleSubtitleDiscovery(0);
+                const coverage=asrCoverage(plan,parts,video?.currentTime||0);report('Buffer ASR: trước '+Math.floor(coverage.ahead)+'s · tổng '+Math.floor(coverage.covered)+'s · '+items.length+' cue');
+            };
+            const save=()=>{const snapshot={signature,samples:plan.at(-1).to,plan,parts:[...parts].map(([index,cues])=>({index,cues})),complete:parts.size===plan.length};write=write.then(()=>asrCacheAccess('progress',snapshot));return write;};
+            publish();report('ASR Live · '+asrAheadSeconds()+'s trước playhead · tối đa '+Math.min(asrParallel(),primary.limits?.concurrency||2)+' job');
+            if(parts.size===plan.length){report('ASR cache hoàn thành');return;}
+            await new Promise((resolve,reject)=>{
+                const onAbort=()=>finish(Object.assign(Error('ASR đã hủy'),{name:'AbortError'}));
+                let settled=false;
+                function finish(error){if(settled)return;settled=true;job.pump=null;signal.removeEventListener('abort',onAbort);error?reject(error):resolve();}
+                signal.addEventListener('abort',onAbort,{once:true});
+                job.pump=()=>{
+                    if(settled)return;if(!valid()){onAbort();return;}
+                    if(parts.size===plan.length&&!pending.size){finish();return;}
+                    const wanted=asrWindowIndices(plan,video?.currentTime||0,asrAheadSeconds()),limit=Math.min(asrParallel(),...providers.map(p=>Math.max(1,p.limits?.concurrency||2)));
+                    // Keep accepted remote jobs alive when seeking: cancelling HTTP does not cancel server compute.
+                    for(const index of wanted){
+                        if(pending.size>=limit)break;
+                        if(parts.has(index)||pending.has(index)||(failed.get(index)?.until||0)>Date.now())continue;
+                        if((failed.get(index)?.count||0)>=3)continue;
+                        idle=false;
+                        const task=asrProcessPart(pcm,plan,index,providers,signal,report).then(async cues=>{check();parts.set(index,cues);failed.delete(index);publish();await save();}).catch(error=>{
+                            if(!valid())return;
+                            const count=(failed.get(index)?.count||0)+1;failed.set(index,{count,until:Date.now()+Math.min(60000,5000*count)});
+                            report('Đoạn '+(index+1)+' lỗi '+count+'/3: '+serviceRedact(error.message||String(error),primary));
+                        }).finally(()=>{pending.delete(index);if(valid())asrDispatch(job);});
+                        pending.set(index,task);
+                    }
+                    if(!pending.size&&!idle){idle=true;report(wanted.every(i=>parts.has(i))?'ASR đủ cửa sổ · chờ playhead':'ASR chờ retry / đoạn lỗi 3 lần; nhấn Dừng và Bắt đầu để thử lại');}
+                };
+                asrDispatch(job);
+            });
+            await write;check();report('ASR hoàn thành toàn bộ video');
         }catch(e){if(asrJob===job&&videoKey()===key)asrReport(signal.aborted?'Đã dừng ASR; giữ checkpoint':'Lỗi ASR: '+serviceRedact(String(e.message||e),serviceProviderFor($('wvAsrPrimary').value)||{}));}
         finally{if(asrJob===job){asrJob=null;button.disabled=false;cancel.disabled=true;}}
     }

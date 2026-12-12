@@ -76,11 +76,31 @@
         try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report));}
         catch(e){asrCheck(signal);throw Error('Silero VAD không chạy được: '+String(e.message||e)+' · Chọn RMS hoặc Tắt trong Buffer');}
     }
-    async function asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save,plan=null){
-        const chunks=plan||asrPlanChunks(pcm.length,chunk),total=chunks.length,cues=checkpoint?.cues?.slice()||[];
-        for(let i=checkpoint?.next||0;i<total;i++){
-            asrCheck(signal);const {from,to}=chunks[i],blob=asrWav(pcm.subarray(from,to));let result,lastError;
-            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+(blob.size/1024).toFixed(0)+' KiB · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal,report);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));report('Lỗi model '+p.displayName+': '+lastError.message);}}
-            if(!result)throw lastError||Error('Chưa chọn model ASR');for(const cue of result)cues.push({...cue,id:cues.length});await save({next:i+1,cues});report('Đoạn '+(i+1)+'/'+total+' xong: +'+result.length+' cue · tổng '+cues.length);
-        }return cues;
+    function asrWindowIndices(plan,position,ahead){
+        const from=Math.max(0,position)*16000,to=(Math.max(0,position)+ahead)*16000;
+        return plan.map((c,i)=>({c,i})).filter(({c})=>c.to>from&&c.from<to).map(({i})=>i);
+    }
+    function asrRestoreParts(plan,checkpoint){
+        const parts=new Map();if(!checkpoint)return parts;
+        if(Array.isArray(checkpoint.parts)){for(const x of checkpoint.parts)if(Number.isInteger(x.index)&&plan[x.index]&&Array.isArray(x.cues))parts.set(x.index,x.cues);return parts;}
+        const next=checkpoint.complete?plan.length:Math.min(plan.length,checkpoint.next||0);
+        for(let i=0;i<next;i++)parts.set(i,(checkpoint.cues||[]).filter(c=>c.start>=plan[i].from/16000&&c.start<plan[i].to/16000));
+        return parts;
+    }
+    function asrCoverage(plan,parts,position){
+        const t=Math.max(0,position)*16000;let end=t,covered=0;
+        for(let i=0;i<plan.length;i++){const c=plan[i];if(parts.has(i)){covered+=c.to-c.from;if(c.from<=end&&c.to>end)end=c.to;}}
+        return {ahead:(end-t)/16000,covered:covered/16000};
+    }
+    function asrPartCues(parts){
+        return [...parts].sort((a,b)=>a[0]-b[0]).flatMap(([index,cues])=>cues.map((c,i)=>({...c,id:index+':'+i})));
+    }
+    async function asrProcessPart(pcm,plan,index,providers,signal,report){
+        const {from,to}=plan[index],blob=asrWav(pcm.subarray(from,to));let error;
+        for(const p of providers){asrCheck(signal);try{report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName);return await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text));}catch(e){asrCheck(signal);error=Error(serviceRedact(e.message||String(e),p));report('Lỗi đoạn '+(index+1)+' · '+error.message);}}
+        throw error||Error('Chưa chọn model ASR');
+    }
+    // One dispatcher, woken by the existing runtime and request completions.
+    function asrDispatch(job){
+        if(!job?.pump||job.controller.signal.aborted)return;job.pump();
     }

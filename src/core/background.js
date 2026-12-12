@@ -54,6 +54,7 @@
             runtimeNextDiscovery=now+(verified?(visible?5000:30000):(visible?1000:5000));
             refreshSubtitleDiscovery();
         }
+        if(typeof asrDispatch==='function'&&typeof asrJob!=='undefined')asrDispatch(asrJob);
         tick();
         if(visible){
             if(now>=runtimeNextLayout){runtimeNextLayout=now+1000;runtimeUI?.mount?.();}

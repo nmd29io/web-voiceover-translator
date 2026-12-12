@@ -65,3 +65,12 @@ test('ASR append preserves speech objects and cache epoch',async()=>{
  const original=sandbox.sentences[0];sandbox.previous={uid:'a',revision:'1',generatedAsr:true,asrSignature:'s',cues:sandbox.segments.slice()};sandbox.track={...sandbox.previous,revision:'2',cues:[...sandbox.previous.cues,{start:30,end:31,text:'b'}]};
  assert.equal(vm.runInContext('asrAppendTrack(track,previous)',sandbox),true);assert.equal(sandbox.sentences[0],original);assert.equal(sandbox.sentences.length,2);assert.equal(sandbox.sentences[1].contextIndex,1);assert.equal(sandbox.bufferEnd,-1);assert.equal(sandbox.loadedTrackRevision,'2');
 });
+
+test('ASR lookahead prioritizes playhead and coverage does not count holes',()=>{
+ const out=JSON.parse(JSON.stringify(vm.runInContext("(()=>{const plan=asrPlanChunks(16000*240,30),parts=new Map([[0,[]],[3,[]],[4,[]]]);return {wanted:asrWindowIndices(plan,95,60),coverage:asrCoverage(plan,parts,95),hole:asrCoverage(plan,parts,40)}})()",ctx)));
+ assert.deepEqual(out.wanted,[3,4,5]);assert.equal(out.coverage.ahead,55);assert.equal(out.coverage.covered,90);assert.equal(out.hole.ahead,0);
+});
+test('ASR checkpoint migrates old prefix including silent chunks and sorts sparse results',()=>{
+ const result=JSON.parse(JSON.stringify(vm.runInContext("(()=>{const plan=asrPlanChunks(16000*90,30),parts=asrRestoreParts(plan,{next:2,cues:[{start:31,end:32,text:'b'}]});parts.set(2,[{start:61,end:62,text:'c'}]);return {size:parts.size,cues:asrPartCues(parts)}})()",ctx)));
+ assert.equal(result.size,3);assert.deepEqual(result.cues.map(x=>x.id),['1:0','2:0']);
+});
