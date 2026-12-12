@@ -196,7 +196,7 @@
     let bufferPreviewStopper=null;
     function stopBufferPreview(){bufferPreviewStopper?.();}
     function cacheCueState(c){
-        const useTranslation=translationNeeded(),translated=useTranslation?translations.get(translationKey(c)):null,text=useTranslation?translated:c.text;
+        const useTranslation=translationNeeded(),text=getSpeechText(c),translated=useTranslation?text:null;
         const cached=text?cachedAudioForCue(c,text):null;
         return {translated,text,ready:!useTranslation||!!translated,audio:cached?.audio||null,key:cached?.key||null};
     }

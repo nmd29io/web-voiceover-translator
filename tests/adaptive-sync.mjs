@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const sources=Object.fromEntries(await Promise.all(['core/sync','tts/audio','core/scheduler','core/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
+const sources=Object.fromEntries(await Promise.all(['translation/text','core/sync','tts/audio','core/scheduler','core/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
 function harness({scheduler=false,cues=false}={}){
   let now=1000,nextTimer=1,ctx,volume=0.5,rate=1;
   const timers=new Map(),saved=new Map(),ui={};
@@ -22,7 +22,7 @@ function harness({scheduler=false,cues=false}={}){
   const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
   ctx=vm.createContext({console,Map,Set,WeakMap,Number,Math,JSON,Array,String,Error,Blob,AbortController,Audio:FakeAudio,AudioContext:class{},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},setTimeout:schedule,clearTimeout:id=>timers.delete(id),performance:{now:()=>now},Date:{now:()=>now},localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,String(v))},$:id=>ui[id],video:v,mediaInfo:{key:'fixture'},videoKey:()=> 'fixture',sentences:[],segments:[],cursor:0,active:null,hold:null,utterance:null,buffering:false,enabled:true,verified:{key:'fixture'},generation:1,voices:[],speedByVoice:new Map(),clamp,ttsVolume:1,minRate:()=>Number(ui.minRate.value),maxRate:()=>Number(ui.rate.value),currentTts:()=>({id:'api',name:'Fixture API',revision:'1',limits:{}}),ttsPrimary:()=>({id:'api',name:'Fixture API',type:'http',revision:'1',limits:{}}),ttsFallback:()=>ui.speechFallback.checked?{id:'system',name:'Web Speech',type:'speech'}:null,ttsIsAudio:p=>!!p&&p.type!=='speech',ttsSystemVoice:()=>undefined,ttsVoiceId:()=>'',voiceLanguage:()=> 'en',translationNeeded:()=>ui.translate.checked,translationIdleLabel:()=> 'Dịch thuật đang tắt',edgeVoiceCatalog:{},bufferConfig:{audioParallel:2,audioMB:64,batchMax:15},cacheLimit:()=>64*1048576,translations:new Map(),translationKey:c=>c.text,pending:new Map(),spokenKeys:new Set(),ramHits:0,serviceRedact:x=>x,nextAudio:0,nextCaption:0,nextTranslation:0,nextMetrics:0,speechDeadline:0,completed:0,skippedLate:0,errors:0,synth,pageWindow:{SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}},units:text=>text.length,systemSpeechAvailable:()=>true,speechEngineLabel:()=> 'Web Speech',wake:()=>stats.wakes++,syncNativeCaptions(){},restoreNativeCaptions(){},overlay:element(),isMusicCue:()=>false,prefetch(){},cueStart:t=>{const i=ctx.sentences.findIndex(c=>c.end>t);return i<0?ctx.sentences.length:i;},bufferCapacity:()=>60,sharedEnd:start=>Math.min(ctx.sentences.length,start+60),bufferCues:0,batchRequests:0,singleRequests:0,batchFallbacks:0,translationError:'',translate:()=>stats.translated++,invalidateTranslation(){},reposition(){},status(){}});
   const run=code=>vm.runInContext(code,ctx);
-  run(sources['core/sync']);run(sources['tts/audio']);
+  run(sources['translation/text']);run(sources['core/sync']);run(sources['tts/audio']);
   ctx.stop=()=>run('speechDeadline=0;clearAudioPlayer();utterance=null;active=null;synth.cancel();resetSyncPlayback()');
   if(cues)run(sources['core/cues']);
   if(scheduler){run(sources['core/scheduler']);run('requestAudio=()=>{}');}

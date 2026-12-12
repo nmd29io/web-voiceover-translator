@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version kiểm kê `0.1.42`; bản sửa fixture `0.1.43` giữ nguyên cấu trúc.
+- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version kiểm kê `0.1.42`; v0.1.43 sửa fixture; v0.1.44 thêm facade văn bản dùng chung (xem mục 3 và 8).
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chưa được refactor.** Việc lưu tài liệu này không tạo các module hoặc hàm được đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -38,7 +38,7 @@ Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d
 
 ### 3.1. Build và thứ tự nạp thực tế
 
-`scripts/build.mjs` ghép **25 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+`scripts/build.mjs` ghép **26 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
 
 | Thứ tự | File đầu vào |
 |---|---|
@@ -55,18 +55,19 @@ Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d
 | 11 | `src/translation/custom.js` |
 | 12 | `src/core/buffer.js` |
 | 13 | `src/translation/provider.js` |
-| 14 | `src/core/prefetch.js` |
-| 15 | `src/tts/custom.js` |
-| 16 | `src/core/sync.js` |
-| 17 | `src/tts/audio.js` |
-| 18 | `src/core/cues.js` |
-| 19 | `src/core/session.js` |
-| 20 | `src/core/subtitles.js` |
-| 21 | `src/core/background.js` |
-| 22 | `src/core/scheduler.js` |
-| 23 | `src/ui/service-manager.js` |
-| 24 | `src/ui/control-layout.js` |
-| 25 | `src/ui/interface.js` |
+| 14 | `src/translation/text.js` |
+| 15 | `src/core/prefetch.js` |
+| 16 | `src/tts/custom.js` |
+| 17 | `src/core/sync.js` |
+| 18 | `src/tts/audio.js` |
+| 19 | `src/core/cues.js` |
+| 20 | `src/core/session.js` |
+| 21 | `src/core/subtitles.js` |
+| 22 | `src/core/background.js` |
+| 23 | `src/core/scheduler.js` |
+| 24 | `src/ui/service-manager.js` |
+| 25 | `src/ui/control-layout.js` |
+| 26 | `src/ui/interface.js` |
 
 `src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
 
@@ -119,6 +120,7 @@ Helper nội bộ của `transport.js`: `serviceRedact → collect, clean, walk`
 | Cùng file — chẩn đoán | Bật thu thập, lịch sử request và inspector. | `debugCaptureEnabled`, `setDebugCapture`, `inspect`, `inspectorVisible`, `renderInspector`, `showInspection`, `sample`. |
 | Cùng file — parser và context | Phân tích bản dịch batch, context và khóa cache. | `cleanTranslation`, `parseBatch`, `plainContext`, `contextData`, `translationKey`, `translatedContext`, `applyContext`. |
 | Cùng file — route và xử lý dịch | Chọn primary/fallback, sức khỏe, prompt và thực thi batch. | `routeProviders`, `translationHealth`, `translationProviderStatus`, `retryTranslationProviders`, `activeTranslationPrompt`, `requestProvider`, `providerBatch`, `translate`. |
+| `src/translation/text.js` | Facade văn bản dùng chung, không gọi mạng hoặc ghi cache. | `getSpeechText`, `getTranslatedText`. |
 | `src/core/prefetch.js` | Xác định vị trí cue và nạp trước bản dịch trong cửa sổ buffer. | `cueStart`, `prefetch`. |
 
 Helper nội bộ của `provider.js`: `inspect → bound`; `showInspection → add`; `parseBatch → put, accept, flush`; `providerBatch → validate`; `translate → eligible, valid, release, run`. `requestProvider` trả handle có `abort`; job của `translate` cũng có hook `abort`.
@@ -184,7 +186,7 @@ CSS/HTML hiện còn nằm trong `interface.js`, `control-layout.js`, `service-m
 
 ### 3.10. Android TTS Bridge
 
-Android là dự án đồng hành riêng, không tham gia 25 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+Android là dự án đồng hành riêng, không tham gia 26 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
 
 | File / lớp | Trách nhiệm | Phương thức hiện có |
 |---|---|---|
@@ -199,7 +201,7 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 
 | Đường dẫn | Vai trò và hàm |
 |---|---|
-| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 25 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
+| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 26 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
 | `scripts/check.mjs` | Script top-level, không khai báo hàm có tên. Kiểm tra metadata/phiên bản, các mốc runtime/UI và credential không bị nhúng vào bundle. |
 | `scripts/publish.mjs` | Arrow function có tên `version`, `compare`; phần top-level đọc preview, so phiên bản và xuất userscript sang repo phát hành khi đủ điều kiện. |
 | `scripts/browser-check.mjs`, browser fixtures | Kiểm tra trình duyệt thủ công; không thuộc CI/phát hành mặc định theo `docs/build-release.md`. Không đưa trở lại luồng mặc định khi chỉ sắp xếp mã. |
@@ -273,12 +275,12 @@ Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành
 
 | File đích | Trách nhiệm | Hàm dự kiến |
 |---|---|---|
-| `src/translation/engine.js` | Chọn route, chính sách cần dịch, batch/fallback và văn bản sử dụng. | `provider`, `isIndex`, `modelFor`, `customFor`, `usesChat`, `allowStv`, `translationNeeded`, `routeProviders`, `translationHealth`, `retryTranslationProviders`, `requestProvider`, `providerBatch`, `translate`, `requestServiceText`, `requestServiceTextCallback`, `requestCustomChat`, `prefetch`; **mới:** `getSpeechText`. Các wrapper chỉ bỏ sau khi kiểm tra caller. |
+| `src/translation/engine.js` | Chọn route, chính sách cần dịch, batch/fallback và văn bản sử dụng. | `provider`, `isIndex`, `modelFor`, `customFor`, `usesChat`, `allowStv`, `translationNeeded`, `routeProviders`, `translationHealth`, `retryTranslationProviders`, `requestProvider`, `providerBatch`, `translate`, `requestServiceText`, `requestServiceTextCallback`, `requestCustomChat`, `prefetch`; `getSpeechText` và `getTranslatedText` hiện ở `translation/text.js`, giữ file chuyên trách này. Các wrapper chỉ bỏ sau khi kiểm tra caller. |
 | `src/translation/context.js` | Dữ liệu ngữ cảnh và prompt đầu vào. | `plainContext`, `contextData`, `translatedContext`, `activeTranslationPrompt`. `applyContext` có thao tác DOM nên ở UI. |
 | `src/translation/parser.js` | Làm sạch và ghép kết quả theo ID. | `cleanTranslation`, `parseBatch`; giữ helper parse/validate cục bộ. |
 | `src/translation/cache.js` | Cache bản dịch, job đang chạy và invalidation. | `translationKey`, `remember`, `invalidateTranslation`; `translations`, `pending`, epoch/key memo. Hủy audio liên quan qua API của TTS/session, không sở hữu trực tiếp state của audio cache. |
 
-`getSpeechText(cue)` là **facade đề xuất, chưa tồn tại**. Hợp đồng dự kiến: trả văn bản gốc khi tắt dịch hoặc khi source/target đã biết và trùng ngôn ngữ; trả bản dịch sẵn có khi cần dịch; biểu thị “chưa sẵn sàng” khi cần bản dịch nhưng chưa có. Không tự gọi mạng hoặc chép văn bản gốc vào translation cache. Scheduler, tạo audio, tra cache và preview dùng cùng quy tắc; hiển thị caption vẫn tôn trọng lựa chọn caption riêng.
+`getSpeechText(cue)` đã triển khai trong `src/translation/text.js`; `getTranslatedText(cue)` chỉ trả bản dịch khi cần dịch và có cue. Hợp đồng: trả văn bản gốc khi tắt dịch hoặc khi source/target đã biết và trùng ngôn ngữ; trả bản dịch sẵn có khi cần dịch; biểu thị “chưa sẵn sàng” khi cần bản dịch nhưng chưa có. Không tự gọi mạng hoặc chép văn bản gốc vào translation cache. Scheduler, tạo audio, tra cache và preview dùng cùng quy tắc; hiển thị caption vẫn tôn trọng lựa chọn caption riêng.
 
 `prefetch` thuộc translation; `audioPrefetch` thuộc TTS. Cả hai dùng cửa sổ của `core/buffer.js`. Buffer không biết giao thức, model, prompt hoặc cách giải mã audio.
 
@@ -381,8 +383,8 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 
 | Ưu tiên | Công việc | Trạng thái | Điều kiện hoàn tất |
 |---|---|---|---|
-| P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Đã sửa fixture services-resilience thiếu dependency; chờ CI xác minh. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
-| P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Chưa triển khai facade mới. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
+| P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Đã xác minh CI v0.1.43 thành công, public v0.1.43. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
+| P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Đã triển khai facade, scheduler/sync/audio/preview dùng chung; chờ CI v0.1.44. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
 | P1 | Tách registry/config/preset/request/health/queue/HTTP. | Chưa chuyển. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
 | P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Chưa chuyển. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
 | P2 | Tách TTS engine/voices/decoder/cache/player. | Chưa chuyển. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
@@ -410,6 +412,7 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 
 | Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
 |---|---|---|
+| 12/12/2026 | `532248c128789eb7b7ff143cb7024a30aec0947f` | v0.1.44: thêm `translation/text.js` với `getSpeechText` và `getTranslatedText`; scheduler, sync, audio prefetch và buffer preview dùng facade; giữ nguyên chính sách caption/fallback, cache và cấu hình. Manifest 26 file, fixture dùng source thực và thêm regression văn bản. CI v0.1.43 đã pass/public; v0.1.44 chờ kiểm tra. |
 | 12/12/2026 | `08d07dc876693dd56913ac5646cf804d931d8f00` | v0.1.43: sửa fixture `tests/services-resilience.mjs` bổ sung `translationNeeded` và `translationIdleLabel` cho `translationProviderStatus`; giữ nguyên runtime và cấu trúc 25 file, cập nhật version và bundle. CI chưa xác minh tại lúc commit. |
 | 12/12/2026 | `198262e5a71abca37adb09632767e3915e032e06` | Dọn tài liệu hiện hành/lịch sử: thêm mục lục `docs/README.md`, chuyển ba review vào `docs/archive/reviews/` và giữ nguyên phần thân; gộp hướng dẫn preview vào `build-release.md`, bỏ file preview trùng, cập nhật README và quy tắc ưu tiên tài liệu trong `AGENTS.md`. Cấu trúc mã, hàm, build và runtime không đổi; chỉ đối chiếu tài liệu, liên kết và workflow hiện có. |
 | 12/12/2026 | `3b6d6795dffc0e5490280f5188636d4537f344ff` | Lưu đề xuất kiến trúc và kiểm kê 25 đầu vào build, Android bridge, scripts; phân biệt hiện trạng/đích và chốt chủ sở hữu buffer, adapter, text policy, TTS player. Bổ sung quy định duy trì trong `AGENTS.md` và liên kết README. Chỉ sửa tài liệu; chưa refactor nguồn, chưa triển khai các hàm mới. |

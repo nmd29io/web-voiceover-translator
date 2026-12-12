@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
-const files=Object.fromEntries(await Promise.all(['src/core/scheduler.js','src/core/session.js','src/core/subtitles.js','src/core/prefetch.js','src/adapters/generic.js'].map(async p=>[p,await read(p)])));
+const files=Object.fromEntries(await Promise.all(['src/translation/text.js','src/core/scheduler.js','src/core/session.js','src/core/subtitles.js','src/core/prefetch.js','src/adapters/generic.js'].map(async p=>[p,await read(p)])));
 const run=(ctx,source)=>vm.runInContext(source,ctx);
 const element=(extra={})=>({textContent:'',style:{display:''},checked:false,value:'',...extra});
 const context=(values={})=>vm.createContext({console,URL,TextDecoder,Response,performance,setTimeout,clearTimeout,queueMicrotask,Map,WeakMap,Set,translationNeeded:()=>!!values.$?.('translate')?.checked,translationIdleLabel:()=> 'Dịch thuật đang tắt',...values});
@@ -13,7 +13,7 @@ test('translation and captions run with TTS disabled; no audio work starts',()=>
   const ui={showMusic:element({checked:true}),translate:element({checked:true}),subMode:element({value:'both'}),subVisible:element({checked:true}),debug:element(),bufferDetail:element(),translationStatus:element(),audioStats:element()};
   let translationsStarted=0,audioStarted=0;
   const ctx=context({$:id=>ui[id],video:{currentTime:1,seeking:false},verified:{key:'current'},videoKey:()=> 'current',segments:[{start:0,end:3,text:'Hello'}],sentences:[{start:0,end:3,text:'Hello'}],nextCaption:0,nextMetrics:0,nextTranslation:0,nextAudio:0,enabled:false,overlay:element(),translations:new Map([['cue','Xin chào']]),translationKey:()=> 'cue',isMusicCue:()=>false,prefetch:()=>translationsStarted++,audioPrefetch:()=>audioStarted++,syncNativeCaptions:()=>{},restoreNativeCaptions:()=>{},bufferCues:1,bufferCapacity:()=>60,cueStart:()=>0,pending:new Map(),completed:0,skippedLate:0,audioUnderruns:0,audioErrors:0,errors:0,batchRequests:0,singleRequests:0,batchFallbacks:0,translationError:'',onVideoVolumeChange:()=>{},renderVideoControls:()=>{},onVideoRateChange:()=>{}});
-  run(ctx,files['src/core/scheduler.js']);run(ctx,'tick()');
+  run(ctx,files['src/translation/text.js']);run(ctx,files['src/core/scheduler.js']);run(ctx,'tick()');
   assert.equal(translationsStarted,1);assert.equal(audioStarted,0);
   assert.equal(ctx.overlay.textContent,'Hello\nXin chào');assert.equal(ui.audioStats.textContent,'TTS đang tắt');
   assert.match(ui.bufferDetail.textContent,/Buffer: 1/);
@@ -163,4 +163,10 @@ test('same-language subtitles bypass translation without filling the translation
   source='und';assert.equal(run(ctx,'translationNeeded()'),true);
   source='zh-Hant';target='zh';assert.equal(run(ctx,'translationNeeded()'),true);
   enabled=false;assert.equal(run(ctx,'translationNeeded()'),false);
+});
+
+test('shared speech text policy reads original, translated or pending text without mutating cache',()=>{
+  let needed=false,lookups=0;const cache=new Map([['cue','Xin chào']]);const ctx=context({translationNeeded:()=>needed,translations:cache,translationKey:c=>{lookups++;return c.key;},cue:{key:'cue',text:'Hello'},missing:{key:'missing',text:'Pending'}});
+  run(ctx,files['src/translation/text.js']);assert.equal(run(ctx,'getSpeechText(cue)'),'Hello');assert.equal(run(ctx,'getTranslatedText(cue)'),null);assert.equal(lookups,0);
+  needed=true;assert.equal(run(ctx,'getSpeechText(cue)'),'Xin chào');assert.equal(run(ctx,'getTranslatedText(cue)'),'Xin chào');assert.equal(run(ctx,'getSpeechText(missing)'),undefined);assert.equal(run(ctx,'getSpeechText(null)'),null);assert.equal(cache.size,1);
 });
