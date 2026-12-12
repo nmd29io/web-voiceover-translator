@@ -17,6 +17,7 @@
                 if(external)found=[external];
             }
             if(!valid())return false;
+            const generated=typeof asrTrackFor==='function'?asrTrackFor(key):null;if(generated)found=[...found,generated];
             const old=new Map(tracks.map(t=>[subtitleTrackKey(t),t]));
             const previous=selectedTrackId||subtitleTrackKey(tracks[Number($('tracks').value)]);
             const unique=new Map();

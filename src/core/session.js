@@ -3,6 +3,7 @@
     let analysisSequence=0, subtitleLoadToken=0, selectedTrackId='', loadedTrackRevision='';
     function reset() {
         cancelSubtitleApi();
+        if(typeof cancelAsr==='function')cancelAsr(true);
         restoreNativeCaptions();
         verified=null; mediaInfo=null; selectedTrackId=''; loadedTrackRevision=''; subtitleLoadToken=0; analysisSequence++;
         if($){$('contextMeta').textContent='';$('verified').textContent='Chưa xác minh — TTS khóa';}

@@ -70,7 +70,7 @@
         runtimeSuspended=true;runtimeWasFrozen=true;
         runtimeResumePoint={key:videoKey(),items:sentences,cursor,time:video?.currentTime||0};
         if(runtimeTimer!==null)clearTimeout(runtimeTimer);runtimeTimer=null;runtimeTimerAt=0;
-        clearTimeout(autoTimer);pauseSubtitleDiscovery();suspendCaptionPresentation();
+        clearTimeout(autoTimer);if(typeof cancelAsr==='function')cancelAsr();pauseSubtitleDiscovery();suspendCaptionPresentation();
         if(typeof stopVoicePreviews==='function')stopVoicePreviews();
         if(typeof $==='function')$('wvServiceManager')?.stopTests?.();
         // Successful translation/audio cache entries survive a browser freeze/BFCache.

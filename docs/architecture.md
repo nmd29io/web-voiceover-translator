@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.52, dựa trên `bd42eaf32ba3fe6114ab9925b0ec4d2753bba334` (v0.1.51); review runtime, hủy audio và fallback.
+- Nguồn đã kiểm kê: v0.1.53, dựa trên `ad40a34a45abf619d1cabf817003f3fba07e9607` (v0.1.52); ASR local thử nghiệm (preprocess).
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,13 +32,13 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.52. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.53. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
 ### 3.1. Build và thứ tự nạp thực tế
 
-`scripts/build.mjs` ghép **53 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+`scripts/build.mjs` ghép **57 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
 
 | Thứ tự | File đầu vào |
 |---|---|
@@ -83,18 +83,22 @@ Danh mục này đối chiếu mã nguồn v0.1.52. Các đường dẫn và tê
 | 39 | `src/subtitles/cues.js` |
 | 40 | `src/core/session.js` |
 | 41 | `src/subtitles/external.js` |
-| 42 | `src/subtitles/tracks.js` |
-| 43 | `src/subtitles/discovery.js` |
-| 44 | `src/ui/captions.js` |
-| 45 | `src/core/background.js` |
-| 46 | `src/core/scheduler.js` |
-| 47 | `src/ui/service-manager.js` |
-| 48 | `src/ui/navigation.js` |
-| 49 | `src/ui/buffer.js` |
-| 50 | `src/media/video.js` |
-| 51 | `src/ui/panel.js` |
-| 52 | `src/ui/controls.js` |
-| 53 | `src/ui/interface.js` |
+| 42 | `src/asr/source.js` |
+| 43 | `src/asr/cache.js` |
+| 44 | `src/asr/engine.js` |
+| 45 | `src/asr/controller.js` |
+| 46 | `src/subtitles/tracks.js` |
+| 47 | `src/subtitles/discovery.js` |
+| 48 | `src/ui/captions.js` |
+| 49 | `src/core/background.js` |
+| 50 | `src/core/scheduler.js` |
+| 51 | `src/ui/service-manager.js` |
+| 52 | `src/ui/navigation.js` |
+| 53 | `src/ui/buffer.js` |
+| 54 | `src/media/video.js` |
+| 55 | `src/ui/panel.js` |
+| 56 | `src/ui/controls.js` |
+| 57 | `src/ui/interface.js` |
 
 `src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
 
@@ -222,7 +226,7 @@ CSS/HTML hiện còn nằm trong `panel.js`, `controls.js`, `navigation.js`, `bu
 
 ### 3.10. Android TTS Bridge
 
-Android là dự án đồng hành riêng, không tham gia 53 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+Android là dự án đồng hành riêng, không tham gia 57 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
 
 | File / lớp | Trách nhiệm | Phương thức hiện có |
 |---|---|---|
@@ -237,13 +241,24 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 
 | Đường dẫn | Vai trò và hàm |
 |---|---|
-| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 53 file, kiểm tra mỗi file JS trong src xuất hiện đúng một lần và không có đường dẫn thừa, ghép, kiểm tra cú pháp và ghi preview bundle. |
+| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 57 file, kiểm tra mỗi file JS trong src xuất hiện đúng một lần và không có đường dẫn thừa, ghép, kiểm tra cú pháp và ghi preview bundle. |
 | `scripts/check.mjs` | Script top-level, không khai báo hàm có tên. Kiểm tra metadata/phiên bản, các mốc runtime/UI và credential không bị nhúng vào bundle. |
 | `scripts/publish.mjs` | Arrow function có tên `version`, `compare`; phần top-level đọc preview, so phiên bản và xuất userscript sang repo phát hành khi đủ điều kiện. |
 | `scripts/browser-check.mjs`, browser fixtures | Kiểm tra trình duyệt thủ công; không thuộc CI/phát hành mặc định theo `docs/build-release.md`. Không đưa trở lại luồng mặc định khi chỉ sắp xếp mã. |
 | `tests/*.mjs` | Bộ kiểm thử Node hiện dùng glob cấp thư mục này; nếu sau này chia thư mục test phải cập nhật lệnh discovery tương ứng. |
 | `legacy/`, `dist/web-voiceover-translator.user.js` | Bản nền lịch sử ngoài manifest. `legacy/runtime-pre-refactor.js` là bản runtime cũ chuyển nguyên blob từ `src/core/runtime.js`; đường dẫn dist cũ giữ lại để không làm hỏng liên kết lịch sử. |
 | `dist/web-voiceover-translator-preview.user.js` | Sản phẩm build của nguồn đang phát triển; không phải nơi sửa logic trực tiếp. |
+
+### 3.12. ASR local (thử nghiệm)
+
+| File | Trách nhiệm | Hàm |
+|---|---|---|
+| `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadAudio`, `asrDecodeAudio`. |
+| `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`. |
+| `src/asr/engine.js` | Silero 5.1.2 WASM, Whisper Base multilingual FP32 WebGPU, timestamp tuyệt đối. | `asrSpeechWindows`, `asrVad`, `asrTimestampCues`, `asrTranscribe`. |
+| `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrReport`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
+
+UI Nguồn phụ đề → thông tin nguồn → Tạo phụ đề ASR. Chỉ tải model khi người dùng nhấn. Không capture realtime, không tự gửi audio lên dịch vụ. Discovery thêm track ASR, loadTrack dùng cue sẵn có và kiểm tra identity như external API; reset/hide lifecycle freeze hủy job. Giữ softsub/API hiện hành. Giới hạn thử nghiệm 600 giây, 64 MiB nguồn; decode toàn file, chưa có demux theo range hay worker độc lập. IndexedDB giữ một audio và một checkpoint theo origin; không bảo đảm lưu được nếu quota hết. Hủy inference theo ranh giới bước; WebGPU thực tế, CDN/CSP và độ chính xác chưa xác minh. Không dùng FP16 trong bản đầu.
 
 ## 4. Cấu trúc đích và vị trí các hàm
 
@@ -460,5 +475,6 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `e12a99ed778a64660785ac18a885f99b5f08cff7` | v0.1.48: tách timeline, speed, ducking, sync và UI playback-controls; giữ chính sách, cập nhật manifest 50 file và fixture adaptive-sync; chờ CI/public. |
 | 12/12/2026 | `5d3bd952434c115e0ce85ece7814360775b709d0` | v0.1.49: tách panel/controller, settings controls, navigation, buffer; giữ ID và handler, cập nhật manifest 53 file và fixture UI. Chờ CI/public. |
 | 12/12/2026 | `6c689fc57b59d242df9e758c4b43c03195fc6d1f` | v0.1.50: chuyển status/metrics sang diagnostics, bufferCapacity sang core/buffer, wake sang background; chia tick theo trách nhiệm, không đổi thứ tự xử lý. Sửa đoạn lặp tài liệu v0.1.49. CI và public v0.1.49 đã xác minh; v0.1.50 chờ CI/public. |
-| 12/12/2026 | `8d3a47306b9d69cb27fc3068aad239445ace64f9` | v0.1.51: dọn 7 helper, nextBind và wrapper editor; chuyển nguyên blob runtime cũ sang legacy; kiểm tra manifest đủ/duy nhất, giữ 53 đầu vào. CI và public v0.1.50 đã xác minh; v0.1.51 chờ CI/public. |
+| 12/12/2026 | `8d3a47306b9d69cb27fc3068aad239445ace64f9` | v0.1.51: dọn 7 helper, nextBind và wrapper editor; chuyển nguyên blob runtime cũ sang legacy; kiểm tra manifest đủ/duy nhất, giữ 57 đầu vào. CI và public v0.1.50 đã xác minh; v0.1.51 chờ CI/public. |
 | 12/12/2026 | `bd42eaf32ba3fe6114ab9925b0ec4d2753bba334` | v0.1.52: review runtime/cache/scheduler; watchdog không mất timer khi chu kỳ lỗi, hủy job audio giải phóng hard timeout, xác minh duration, phân biệt cooldown/lỗi cue hết hạn và prefetch fallback audio. Thêm 4 regression tests; manifest và cấu trúc IIFE không đổi. CI/public v0.1.51 đã xác minh; v0.1.52 chờ CI/public. |
+| 12/12/2026 | `ad40a34a45abf619d1cabf817003f3fba07e9607` | v0.1.53: thêm ASR local preprocess thử nghiệm, 4 file, manifest 57 đầu vào, UI chủ động, cue identity/checkpoint và kiểm thử thuần. CI/public v0.1.52 đã xác minh; v0.1.53 chưa kiểm thử WebGPU thực tế. |

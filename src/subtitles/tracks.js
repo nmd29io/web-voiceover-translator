@@ -20,7 +20,7 @@
         try{
             status('Đang tải phụ đề...');const info=mediaInfo;
             if(!info||info.key!==key)throw Error('Subtitle identity mismatch');
-            const cues=track.externalApi?(track.identity===key?track.cues:[]):await siteAdapter.getCues(track,info);
+            const cues=(track.externalApi||track.generatedAsr)?(track.identity===key?track.cues:[]):await siteAdapter.getCues(track,info);
             if(token!==generation||key!==videoKey())return false;
             segments=cues.filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&s.text).sort((a,b)=>a.start-b.start);
             const rawCount=segments.length,duration=Number(info.duration),limit=Number.isFinite(duration)&&duration>0?duration:Infinity;

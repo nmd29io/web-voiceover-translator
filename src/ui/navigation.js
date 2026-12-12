@@ -92,6 +92,9 @@
         const subtitleApiLabel=make('label','','API phụ đề dự phòng'),subtitleApiSelect=make('select');subtitleApiSelect.id='wvSubtitleProvider';subtitleApiLabel.append(subtitleApiSelect);
         contents['source-info'].append(subtitleApiLabel,make('small','','Chỉ dùng khi không thấy softsub. Khi chọn API, URL trang video và các tham số nhận dạng video được gửi tới dịch vụ đã chọn. Không gửi cookie hoặc URL luồng media.'));
         refreshSubtitleApiOptions();
+        const asrStart=make('button','','Tạo phụ đề ASR (thử nghiệm)'),asrCancel=make('button','','Hủy ASR'),asrStatus=make('small','','Whisper Base FP32 / Silero VAD · tối đa 10 phút, media 64 MiB. Chạy cục bộ, tải model khi nhấn; không thu âm đang phát.');
+        asrStart.id='wvAsrStart';asrCancel.id='wvAsrCancel';asrStatus.id='wvAsrStatus';asrCancel.disabled=true;
+        asrStart.onclick=()=>startAsr();asrCancel.onclick=()=>cancelAsr();contents['source-info'].append(asrStart,asrCancel,asrStatus);
         subtitleApiSelect.onchange=()=>{try{localStorage.setItem('wv-subtitle-api',subtitleApiSelect.value);}catch{}cancelSubtitleApi();scheduleSubtitleDiscovery(100);};
         const duck=$('duckSettings'),duckDetails=make('details');duckDetails.append(make('summary','','Thời gian giảm âm'));for(const id of ['duckAttack','duckHold','duckRelease'])duckDetails.append(label(id));duck.append(duckDetails);const level=$('duckLevel');level.type='range';level.style.width='100%';level.style.maxWidth='none';level.addEventListener('input',()=>level.dispatchEvent(new Event('change',{bubbles:true})));
         const duckActual=make('small');duckActual.id='wvDuckActual';duck.prepend(duckActual);
