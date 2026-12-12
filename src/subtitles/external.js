@@ -20,7 +20,7 @@
             status('Đang lấy phụ đề qua '+p.displayName+'…');
             const data=await requestServiceData(p,'subtitle',subtitleApiContext(info),ctrl.signal);
             if(!current())return null;
-            const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit);
+            const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit,p.requests.subtitle.cueFields);
             let hash=2166136261;for(const cue of cues){const value=JSON.stringify([cue.start,cue.end,cue.text]);for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619);}
             const track={uid:'external:'+id,revision:p.revision+':'+(hash>>>0).toString(36),identity:key,externalApi:true,lan:'und',lan_doc:p.displayName,source:'API phụ đề',cues};
             subtitleApiCache={signature,track};return track;

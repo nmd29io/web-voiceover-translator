@@ -51,3 +51,9 @@ test('DASH byte range download assembles contiguous ranges and rejects incomplet
  sandbox.get=async()=>({status:206,headers:'Content-Range: bytes 1-3/4',blob:new Blob(['abc'])});
  await assert.rejects(vm.runInContext("asrDownloadRanges('test',new AbortController().signal,()=>{},()=>{},get)",sandbox),/Range/);
 });
+
+test('Index Echo cue mapping preserves source text and clamps absolute timestamp to chunk',()=>{
+ ctx.echo=[{st:0,et:0.88,zh:'从前，',tgt:'translated'},{st:29.08,et:30.08,zh:'滋养万物。',tgt:'translated'}];
+ const cues=JSON.parse(JSON.stringify(vm.runInContext("asrTimestampCues(echo,480000,960000,'s',{start:'st',end:'et',text:'zh'})",ctx)));
+ assert.deepEqual(cues,[{id:0,start:30,end:30.88,text:'从前，'},{id:1,start:59.08,end:60,text:'滋养万物。'}]);
+});

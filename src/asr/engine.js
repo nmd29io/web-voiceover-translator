@@ -5,10 +5,10 @@
         tag(0,'RIFF');d.setUint32(4,bytes.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);tag(36,'data');d.setUint32(40,pcm.length*2,true);
         for(let i=0;i<pcm.length;i++){const x=Math.max(-1,Math.min(1,pcm[i]||0));d.setInt16(44+2*i,x<0?x*32768:x*32767,true);}return new Blob([bytes],{type:'audio/wav'});
     }
-    function asrTimestampCues(data,from,to,timeUnit='s'){
+    function asrTimestampCues(data,from,to,timeUnit='s',cueFields=null){
         if(Array.isArray(data)&&!data.length)return [];
         const duration=(to-from)/16000,offset=from/16000;
-        return serviceSubtitleCues(data,timeUnit).map(c=>({...c,start:offset+Math.min(duration,c.start),end:offset+Math.min(duration,c.end)})).filter(c=>c.end>c.start);
+        return serviceSubtitleCues(data,timeUnit,cueFields).map(c=>({...c,start:offset+Math.min(duration,c.start),end:offset+Math.min(duration,c.end)})).filter(c=>c.end>c.start);
     }
     async function asrAudioContext(p,blob,signal,filename){
         asrCheck(signal);if(!blob?.size||blob.size>64*1024*1024)throw Error('Audio rỗng hoặc vượt 64 MiB');
@@ -18,7 +18,7 @@
     }
     async function asrRequestSegment(p,blob,from,to,signal,report){
         const context=await asrAudioContext(p,blob,signal);
-        const result=await requestAsrResult(p,context,signal,report);asrCheck(signal);return asrTimestampCues(result,from,to,p.polling?p.requests?.status?.timeUnit:p.requests?.asr?.timeUnit);
+        const result=await requestAsrResult(p,context,signal,report);asrCheck(signal);const spec=p.polling?p.requests?.status:p.requests?.asr;return asrTimestampCues(result,from,to,spec?.timeUnit,spec?.cueFields);
     }
     // VAD only selects boundaries: never discard audio or compress its timeline.
     const asrVadVersion='silero-v5-ort-1.20.1-boundary-v1';

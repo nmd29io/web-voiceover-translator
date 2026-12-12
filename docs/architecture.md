@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.61, dựa trên `a2a0df382a584ed946d5e37b5cb1775904a52653` (v0.1.60); DASH audio Range.
+- Nguồn đã kiểm kê: v0.1.62, dựa trên `47a9d6b5d1a5a10316dd55b611ba2947c1b63b5c` (v0.1.61); Index Echo preset và cueFields.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.61. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.62. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -136,7 +136,7 @@ Danh mục này đối chiếu mã nguồn v0.1.61. Các đường dẫn và tê
 | `src/services/queue.js` | Concurrency/RPM/TPM và hủy tác vụ. | `serviceAbortError`, `serviceWithSlot`, `serviceDrain` |
 | `src/services/transport/http.js` | HTTP, timeout, lỗi và response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp` |
 | `src/tts/catalog.js` | Lấy catalog giọng Android qua HTTP. | `androidBridgeVoices` |
-| `src/subtitles/parser.js` | Parse và kiểm tra cue từ API hoặc capture VTT/SRT. | `serviceSubtitleCues`, `parseTimedText` (helper `stamp` trong từng parser). |
+| `src/subtitles/parser.js` | Parse và kiểm tra cue từ API hoặc capture VTT/SRT; cueFields ánh xạ trường JSON tùy chỉnh. | `serviceSubtitleCues`, `parseTimedText` (helper `stamp` trong từng parser). |
 | `src/translation/engine.js` | Thực thi request dịch và callback; điều phối batch vẫn ở provider.js. | `requestServiceText`, `requestServiceTextCallback` |
 | `src/tts/decoder.js` | Base64, nhận diện audio, PCM/WAV; giới hạn dữ liệu audio. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob` |
 | `src/tts/request.js` | Thực thi request HTTP audio, độc lập lựa chọn giọng/DOM. | `requestServiceAudio` |
@@ -486,3 +486,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `2c8fd4a93cf7e2b88766233723bde225510ae753` | v0.1.59: generic ASR polling, schema và round-trip config, timeout/cancel, chuẩn hóa cue ID, test transport. Index Echo endpoint kết quả chưa xác minh. 57 module không đổi; v0.1.58 CI pass. |
 | 12/12/2026 | `f39ab047593c56e0964aff52bc082e7077f55217` | v0.1.60: log ASR 120 mục trong RAM, gộp tiến độ lặp, Buffer details + copy/clear và link từ nguồn; log cache/audio/VAD/upload/polling/cue/error, không log body audio hoặc job ID. Khởi tạo mediaInfo sau getMedia để giảm reset khi discovery chạy. 57 module không đổi. v0.1.59 CI pass; chưa test browser. |
 | 12/12/2026 | `a2a0df382a584ed946d5e37b5cb1775904a52653` | v0.1.61: DASH audio GET Range 4 MiB, chấp nhận 206 có Content-Range liên tục, ghép đủ file và giới hạn 64 MiB, fallback CDN cùng representation từ playurl, log HTTP và test Range. Không thay đổi ASR API/polling hoặc 57 module. Chưa kiểm thử CDN thực tế. |
+| 12/12/2026 | `47a9d6b5d1a5a10316dd55b611ba2947c1b63b5c` | v0.1.62: preset Index Echo 9B từ request/response người dùng xác minh, polling echo.segs, cueFields start/st end/et text/zh, parser dùng chung ASR/subtitle, test config và offset/clamp. Không đổi 57 module. v0.1.61 CI/public đã pass, người dùng xác nhận tải DASH và upload. |

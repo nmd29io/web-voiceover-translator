@@ -25,7 +25,8 @@
             if(method&&!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
             if(responseType&&!['auto','json','text','binary','base64','url','pcm','srt','vtt'].includes(responseType))throw Error('Kiểu phản hồi không hợp lệ');
             const bodyType=entry.bodyType||'';if(bodyType&&!['multipart','binary','json'].includes(bodyType))throw Error('bodyType không hợp lệ');
-            requests[kind]={path,method,...(bodyType?{bodyType}:{}),template:serviceRegistryJson(entry.template,'JSON Body'),responseType,responsePath:String(entry.responsePath||'').trim(),timeUnit};
+            const cueFields=entry.cueFields;if(cueFields!==undefined&&(!cueFields||typeof cueFields!=='object'||Array.isArray(cueFields)||Object.keys(cueFields).length!==3||!['start','end','text'].every(k=>typeof cueFields[k]==='string'&&/^[A-Za-z_][A-Za-z0-9_-]*$/.test(cueFields[k])&&!['__proto__','constructor','prototype'].includes(cueFields[k]))))throw Error('cueFields cần start, end, text là tên trường hợp lệ');
+            requests[kind]={...(cueFields?{cueFields:{start:cueFields.start,end:cueFields.end,text:cueFields.text}}:{}),path,method,...(bodyType?{bodyType}:{}),template:serviceRegistryJson(entry.template,'JSON Body'),responseType,responsePath:String(entry.responsePath||'').trim(),timeUnit};
         }
         return requests;
     }
@@ -180,7 +181,7 @@
             if(m.requests!==undefined){
                 fields(m.requests,[...serviceCapabilities,...serviceAuxiliary],label+' requests');
                 if(!['http','openai','gemini'].includes(type)&&Object.keys(m.requests).length)throw Error(label+': preset này không hỗ trợ request tùy chỉnh');
-                for(const [k,v] of Object.entries(m.requests)){const at=label+'.requests.'+k;fields(v,['path','method','template','responseType','responsePath','timeUnit','bodyType'],at);stringFields(v,['path','method','responseType','responsePath','timeUnit','bodyType'],at);if(v.timeUnit!==undefined&&!['s','ms'].includes(v.timeUnit))throw Error(at+'.timeUnit phải là s hoặc ms');}
+                for(const [k,v] of Object.entries(m.requests)){const at=label+'.requests.'+k;fields(v,['path','method','template','responseType','responsePath','timeUnit','bodyType','cueFields'],at);stringFields(v,['path','method','responseType','responsePath','timeUnit','bodyType'],at);if(v.timeUnit!==undefined&&!['s','ms'].includes(v.timeUnit))throw Error(at+'.timeUnit phải là s hoặc ms');}
             }
             if(m.polling!==undefined){const at=label+'.polling';fields(m.polling,['jobIdPath','statePath','resultPath','doneValues','errorValues','intervalMs','timeoutMs'],at);stringFields(m.polling,['jobIdPath','statePath','resultPath'],at);range(m.polling,'intervalMs',250,30000,at);range(m.polling,'timeoutMs',1000,1800000,at);}
             if(m.format!==undefined&&!['auto','mp3','wav','opus','pcm','aac','flac'].includes(m.format))throw Error(label+': format không hợp lệ');
@@ -224,6 +225,7 @@
         if(preset==='speech')return {name:'Web Speech',type:'speech',models:[{name:'Mặc định',kind:'tts'}]};
         if(preset==='android')return {name:'Android TTS Bridge',type:'android',models:[{name:'Mặc định',kind:'tts'}]};
         if(preset==='stv')return {name:'Sáng Tác Việt',type:'stv',endpoint:'https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese',models:[{name:'Trung → Việt',kind:'translation'}]};
+        if(preset==='index-echo')return {name:'Index Echo',type:'http',endpoint:'https://index-translate.bilibili.com',keyRequired:false,models:[{name:'Index Echo 9B',kind:'asr',model:'9b',requests:{asr:{method:'POST',path:'/api/echo/s2tt',bodyType:'multipart',template:{file:'{{audioFile}}',lang:'zh',model:'{{model}}',src:'zh',with_ts:'1'},responseType:'json',responsePath:'job_id'},status:{method:'GET',path:'/api/echo/result?job_id={{jobId}}',responseType:'json',responsePath:'echo.segs',timeUnit:'s',cueFields:{start:'st',end:'et',text:'zh'}}},polling:{jobIdPath:'job_id',statePath:'status',resultPath:'echo.segs',doneValues:['done'],errorValues:['failed','error'],intervalMs:2000,timeoutMs:300000},limits:{concurrency:2,timeoutMs:120000}}]};
         if(preset==='asr')return {name:'ASR API',type:'openai',endpoint:'https://api.openai.com/v1',keyRequired:true,models:[{name:'Whisper',kind:'asr',model:'whisper-1',requests:{asr:{method:'POST',path:'/v1/audio/transcriptions',bodyType:'multipart',template:{file:'{{audioFile}}',model:'{{model}}',response_format:'verbose_json'},responseType:'json',responsePath:'segments'}},limits:{concurrency:2,timeoutMs:60000}}]};
         if(preset==='subtitle')return {name:'Subtitle API',type:'http',endpoint:'https://api.example.com',models:[{name:'Phụ đề',kind:'subtitle',requests:{subtitle:{method:'GET',path:'/subtitles?url={{videoUrl}}',responseType:'json',responsePath:'data.cues'}}}]};
         if(preset==='http')return {name:'Custom HTTP',type:'http',endpoint:'https://api.example.com',models:[{name:'Model',kind:'translation',template:{text:'{{text}}'},responseType:'json',responsePath:'text'}]};

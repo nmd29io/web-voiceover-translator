@@ -248,3 +248,15 @@ test('copied config regenerates model IDs only when creating a new service and m
     assert.equal(copy.headers.Authorization,'[redacted]');assert.equal(copy.headers['X-API-Key'],'[redacted]');
     assert.equal(copy.headers.Other,'Bearer {{apiKey}}');assert.equal(copy.models[0].template.token,'[redacted]');assert.match(copy.endpoint,/redacted/);
 });
+
+test('Index Echo preset round trips polling and cue fields through registry',()=>{
+ const app=registry();
+ const cfg=app.json("serviceConfigTemplate('index-echo')");
+ assert.equal(cfg.models[0].polling.resultPath,'echo.segs');
+ const record=app.json("serviceConfigDraft(JSON.stringify(serviceConfigTemplate('index-echo')),null,[])");
+ assert.deepEqual(record.models[0].requests.status.cueFields,{start:'st',end:'et',text:'zh'});
+ app.context.record=record;
+ const round=app.json("serviceConfigDraft(serviceConfigText(record),record,[])");
+ assert.deepEqual(round.models[0].requests.status.cueFields,{start:'st',end:'et',text:'zh'});
+ assert.deepEqual(round.models[0].polling.doneValues,['done']);
+});
