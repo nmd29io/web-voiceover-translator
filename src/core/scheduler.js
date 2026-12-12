@@ -5,6 +5,12 @@
         if(typeof syncObserveTimeline==='function')syncObserveTimeline(t);
         const presentation=typeof document==='undefined'||!document.hidden;
         const metricsVisible=typeof uiPageVisible!=='function'||uiPageVisible('buffer')||uiPageVisible('debug');
+        processPresentation(t,now,presentation);
+        processTranslation(t,now);
+        processMetrics(t,now,metricsVisible);
+        processSpeech(t,now,metricsVisible);
+    }
+    function processPresentation(t,now,presentation){
         if(presentation)syncNativeCaptions();
         if(presentation&&now>=nextCaption){
             nextCaption=now+100;let lo=0,hi=segments.length-1,i=-1;
@@ -15,13 +21,19 @@
             const sc=si>=0&&t<sentences[si].end?sentences[si]:null,vi=getTranslatedText(sc);
             if(overlay){const mode=$('subMode').value,caption=mode==='zh'?text:mode==='both'?[text,vi].filter(Boolean).join('\n'):vi||text;if(overlay.textContent!==caption)overlay.textContent=caption;const display=$('subVisible').checked&&caption?'':'none';if(overlay.style.display!==display)overlay.style.display=display;}
         }
+    }
+    function processTranslation(t,now){
         if(!video.seeking&&now>=nextTranslation){nextTranslation=now+500;prefetch(t);}
+    }
+    function processMetrics(t,now,metricsVisible){
         if(metricsVisible&&now>=nextMetrics){
             nextMetrics=now+500;
             $('debug').textContent=`Đã đọc: ${completed} | Quá hạn: ${skippedLate} | Thiếu audio khi phát: ${audioUnderruns} | Lỗi tạo audio: ${audioErrors} | Lỗi phát TTS: ${errors} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}`;
             $('bufferDetail').textContent=translationNeeded()?`Buffer: ${bufferCues} / ${bufferCapacity(cueStart(t))} cue | Pending: ${new Set(pending.values()).size} | Cached: ${translations.size} | Batch: ${batchRequests} | Single: ${singleRequests} | Fallback: ${batchFallbacks}${translationError?' | Lỗi: '+translationError:''}`:translationIdleLabel();
             $('translationStatus').textContent=typeof translationProviderStatus==='function'?translationProviderStatus():translationNeeded()?(translationError||'Dịch thuật đang bật'):translationIdleLabel();
         }
+    }
+    function processSpeech(t,now,metricsVisible){
         if(!enabled||video.seeking){if(metricsVisible)$('audioStats').textContent=enabled?'Đang tua':'TTS đang tắt';return;}
         if(now>=nextAudio){nextAudio=now+350;audioPrefetch(t);}
         if(active&&utterance&&speechDeadline&&now>speechDeadline&&!video.paused&&!buffering){stop();errors++;if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent='System TTS timeout';}

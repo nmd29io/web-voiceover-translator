@@ -4,7 +4,6 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const background=await readFile(new URL('../src/core/background.js',import.meta.url),'utf8');
-const session=await readFile(new URL('../src/core/session.js',import.meta.url),'utf8');
 import {adapterSource} from './helpers/subtitle-sources.mjs';
 const run=(ctx,code)=>vm.runInContext(code,ctx);
 function target(extra={}){
@@ -22,7 +21,7 @@ function runtimeFixture(){
     const layout={busy:()=>open,currentPage:()=>page,refresh(){calls.layout++;},close(){open=false;}};
     const ctx=vm.createContext({document,window,root,video,sentences:[],cursor:2,route:'same',verified:{key:'same'},autoTimer:null,decodeContext:null,nextTranslation:0,nextAudio:0,nextCaption:0,nextMetrics:0,performance:{now:()=>now},setTimeout:setTimer,clearTimeout:n=>timers.delete(n),queueMicrotask:fn=>microtasks.push(fn),translations,audioCache,pending,
         videoKey:()=> 'same',reset(){throw Error('Unexpected reset');},siteAdapter:{resetCapture(){}},updateStatusByCapture(){},status(){},analyze(){},bind(){calls.bind++;},refreshSubtitleDiscovery(){calls.scan++;},tick(){calls.tick++;},renderMetrics(){calls.metrics++;},renderVolumes(){},renderVideoControls(){},pauseSubtitleDiscovery(){},resumeSubtitleDiscovery(){},suspendCaptionPresentation(){calls.captionSuspend++;},invalidateTranslation(){calls.cancel++;pending.clear();},stop(){calls.stop++;},reposition(){calls.reposition++;}});
-    run(ctx,background);run(ctx,session.slice(session.indexOf('    let tickQueued=false;')));
+    run(ctx,background);
     ctx.fixtureUI={layout,mount(){calls.mount++;}};run(ctx,'installBackgroundRuntime(fixtureUI)');advance(0);
     return {ctx,document,root,video,calls,timers,advance,flush,translations,audioCache,pending,setOpen(value,name='home'){open=value;page=name;root.emit('wv-ui-change');advance(0);}};
 }
