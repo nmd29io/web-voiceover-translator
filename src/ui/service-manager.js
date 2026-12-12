@@ -51,7 +51,7 @@
         const capabilityBox=details(modelForm,'Khả năng bổ sung'),capabilityFields={};
         for(const c of serviceCapabilities)checkbox(capabilityBox,capabilityFields,'cap-'+c,serviceCapabilityLabel[c]+(['asr','ocr'].includes(c)?' (chưa có runtime)':c==='image'?' (chưa lấy khung hình video)':''));
         const connectionFromModel=make('button','Cấu hình kết nối');modelForm.insertBefore(connectionFromModel,modelForm.firstChild);
-        connectionFromModel.onclick=()=>{const service=serviceRecords().find(x=>x.id===modelService);if(service)openService(service);};
+        connectionFromModel.onclick=()=>{const service=serviceRecords().find(x=>x.id===modelService);if(service&&confirm('Mở cấu hình kết nối? Các chỉnh sửa model chưa lưu sẽ bị bỏ.'))openService(service);};
         field(modelForm,modelFields,'model','Model ID').placeholder='ID chính xác do dịch vụ cung cấp';
         const voiceField=field(modelForm,modelFields,'voice','Voice ID');
         const nativeVoice=field(modelForm,modelFields,'nativeVoice','Giọng đọc','select');nativeVoice.onchange=()=>{voiceField.value=nativeVoice.value;};
@@ -98,9 +98,9 @@
             requestResult.textContent='';
             const disabled=!requestEnabled.checked;
             for(const [key,input] of Object.entries(requestFields))if(!['requestChoice','requestEnabled'].includes(key)){input.disabled=disabled;input.closest('label').hidden=key==='requestTimeUnit'&&kind!=='subtitle';}
-            requestRun.disabled=['asr','ocr','tts'].includes(kind);requestPreview.disabled=['asr','ocr'].includes(kind);
+            requestRun.disabled=['asr','ocr','tts','translation'].includes(kind);requestPreview.disabled=['asr','ocr'].includes(kind);
         }
-        requestChoice.onchange=()=>{flushRequest();showRequest(requestChoice.value);};
+        requestChoice.onchange=()=>{stopTests();flushRequest();showRequest(requestChoice.value);};
         requestEnabled.onchange=()=>{flushRequest();showRequest(activeRequest);};
         const selectedCapabilities=()=>[...new Set([modelFields.kind.value,...serviceCapabilities.filter(c=>capabilityFields['cap-'+c].checked)])];
         function refreshRequestChoices(){
@@ -141,7 +141,7 @@
         function serviceDraft(){
             const old=serviceRecords().find(x=>x.id===serviceEdit);
             const type=value(serviceFields,'type'),native=['edge','speech','android','stv'].includes(type);
-            if(old&&old.type!==type&&!confirm('Đổi preset có thể thay đổi request và cách xác thực. Kiểm tra endpoint, API key và model trước khi lưu. Tiếp tục?'))throw Error('Chưa đổi preset');
+            if(old&&old.type!==type&&!confirm('Đổi preset có thể thay đổi hoặc bỏ các thông số không tương thích. Kiểm tra endpoint, API key và model trước khi lưu. Tiếp tục?'))throw Error('Chưa đổi preset');
             const models=old?.models?.length?old.models:native?[{id:serviceId(type==='stv'?'custom':'tts'),name:type==='stv'?'Dịch thuật':'Mặc định',kind:type==='stv'?'translation':'tts'}]:[];
             return normalizeServiceRecord({...(old||{}),models,id:serviceEdit||serviceId('service'),name:value(serviceFields,'serviceName'),type:value(serviceFields,'type'),endpoint:value(serviceFields,'endpoint'),apiKeys:value(serviceFields,'apiKeys').split(/\r?\n/),keyRequired:value(serviceFields,'keyRequired'),proxy:value(serviceFields,'proxy'),headers:value(serviceFields,'headers'),method:value(serviceFields,'method'),revision:nextServiceRevision()});
         }
@@ -188,10 +188,10 @@
             }catch(e){if(bridgeController===ctrl&&!ctrl.signal.aborted)statusLine.textContent='Bridge: '+serviceRedact(e.message,service)+' · kiểm tra ứng dụng đã bật';}
             finally{if(bridgeController===ctrl){bridgeController=null;bridgeLoad.disabled=false;}}
         };
-        function modelDraft(){
+        function modelDraft(testOnly=false){
             const service=serviceRecords().find(x=>x.id===modelService);if(!service)throw Error('Dịch vụ đã bị xóa');
             flushRequest();const capabilities=selectedCapabilities();
-            if(capabilities.includes('subtitle')&&!requestDrafts.subtitle)throw Error('Cấu hình request Lấy phụ đề trước khi lưu');
+            if(!testOnly&&capabilities.includes('subtitle')&&!requestDrafts.subtitle)throw Error('Cấu hình request Lấy phụ đề trước khi lưu');
             const model=normalizeServiceModel({capabilities,requests:requestDrafts,id:modelEdit||serviceId(value(modelFields,'kind')==='tts'?'tts':'custom'),name:value(modelFields,'modelName'),kind:value(modelFields,'kind'),model:value(modelFields,'model'),voice:value(modelFields,'voice'),format:value(modelFields,'format'),template:value(modelFields,'template'),responseType:value(modelFields,'responseType'),responsePath:value(modelFields,'responsePath'),audioMime:value(modelFields,'audioMime'),sampleRate:value(modelFields,'sampleRate'),channels:value(modelFields,'channels'),supportsReasoning:value(modelFields,'supportsReasoning'),reasoning:value(modelFields,'reasoning'),prompts:{single:value(modelFields,'promptSingle'),batch:value(modelFields,'promptBatch'),tts:value(modelFields,'promptTts')},limits:{rpm:value(modelFields,'rpm'),tpm:value(modelFields,'tpm'),concurrency:value(modelFields,'concurrency'),timeoutMs:Number(value(modelFields,'timeout'))*1000},revision:nextServiceRevision()},service.type);
             if(!value(modelFields,'modelName').trim())throw Error('Nhập tên hiển thị model');
             if(['openai','gemini'].includes(service.type)&&model.capabilities.some(c=>['translation','tts','image','asr','ocr'].includes(c))&&!model.model)throw Error('Nhập Model ID');
@@ -223,16 +223,16 @@
         modelFields.kind.onchange=()=>{syncModelFields(true);modelFields.testText.value=modelFields.kind.value==='tts'?'Xin chào, đây là giọng đọc thử.':'Translate Hello into Vietnamese. Return only the translation.';};modelFields.supportsReasoning.onchange=()=>syncModelFields();
         for(const input of Object.values(capabilityFields))input.onchange=()=>syncModelFields();
         function namedRequestDraft(){
-            const {service,model}=modelDraft(),kind=activeRequest;
+            const {service,model}=modelDraft(true),kind=activeRequest;
             const provider=flattenServiceModel(service,model,kind);
             if(!model.capabilities.includes(kind)&&!serviceAuxiliary.includes(kind))throw Error('Chưa bật khả năng này');
-            const input=prompt('Dữ liệu thử (URL video / URL ảnh / job ID / văn bản). Không dùng dữ liệu nhạy cảm.','');
+            const input=['voices','models'].includes(kind)?'':prompt('Dữ liệu thử (URL video / URL ảnh / job ID / văn bản). Không dùng dữ liệu nhạy cảm.','');
             if(input===null)return null;
             const context=kind==='subtitle'?{videoUrl:input}:kind==='image'?{imageUrl:input,prompt:'Translate the text in this image.'}:kind==='status'?{jobId:input}:{prompt:input};
             return {provider,kind,context,input};
         }
         requestPreview.onclick=()=>{try{const d=namedRequestDraft();if(d)requestResult.textContent=JSON.stringify(serviceRequestPreview(d.provider,d.kind,d.input,d.context),null,2);}catch(e){requestResult.textContent=e.message;}};
-        requestRun.onclick=async()=>{let d,ctrl;try{d=namedRequestDraft();if(!d)return;if(d.kind==='translation')throw Error('Dùng Kiểm tra API cho dịch văn bản');stopTests();ctrl=new AbortController();testController=ctrl;requestRun.disabled=true;requestResult.textContent='Đang kiểm tra…';const result=await requestServiceData(d.provider,d.kind,d.context,ctrl.signal);if(testController!==ctrl)return;const data=d.kind==='subtitle'?serviceSubtitleCues(result,d.provider.requests?.subtitle?.timeUnit):result;requestResult.textContent=JSON.stringify(serviceRedact(data,d.provider),null,2).slice(0,4000);}catch(e){if(!ctrl||testController===ctrl)requestResult.textContent=d?serviceRedact(e.message,d.provider):e.message;}finally{if(testController===ctrl)testController=null;requestRun.disabled=['asr','ocr','tts'].includes(activeRequest);}};
+        requestRun.onclick=async()=>{let d,ctrl;try{d=namedRequestDraft();if(!d)return;if(d.kind==='translation')throw Error('Dùng Kiểm tra API cho dịch văn bản');stopTests();ctrl=new AbortController();testController=ctrl;requestRun.disabled=true;requestResult.textContent='Đang kiểm tra…';const result=await requestServiceData(d.provider,d.kind,d.context,ctrl.signal);if(testController!==ctrl)return;const data=d.kind==='subtitle'?serviceSubtitleCues(result,d.provider.requests?.subtitle?.timeUnit):result;requestResult.textContent=JSON.stringify(serviceRedact(data,d.provider),null,2).slice(0,4000);}catch(e){if(!ctrl||testController===ctrl)requestResult.textContent=d?serviceRedact(e.message,d.provider):e.message;}finally{if(testController===ctrl)testController=null;requestRun.disabled=['asr','ocr','tts','translation'].includes(activeRequest);}};
         previewButton.onclick=()=>{try{const {provider}=modelDraft();diagnostics.textContent=JSON.stringify(serviceRequestPreview(provider,provider.kind,modelFields.testText.value),null,2);diagnostics.hidden=false;}catch(e){statusLine.textContent=e.message;}};
         stopButton.onclick=()=>{stopTests();statusLine.textContent='Đã dừng kiểm tra';};
         const changedDuringTest=()=>{if(testController||testAudio){stopTests();statusLine.textContent='Cấu hình đã đổi; chạy lại kiểm tra.';}};

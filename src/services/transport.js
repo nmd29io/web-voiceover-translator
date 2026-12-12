@@ -110,7 +110,7 @@
     // Health belongs to a model/configuration and its credentials, not to a cue.
     // Transient outages share a model circuit so rotating keys cannot multiply retries.
     const serviceHealth=new Map();let serviceHealthVersion=0;
-    function serviceHealthScope(p){return JSON.stringify([p.serviceId||'',p.id||'',p.revision||'',p.type||'',p.endpoint||'',p.model||'',p.method||'',p.headers||'',p.template||'',p.proxy||'',serviceKeys(p)]);}
+    function serviceHealthScope(p){return JSON.stringify([p.serviceId||'',p.id||'',p.revision||'',p.type||'',p.endpoint||'',p.model||'',p.method||'',p.headers||'',p.template||'',p.proxy||'',p.requests||{},serviceKeys(p)]);}
     function serviceHealthEntry(p,key=null){
         const scope=serviceHealthScope(p),id=scope+'|'+(key===null?'model':JSON.stringify(key));let entry=serviceHealth.get(id);
         if(!entry){entry={id,providerId:p.id,scope,failures:0,attempt:0,until:0,blocked:false,probe:false,version:0,lastUsed:Date.now()};serviceHealth.set(id,entry);
@@ -221,12 +221,15 @@
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
     // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
     async function requestServiceData(p,kind,context,signal){
-        return serviceWithSlot(p,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
+        if(!['subtitle','image','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
+        const route={...p,id:['voices','models','status'].includes(kind)?(p.modelId||p.id)+'::'+kind:p.id,modelId:p.modelId||p.id};
+        return serviceWithSlot(route,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
             const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
             if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
             const {json}=serviceParseJson(r,p);
             const result=request.responsePath?servicePath(json,request.responsePath):json;
             if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
+            if(kind==='image'&&!request.responsePath){const text=json.choices?.[0]?.message?.content??json.text??json.translation;if(typeof text==='string')return text;}
             return result;
         });
     }

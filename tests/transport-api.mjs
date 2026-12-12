@@ -13,7 +13,7 @@ function runtime(respond){
     const calls=[];let aborts=0;
     const sandbox={URL,URLSearchParams,Blob,ArrayBuffer,Uint8Array,DataView,TextDecoder,atob,setTimeout,clearTimeout,performance,AbortController,
         GM_xmlhttpRequest(options){calls.push(options);queueMicrotask(()=>respond?.(options,calls.length));return {abort(){aborts++;options.onabort?.();}};}};
-    vm.createContext(sandbox);vm.runInContext(source+'\nglobalThis.api={requestServiceAudio,requestServiceText,requestServiceTextCallback,serviceRequestPreview,serviceBuildRequest,servicePcmWav,serviceAudioBlob,serviceRedact};',sandbox);
+    vm.createContext(sandbox);vm.runInContext(source+'\nglobalThis.api={requestServiceAudio,requestServiceText,requestServiceTextCallback,serviceRequestPreview,serviceBuildRequest,servicePcmWav,serviceAudioBlob,serviceRedact,requestServiceData,serviceSubtitleCues};',sandbox);
     return {api:sandbox.api,calls,get aborts(){return aborts;}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
@@ -155,4 +155,22 @@ test('Request previews and echoed errors redact hardcoded template and URL crede
 test('Gemini numeric reasoning budget differs from named thinking level',()=>{
     const r=runtime(),budget=r.api.serviceBuildRequest(provider({type:'gemini',reasoning:'2048'}),'translation','Hello','key');assert.equal(budget.body.generationConfig.thinkingConfig.thinkingBudget,2048);
     const level=r.api.serviceBuildRequest(provider({type:'gemini',reasoning:'low'}),'translation','Hello','key');assert.equal(level.body.generationConfig.thinkingConfig.thinkingLevel,'LOW');
+});
+
+
+test('named subtitle requests share HTTP transport and encode video URL in query',async()=>{
+    const r=runtime(o=>o.onload(jsonResponse({data:{cues:[{start:1000,end:2000,text:'Hello'}]}})));
+    const p=provider({kind:'subtitle',type:'http',requests:{subtitle:{path:'/subtitles?url={{videoUrl}}',method:'GET',responsePath:'data.cues',timeUnit:'ms'}}});
+    const result=await r.api.requestServiceData(p,'subtitle',{videoUrl:'https://site.test/watch?v=42'});
+    assert.equal(r.calls[0].url,'https://api.example.com/subtitles?url=https%3A%2F%2Fsite.test%2Fwatch%3Fv%3D42');
+    assert.equal(r.calls[0].data,undefined);assert.equal(r.calls[0].anonymous,true);assert.equal(r.calls[0].redirect,'error');
+    assert.equal(r.api.serviceSubtitleCues(result,'ms')[0].start,1);
+});
+
+test('secondary TTS path overrides the shared chat endpoint and named auxiliary data is parsed',async()=>{
+    const r=runtime(o=>o.onload(o.url.endsWith('/voices')?jsonResponse({data:['a','b']}):audioResponse()));
+    const p=provider({modelId:'mixed',requests:{tts:{path:'/v1/audio/speech',method:'POST'},voices:{path:'/voices',method:'GET',responsePath:'data'}}});
+    const audio=await r.api.requestServiceAudio(p,'Hello');
+    assert.equal(audio.type,'audio/wav');assert.equal(r.calls[0].url,'https://api.example.com/v1/audio/speech');
+    assert.deepEqual(Array.from(await r.api.requestServiceData(p,'voices',{})),['a','b']);
 });

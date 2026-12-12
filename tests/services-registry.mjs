@@ -164,3 +164,22 @@ test('image preset builds image_url content without changing translation request
     assert.equal(req.body.messages[0].content[1].image_url.url,'https://example.org/image.png');
     assert.equal(app.json('serviceBuildRequest(serviceProviderFor("index"),"translation","Hello").body.messages[0].content'),'Hello');
 });
+
+
+test('legacy primary IDs stay stable for TTS and multi-capability models after reload',()=>{
+    const app=registry({'wv-services-v2':{version:2,nativeTts:true,services:[{id:'s',name:'My service',type:'http',endpoint:'https://example.org/api',models:[{id:'old-tts',kind:'tts',name:'Voice',voice:'saved-voice',template:'{"input":"{{text}}"}'}]}]}},true);
+    assert.equal(app.json('serviceProviderFor("old-tts")').voice,'saved-voice');
+    app.evaluate('const updated=serviceRecords();updated[0].models[0].capabilities.push("translation");saveServiceRecords(updated)');
+    assert.equal(app.json('serviceProviderFor("old-tts")').kind,'tts');
+    assert.equal(app.json('serviceProviderFor("old-tts::translation")').template,'');
+    const loaded=registry(Object.fromEntries(app.storage));
+    assert.equal(loaded.json('serviceProviderFor("old-tts::translation")').kind,'translation');
+    assert.equal(loaded.json('serviceProviderFor("old-tts")').voice,'saved-voice');
+});
+
+test('same-named models remain distinguishable without changing routing IDs',()=>{
+    const app=registry();
+    app.evaluate('saveServiceRecords([{id:"s",name:"API",type:"http",endpoint:"https://example.org",models:[{id:"a",name:"Same"},{id:"b",name:"Same"}]}])');
+    assert.deepEqual(app.json('serviceProviders("translation").map(p=>p.id)'),['a','b']);
+    assert.equal(new Set(app.json('serviceProviders("translation").map(p=>p.displayName)')).size,2);
+});

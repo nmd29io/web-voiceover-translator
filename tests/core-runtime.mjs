@@ -129,3 +129,21 @@ test('discovery does not duplicate an in-progress manual source load',async()=>{
   resolve([]);assert.equal(await request,false);assert.equal(run(ctx,'subtitleLoadToken'),0);
   assert.equal(stats().invalidations,1);
 });
+
+
+test('external subtitle request is opt-in, cached, and rejects previous media responses',async()=>{
+  const {ctx,ui,setKey}=sessionContext();
+  let calls=0,release;
+  const provider={id:'sub',kind:'subtitle',revision:'1',displayName:'Subtitle API',requests:{subtitle:{timeUnit:'s'}}};
+  Object.assign(ctx,{AbortController,location:{href:'https://site.test/watch/1?v=123&token=secret#part'},targetLanguage:()=> 'vi',serviceProviderFor:id=>id==='sub'?provider:null,requestServiceData:async(_p,_kind,input)=>{calls++;assert.equal(input.videoUrl,'https://site.test/watch/1?v=123');return [{start:0,end:2,text:'Hello'}];},serviceSubtitleCues:x=>x,serviceRedact:x=>x});
+  ui.wvSubtitleProvider=element({value:''});
+  assert.equal(await run(ctx,'externalSubtitleTrack(mediaInfo,"current",()=>true)'),null);assert.equal(calls,0);
+  ui.wvSubtitleProvider.value='sub';
+  const first=await run(ctx,'externalSubtitleTrack(mediaInfo,"current",()=>videoKey()==="current")');
+  assert.equal(first.externalApi,true);assert.equal(first.identity,'current');
+  assert.equal(await run(ctx,'externalSubtitleTrack(mediaInfo,"current",()=>true)'),first);assert.equal(calls,1);
+  ctx.requestServiceData=()=>new Promise(r=>{release=r;});
+  const pending=run(ctx,'externalSubtitleTrack(mediaInfo,"current",()=>videoKey()==="current",true)');
+  setKey('next');release([{start:0,end:1,text:'Wrong'}]);
+  assert.equal(await pending,null);
+});

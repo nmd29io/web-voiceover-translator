@@ -722,11 +722,20 @@
     function serviceModelLabel(service,model){return service.models?.length===1?service.name:model.name;}
     function flattenServiceModel(service,model,kind=model.kind){
         const label=serviceModelLabel(service,model);
-        const collision=services.some(s=>s.models.some(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label));
-        return {...service,...model,...(kind!==model.kind?{template:'',responseType:'auto',responsePath:''}:{}),kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:collision?label+' · '+(label===service.name?(model.model||model.name||model.id):service.name):label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
+        const peers=services.flatMap(s=>s.models.filter(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label).map(m=>({service:s,model:m})));
+        const qualified=label===service.name?label+' · '+(model.model||model.name):label+' · '+service.name;
+        const duplicate=peers.some(({service:s,model:m})=>(label===s.name?label+' · '+(m.model||m.name):label+' · '+s.name)===qualified);
+        return {...service,...model,...(kind!==model.kind?{template:'',responseType:'auto',responsePath:''}:{}),kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:peers.length?qualified+(duplicate?' · '+model.id:''):label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
     }
     function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||(model.capabilities||[model.kind]).includes(kind)).map(model=>flattenServiceModel(service,model,kind||model.kind)));}
-    function serviceProviderFor(id){for(const kind of serviceCapabilities){const p=serviceProviders(kind).find(model=>model.id===id);if(p)return p;}return undefined;}
+    function serviceProviderFor(id){
+        if(!id)return undefined;
+        for(const service of services)for(const model of service.models){
+            if(model.id===id)return flattenServiceModel(service,model);
+            for(const kind of model.capabilities||[])if(kind!==model.kind&&serviceRouteId(model,kind)===id)return flattenServiceModel(service,model,kind);
+        }
+        return undefined;
+    }
     function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
     function saveServiceRecords(records){
         const next=validateServiceRecords(records);
@@ -847,7 +856,7 @@
     // Health belongs to a model/configuration and its credentials, not to a cue.
     // Transient outages share a model circuit so rotating keys cannot multiply retries.
     const serviceHealth=new Map();let serviceHealthVersion=0;
-    function serviceHealthScope(p){return JSON.stringify([p.serviceId||'',p.id||'',p.revision||'',p.type||'',p.endpoint||'',p.model||'',p.method||'',p.headers||'',p.template||'',p.proxy||'',serviceKeys(p)]);}
+    function serviceHealthScope(p){return JSON.stringify([p.serviceId||'',p.id||'',p.revision||'',p.type||'',p.endpoint||'',p.model||'',p.method||'',p.headers||'',p.template||'',p.proxy||'',p.requests||{},serviceKeys(p)]);}
     function serviceHealthEntry(p,key=null){
         const scope=serviceHealthScope(p),id=scope+'|'+(key===null?'model':JSON.stringify(key));let entry=serviceHealth.get(id);
         if(!entry){entry={id,providerId:p.id,scope,failures:0,attempt:0,until:0,blocked:false,probe:false,version:0,lastUsed:Date.now()};serviceHealth.set(id,entry);
@@ -958,12 +967,15 @@
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
     // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
     async function requestServiceData(p,kind,context,signal){
-        return serviceWithSlot(p,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
+        if(!['subtitle','image','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
+        const route={...p,id:['voices','models','status'].includes(kind)?(p.modelId||p.id)+'::'+kind:p.id,modelId:p.modelId||p.id};
+        return serviceWithSlot(route,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
             const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
             if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
             const {json}=serviceParseJson(r,p);
             const result=request.responsePath?servicePath(json,request.responsePath):json;
             if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
+            if(kind==='image'&&!request.responsePath){const text=json.choices?.[0]?.message?.content??json.text??json.translation;if(typeof text==='string')return text;}
             return result;
         });
     }
@@ -1670,15 +1682,17 @@
     let subtitleApiController=null,subtitleApiCache=null,subtitleApiEpoch=0;
     function cancelSubtitleApi(){subtitleApiEpoch++;subtitleApiController?.abort();subtitleApiController=null;subtitleApiCache=null;}
     function subtitleApiContext(info){
-        const url=new URL(location.href);url.hash='';
-        // Never include a media URL, cookies or credentials automatically.
+        const url=new URL(location.href);url.hash='';url.username='';url.password='';
+        // Only keep ordinary video identifiers; do not send arbitrary signed or session query parameters.
+        for(const name of [...url.searchParams.keys()])if(!['v','p','t','id','video','video_id','bvid','aid','cid','episode','ep'].includes(name))url.searchParams.delete(name);
+        // Never include a media URL or cookies automatically.
         return {videoUrl:url.href,videoId:info.bvid||info.aid||'',cid:info.cid||'',sourceLanguage:'',targetLanguage:targetLanguage()};
     }
     async function externalSubtitleTrack(info,key,valid,force=false){
         const id=$('wvSubtitleProvider')?.value,p=serviceProviderFor(id);
         if(!p||p.kind!=='subtitle'||!p.requests?.subtitle)return null;
-        const signature=JSON.stringify([key,id,p.revision]);
-        if(!force&&subtitleApiCache?.signature===signature)return subtitleApiCache.track;
+        const signature=JSON.stringify([key,id,p.revision,targetLanguage()]);
+        if(!force&&subtitleApiCache?.signature===signature){if(!subtitleApiCache.track&&subtitleApiCache.error)status(subtitleApiCache.error);return subtitleApiCache.track;}
         subtitleApiController?.abort();const ctrl=new AbortController(),epoch=++subtitleApiEpoch;subtitleApiController=ctrl;
         subtitleApiCache={signature,track:null};
         const current=()=>valid()&&epoch===subtitleApiEpoch&&!ctrl.signal.aborted&&$('wvSubtitleProvider')?.value===id;
@@ -1686,9 +1700,11 @@
             status('Đang lấy phụ đề qua '+p.displayName+'…');
             const data=await requestServiceData(p,'subtitle',subtitleApiContext(info),ctrl.signal);
             if(!current())return null;
-            const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit),track={uid:'external:'+id,revision:p.revision,identity:key,externalApi:true,lan:'und',lan_doc:p.displayName,source:'API phụ đề',cues};
+            const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit);
+            let hash=2166136261;for(const cue of cues){const value=JSON.stringify([cue.start,cue.end,cue.text]);for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619);}
+            const track={uid:'external:'+id,revision:p.revision+':'+(hash>>>0).toString(36),identity:key,externalApi:true,lan:'und',lan_doc:p.displayName,source:'API phụ đề',cues};
             subtitleApiCache={signature,track};return track;
-        }catch(e){if(current())status('API phụ đề: '+serviceRedact(e.message,p));return null;}
+        }catch(e){if(current()){const error='API phụ đề: '+serviceRedact(e.message,p);subtitleApiCache={signature,track:null,error};status(error);}return null;}
         finally{if(subtitleApiController===ctrl)subtitleApiController=null;}
     }
     function refreshSubtitleApiOptions(){
@@ -1697,7 +1713,7 @@
         const models=serviceProviders('subtitle').filter(p=>p.requests?.subtitle);
         select.replaceChildren(new Option('Không dùng',''),...models.map(p=>new Option(p.displayName,p.id)));
         select.value=models.some(p=>p.id===selected)?selected:'';
-        if(selected!==select.value||subtitleApiCache){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
+        if(selected!==select.value||subtitleApiCache||subtitleApiController){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
     }
     function trackLanguage(t){return t?.overrideLang||t?.detectedLang||normalizeLanguage(t?.lan);}
     function trackLabel(t,i){const lang=trackLanguage(t),name=t.lan_doc||'Phụ đề '+(i+1);return name+' · '+languageName(lang)+' ('+lang+')'+(t.source?' · '+t.source:'');}
@@ -2165,7 +2181,7 @@
         const capabilityBox=details(modelForm,'Khả năng bổ sung'),capabilityFields={};
         for(const c of serviceCapabilities)checkbox(capabilityBox,capabilityFields,'cap-'+c,serviceCapabilityLabel[c]+(['asr','ocr'].includes(c)?' (chưa có runtime)':c==='image'?' (chưa lấy khung hình video)':''));
         const connectionFromModel=make('button','Cấu hình kết nối');modelForm.insertBefore(connectionFromModel,modelForm.firstChild);
-        connectionFromModel.onclick=()=>{const service=serviceRecords().find(x=>x.id===modelService);if(service)openService(service);};
+        connectionFromModel.onclick=()=>{const service=serviceRecords().find(x=>x.id===modelService);if(service&&confirm('Mở cấu hình kết nối? Các chỉnh sửa model chưa lưu sẽ bị bỏ.'))openService(service);};
         field(modelForm,modelFields,'model','Model ID').placeholder='ID chính xác do dịch vụ cung cấp';
         const voiceField=field(modelForm,modelFields,'voice','Voice ID');
         const nativeVoice=field(modelForm,modelFields,'nativeVoice','Giọng đọc','select');nativeVoice.onchange=()=>{voiceField.value=nativeVoice.value;};
@@ -2212,9 +2228,9 @@
             requestResult.textContent='';
             const disabled=!requestEnabled.checked;
             for(const [key,input] of Object.entries(requestFields))if(!['requestChoice','requestEnabled'].includes(key)){input.disabled=disabled;input.closest('label').hidden=key==='requestTimeUnit'&&kind!=='subtitle';}
-            requestRun.disabled=['asr','ocr','tts'].includes(kind);requestPreview.disabled=['asr','ocr'].includes(kind);
+            requestRun.disabled=['asr','ocr','tts','translation'].includes(kind);requestPreview.disabled=['asr','ocr'].includes(kind);
         }
-        requestChoice.onchange=()=>{flushRequest();showRequest(requestChoice.value);};
+        requestChoice.onchange=()=>{stopTests();flushRequest();showRequest(requestChoice.value);};
         requestEnabled.onchange=()=>{flushRequest();showRequest(activeRequest);};
         const selectedCapabilities=()=>[...new Set([modelFields.kind.value,...serviceCapabilities.filter(c=>capabilityFields['cap-'+c].checked)])];
         function refreshRequestChoices(){
@@ -2255,7 +2271,7 @@
         function serviceDraft(){
             const old=serviceRecords().find(x=>x.id===serviceEdit);
             const type=value(serviceFields,'type'),native=['edge','speech','android','stv'].includes(type);
-            if(old&&old.type!==type&&!confirm('Đổi preset có thể thay đổi request và cách xác thực. Kiểm tra endpoint, API key và model trước khi lưu. Tiếp tục?'))throw Error('Chưa đổi preset');
+            if(old&&old.type!==type&&!confirm('Đổi preset có thể thay đổi hoặc bỏ các thông số không tương thích. Kiểm tra endpoint, API key và model trước khi lưu. Tiếp tục?'))throw Error('Chưa đổi preset');
             const models=old?.models?.length?old.models:native?[{id:serviceId(type==='stv'?'custom':'tts'),name:type==='stv'?'Dịch thuật':'Mặc định',kind:type==='stv'?'translation':'tts'}]:[];
             return normalizeServiceRecord({...(old||{}),models,id:serviceEdit||serviceId('service'),name:value(serviceFields,'serviceName'),type:value(serviceFields,'type'),endpoint:value(serviceFields,'endpoint'),apiKeys:value(serviceFields,'apiKeys').split(/\r?\n/),keyRequired:value(serviceFields,'keyRequired'),proxy:value(serviceFields,'proxy'),headers:value(serviceFields,'headers'),method:value(serviceFields,'method'),revision:nextServiceRevision()});
         }
@@ -2302,10 +2318,10 @@
             }catch(e){if(bridgeController===ctrl&&!ctrl.signal.aborted)statusLine.textContent='Bridge: '+serviceRedact(e.message,service)+' · kiểm tra ứng dụng đã bật';}
             finally{if(bridgeController===ctrl){bridgeController=null;bridgeLoad.disabled=false;}}
         };
-        function modelDraft(){
+        function modelDraft(testOnly=false){
             const service=serviceRecords().find(x=>x.id===modelService);if(!service)throw Error('Dịch vụ đã bị xóa');
             flushRequest();const capabilities=selectedCapabilities();
-            if(capabilities.includes('subtitle')&&!requestDrafts.subtitle)throw Error('Cấu hình request Lấy phụ đề trước khi lưu');
+            if(!testOnly&&capabilities.includes('subtitle')&&!requestDrafts.subtitle)throw Error('Cấu hình request Lấy phụ đề trước khi lưu');
             const model=normalizeServiceModel({capabilities,requests:requestDrafts,id:modelEdit||serviceId(value(modelFields,'kind')==='tts'?'tts':'custom'),name:value(modelFields,'modelName'),kind:value(modelFields,'kind'),model:value(modelFields,'model'),voice:value(modelFields,'voice'),format:value(modelFields,'format'),template:value(modelFields,'template'),responseType:value(modelFields,'responseType'),responsePath:value(modelFields,'responsePath'),audioMime:value(modelFields,'audioMime'),sampleRate:value(modelFields,'sampleRate'),channels:value(modelFields,'channels'),supportsReasoning:value(modelFields,'supportsReasoning'),reasoning:value(modelFields,'reasoning'),prompts:{single:value(modelFields,'promptSingle'),batch:value(modelFields,'promptBatch'),tts:value(modelFields,'promptTts')},limits:{rpm:value(modelFields,'rpm'),tpm:value(modelFields,'tpm'),concurrency:value(modelFields,'concurrency'),timeoutMs:Number(value(modelFields,'timeout'))*1000},revision:nextServiceRevision()},service.type);
             if(!value(modelFields,'modelName').trim())throw Error('Nhập tên hiển thị model');
             if(['openai','gemini'].includes(service.type)&&model.capabilities.some(c=>['translation','tts','image','asr','ocr'].includes(c))&&!model.model)throw Error('Nhập Model ID');
@@ -2337,16 +2353,16 @@
         modelFields.kind.onchange=()=>{syncModelFields(true);modelFields.testText.value=modelFields.kind.value==='tts'?'Xin chào, đây là giọng đọc thử.':'Translate Hello into Vietnamese. Return only the translation.';};modelFields.supportsReasoning.onchange=()=>syncModelFields();
         for(const input of Object.values(capabilityFields))input.onchange=()=>syncModelFields();
         function namedRequestDraft(){
-            const {service,model}=modelDraft(),kind=activeRequest;
+            const {service,model}=modelDraft(true),kind=activeRequest;
             const provider=flattenServiceModel(service,model,kind);
             if(!model.capabilities.includes(kind)&&!serviceAuxiliary.includes(kind))throw Error('Chưa bật khả năng này');
-            const input=prompt('Dữ liệu thử (URL video / URL ảnh / job ID / văn bản). Không dùng dữ liệu nhạy cảm.','');
+            const input=['voices','models'].includes(kind)?'':prompt('Dữ liệu thử (URL video / URL ảnh / job ID / văn bản). Không dùng dữ liệu nhạy cảm.','');
             if(input===null)return null;
             const context=kind==='subtitle'?{videoUrl:input}:kind==='image'?{imageUrl:input,prompt:'Translate the text in this image.'}:kind==='status'?{jobId:input}:{prompt:input};
             return {provider,kind,context,input};
         }
         requestPreview.onclick=()=>{try{const d=namedRequestDraft();if(d)requestResult.textContent=JSON.stringify(serviceRequestPreview(d.provider,d.kind,d.input,d.context),null,2);}catch(e){requestResult.textContent=e.message;}};
-        requestRun.onclick=async()=>{let d,ctrl;try{d=namedRequestDraft();if(!d)return;if(d.kind==='translation')throw Error('Dùng Kiểm tra API cho dịch văn bản');stopTests();ctrl=new AbortController();testController=ctrl;requestRun.disabled=true;requestResult.textContent='Đang kiểm tra…';const result=await requestServiceData(d.provider,d.kind,d.context,ctrl.signal);if(testController!==ctrl)return;const data=d.kind==='subtitle'?serviceSubtitleCues(result,d.provider.requests?.subtitle?.timeUnit):result;requestResult.textContent=JSON.stringify(serviceRedact(data,d.provider),null,2).slice(0,4000);}catch(e){if(!ctrl||testController===ctrl)requestResult.textContent=d?serviceRedact(e.message,d.provider):e.message;}finally{if(testController===ctrl)testController=null;requestRun.disabled=['asr','ocr','tts'].includes(activeRequest);}};
+        requestRun.onclick=async()=>{let d,ctrl;try{d=namedRequestDraft();if(!d)return;if(d.kind==='translation')throw Error('Dùng Kiểm tra API cho dịch văn bản');stopTests();ctrl=new AbortController();testController=ctrl;requestRun.disabled=true;requestResult.textContent='Đang kiểm tra…';const result=await requestServiceData(d.provider,d.kind,d.context,ctrl.signal);if(testController!==ctrl)return;const data=d.kind==='subtitle'?serviceSubtitleCues(result,d.provider.requests?.subtitle?.timeUnit):result;requestResult.textContent=JSON.stringify(serviceRedact(data,d.provider),null,2).slice(0,4000);}catch(e){if(!ctrl||testController===ctrl)requestResult.textContent=d?serviceRedact(e.message,d.provider):e.message;}finally{if(testController===ctrl)testController=null;requestRun.disabled=['asr','ocr','tts','translation'].includes(activeRequest);}};
         previewButton.onclick=()=>{try{const {provider}=modelDraft();diagnostics.textContent=JSON.stringify(serviceRequestPreview(provider,provider.kind,modelFields.testText.value),null,2);diagnostics.hidden=false;}catch(e){statusLine.textContent=e.message;}};
         stopButton.onclick=()=>{stopTests();statusLine.textContent='Đã dừng kiểm tra';};
         const changedDuringTest=()=>{if(testController||testAudio){stopTests();statusLine.textContent='Cấu hình đã đổi; chạy lại kiểm tra.';}};
@@ -2462,7 +2478,7 @@
         stash.append(label('speechFallback'),label('fallbackEnabled'),$('edgeVoice'),$('voices'),$('customTtsVoice'));
         const apiLabel=label('api');contents['source-info'].append(apiLabel,$('sourceLanguageInfo'));
         const subtitleApiLabel=make('label','','API phụ đề dự phòng'),subtitleApiSelect=make('select');subtitleApiSelect.id='wvSubtitleProvider';subtitleApiLabel.append(subtitleApiSelect);
-        contents['source-info'].append(subtitleApiLabel,make('small','','Chỉ dùng khi không thấy softsub. Khi chọn API, URL trang video được gửi tới dịch vụ đã chọn. Không gửi cookie hoặc URL luồng media.'));
+        contents['source-info'].append(subtitleApiLabel,make('small','','Chỉ dùng khi không thấy softsub. Khi chọn API, URL trang video và các tham số nhận dạng video được gửi tới dịch vụ đã chọn. Không gửi cookie hoặc URL luồng media.'));
         refreshSubtitleApiOptions();
         subtitleApiSelect.onchange=()=>{try{localStorage.setItem('wv-subtitle-api',subtitleApiSelect.value);}catch{}cancelSubtitleApi();scheduleSubtitleDiscovery(100);};
         const duck=$('duckSettings'),duckDetails=make('details');duckDetails.append(make('summary','','Thời gian giảm âm'));for(const id of ['duckAttack','duckHold','duckRelease'])duckDetails.append(label(id));duck.append(duckDetails);const level=$('duckLevel');level.type='range';level.style.width='100%';level.style.maxWidth='none';level.addEventListener('input',()=>level.dispatchEvent(new Event('change',{bubbles:true})));

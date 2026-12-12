@@ -125,11 +125,20 @@
     function serviceModelLabel(service,model){return service.models?.length===1?service.name:model.name;}
     function flattenServiceModel(service,model,kind=model.kind){
         const label=serviceModelLabel(service,model);
-        const collision=services.some(s=>s.models.some(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label));
-        return {...service,...model,...(kind!==model.kind?{template:'',responseType:'auto',responsePath:''}:{}),kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:collision?label+' · '+(label===service.name?(model.model||model.name||model.id):service.name):label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
+        const peers=services.flatMap(s=>s.models.filter(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label).map(m=>({service:s,model:m})));
+        const qualified=label===service.name?label+' · '+(model.model||model.name):label+' · '+service.name;
+        const duplicate=peers.some(({service:s,model:m})=>(label===s.name?label+' · '+(m.model||m.name):label+' · '+s.name)===qualified);
+        return {...service,...model,...(kind!==model.kind?{template:'',responseType:'auto',responsePath:''}:{}),kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:peers.length?qualified+(duplicate?' · '+model.id:''):label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
     }
     function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||(model.capabilities||[model.kind]).includes(kind)).map(model=>flattenServiceModel(service,model,kind||model.kind)));}
-    function serviceProviderFor(id){for(const kind of serviceCapabilities){const p=serviceProviders(kind).find(model=>model.id===id);if(p)return p;}return undefined;}
+    function serviceProviderFor(id){
+        if(!id)return undefined;
+        for(const service of services)for(const model of service.models){
+            if(model.id===id)return flattenServiceModel(service,model);
+            for(const kind of model.capabilities||[])if(kind!==model.kind&&serviceRouteId(model,kind)===id)return flattenServiceModel(service,model,kind);
+        }
+        return undefined;
+    }
     function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
     function saveServiceRecords(records){
         const next=validateServiceRecords(records);
