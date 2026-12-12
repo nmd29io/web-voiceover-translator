@@ -10,7 +10,7 @@ const jsonResponse=value=>({status:200,response:arrayBuffer(JSON.stringify(value
 const provider=(extra={})=>({id:'tts:test',serviceId:'service:test',type:'openai',endpoint:'https://api.example.com/v1',model:'test-model',voice:'test-voice',apiKeys:['secret-first','secret-second'],limits:{concurrency:2,timeoutMs:2000},...extra});
 function runtime(respond){
     const calls=[];let aborts=0;
-    const sandbox={URL,URLSearchParams,Blob,ArrayBuffer,Uint8Array,DataView,TextDecoder,atob,setTimeout,clearTimeout,performance,AbortController,
+    const sandbox={URL,URLSearchParams,Blob,FormData,ArrayBuffer,Uint8Array,DataView,TextDecoder,atob,setTimeout,clearTimeout,performance,AbortController,
         GM_xmlhttpRequest(options){calls.push(options);queueMicrotask(()=>respond?.(options,calls.length));return {abort(){aborts++;options.onabort?.();}};}};
     vm.createContext(sandbox);vm.runInContext(source+'\nglobalThis.api={requestServiceAudio,requestServiceText,requestServiceTextCallback,serviceRequestPreview,serviceBuildRequest,servicePcmWav,serviceAudioBlob,serviceRedact,requestServiceData,serviceSubtitleCues};',sandbox);
     return {api:sandbox.api,calls,get aborts(){return aborts;}};
@@ -198,4 +198,30 @@ test('Gemini 3.8 GenerateContent uses the new voice field while preserving older
     const legacy=r.api.serviceBuildRequest({...p,model:'gemini-2.5-flash-preview-tts'},'tts','Hello','key');
     assert.equal(legacy.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'vi-custom-id');
     assert.throws(()=>r.api.serviceBuildRequest({...p,format:'mp3'},'tts','Hello','key'),/WAV/);
+});
+
+test('ASR multipart preserves original MP3 filename and raw async job response',async()=>{
+    const r=runtime(o=>o.onload(jsonResponse({ok:true,job_id:'test-job'})));
+    const p=provider({kind:'asr',type:'http',model:'9b',requests:{asr:{path:'/api/echo/s2tt',method:'POST',bodyType:'multipart',template:'{"file":"{{audioFile}}","lang":"zh","model":"{{model}}","src":"zh","with_ts":"1"}',responseType:'json',responsePath:'job_id'}}});
+    const context={audioFile:new Blob(['test'],{type:'audio/mpeg'}),audioFilename:'sample.mp3'};
+    const raw=await r.api.requestServiceData(p,'asr',context,undefined,{rawResponse:true});
+    assert.equal(raw.job_id,'test-job');assert.equal(raw.ok,true);
+    const req=r.calls[0],file=req.data.get('file');
+    assert.equal(file.name,'sample.mp3');assert.equal(file.type,'audio/mpeg');assert.equal(req.data.get('model'),'9b');assert.equal(req.data.get('with_ts'),'1');assert.equal(req.headers['Content-Type'],undefined);
+    assert.equal(req.anonymous,true);
+    assert.equal(await r.api.requestServiceData(p,'asr',context),'test-job');
+    const preview=r.api.serviceRequestPreview(p,'asr','',context);assert.equal(preview.body.file.filename,'sample.mp3');assert.equal(preview.body.lang,'zh');assert.equal(preview.body.file.bytes,4);
+});
+test('ASR binary preserves MIME and JSON preview removes base64 payload',()=>{
+    const r=runtime(),context={audioFile:new Blob(['test'],{type:'audio/mpeg'}),audioBase64:'dGVzdA=='};
+    const p=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr',bodyType:'binary'}}});
+    assert.equal(r.api.serviceBuildRequest(p,'asr','','key',context).headers['Content-Type'],'audio/mpeg');
+    const j={...p,requests:{asr:{path:'/asr',bodyType:'json',template:'{"audio":"{{audioBase64}}","model":"{{model}}"}'}}};
+    const preview=r.api.serviceRequestPreview(j,'asr','',context);assert.equal(preview.body.audio,'[audio base64]');assert.ok(!JSON.stringify(preview).includes(context.audioBase64));
+});
+test('manual status test can return complete JSON without changing configured response path',async()=>{
+    const r=runtime(o=>o.onload(jsonResponse({state:'done',data:{text:'hello'}})));
+    const p=provider({type:'http',requests:{status:{path:'/status/{{jobId}}',method:'GET',responsePath:'data.text'}}});
+    assert.equal(await r.api.requestServiceData(p,'status',{jobId:'abc'}),'hello');
+    assert.equal((await r.api.requestServiceData(p,'status',{jobId:'abc'},undefined,{rawResponse:true})).state,'done');
 });

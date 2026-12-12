@@ -34,3 +34,12 @@ test('editor wraps text, hides credentials and releases test drafts on close',()
     assert.ok(manager.includes("testRecord=null;draftDirty=true"));
     assert.ok(!manager.includes("routeSignature=editor.value"));
 });
+
+test('ASR tester exposes audio URL/file, raw response and status without running cue parser',()=>{
+    assert.ok(manager.includes("if(k!=='ocr')"));
+    assert.ok(manager.includes("audioFile.type='file'"));
+    assert.ok(manager.includes('asrTestAudio(text,ctrl.signal'));
+    assert.ok(manager.includes('asrAudioContext(p,input.blob'));
+    assert.ok(manager.includes('{rawResponse:true}'));
+    assert.ok(manager.includes("rawResponse:kind==='status'"));
+});

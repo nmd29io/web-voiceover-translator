@@ -10,10 +10,15 @@
         const duration=(to-from)/16000,offset=from/16000;
         return serviceSubtitleCues(data,timeUnit).map(c=>({...c,start:offset+Math.min(duration,c.start),end:offset+Math.min(duration,c.end)})).filter(c=>c.end>c.start);
     }
-    async function asrRequestSegment(p,blob,from,to,signal){
-        asrCheck(signal);const context={audioFile:blob};
+    async function asrAudioContext(p,blob,signal,filename){
+        asrCheck(signal);if(!blob?.size||blob.size>64*1024*1024)throw Error('Audio rỗng hoặc vượt 64 MiB');
+        const context={audioFile:blob,audioFilename:filename};
         if(p.requests?.asr?.bodyType==='json'){const bytes=new Uint8Array(await blob.arrayBuffer());let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));context.audioBase64=btoa(str);}
-        asrCheck(signal);const result=await requestServiceData(p,'asr',context,signal);asrCheck(signal);return asrTimestampCues(result,from,to,p.requests?.asr?.timeUnit);
+        asrCheck(signal);return context;
+    }
+    async function asrRequestSegment(p,blob,from,to,signal){
+        const context=await asrAudioContext(p,blob,signal);
+        const result=await requestServiceData(p,'asr',context,signal);asrCheck(signal);return asrTimestampCues(result,from,to,p.requests?.asr?.timeUnit);
     }
     async function asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save){
         const size=chunk*16000,total=Math.ceil(pcm.length/size),cues=checkpoint?.cues?.slice()||[];

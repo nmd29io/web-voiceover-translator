@@ -40,6 +40,11 @@
     function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
     function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
     function isGemini38Tts(p){return p?.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''));}
+    function serviceAudioFilename(context){
+        const audio=context.audioFile,mime=String(audio?.type||'').split(';')[0].toLowerCase(),ext=({'audio/mpeg':'mp3','audio/mp3':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/mp4':'m4a','audio/aac':'aac','audio/ogg':'ogg','audio/webm':'webm','audio/flac':'flac','audio/x-flac':'flac'})[mime]||'bin';
+        const name=String(context.audioFilename||audio?.name||'').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').slice(0,200);
+        return name||'audio.'+ext;
+    }
     function serviceBuildRequest(p,kind,text,key='',context={}){
         const android=p.type==='android',aux=['voices','models','status'].includes(kind),extra=!['translation','tts'].includes(kind),spec=p.requests?.[kind];
         if(android){
@@ -109,13 +114,23 @@
         if(kind==='asr'){
             if(method==='GET')throw Error('ASR yêu cầu upload POST/PUT/PATCH');
             const audio=context.audioFile,bodyType=spec?.bodyType||'multipart';if(!(audio instanceof Blob)||!audio.size)throw Error('Thiếu audio ASR');
-            if(bodyType==='multipart'){const form=new FormData();for(const [k,v] of Object.entries(body||{})){if(v==='{{audioFile}}')form.append(k,audio,'audio.wav');else if(v!==null&&v!==undefined)form.append(k,String(v));}if(!Object.values(body||{}).includes('{{audioFile}}'))throw Error('Multipart ASR thiếu {{audioFile}}');for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];data=form;}
-            else if(bodyType==='binary'){for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];headers['Content-Type']='audio/wav';data=audio;}
+            if(bodyType==='multipart'){const form=new FormData();for(const [k,v] of Object.entries(body||{})){if(v==='{{audioFile}}')form.append(k,audio,serviceAudioFilename(context));else if(v!==null&&v!==undefined)form.append(k,String(v));}if(!Object.values(body||{}).includes('{{audioFile}}'))throw Error('Multipart ASR thiếu {{audioFile}}');for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];data=form;}
+            else if(bodyType==='binary'){for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];headers['Content-Type']=audio.type||'application/octet-stream';data=audio;}
             else{if(!context.audioBase64)throw Error('Thiếu audio base64');body=serviceTemplate(body,{audioBase64:context.audioBase64});data=JSON.stringify(body);}
         }
         return {url:serviceProxyUrl(p,endpoint),endpoint,method,headers,data,body,kind,responseType:p.responseType||'auto',responsePath:p.responsePath||''};
     }
-    function serviceRequestPreview(p,kind,text,context={}){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',context);return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:kind==='asr'?'[audio upload]':request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
+    function serviceRequestPreview(p,kind,text,context={}){
+        const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',context);
+        let body=request.body;
+        if(kind==='asr'){
+            const mode=p.requests?.asr?.bodyType||'multipart',audio=context.audioFile,metadata={filename:serviceAudioFilename(context),mime:audio?.type||'application/octet-stream',bytes:context.previewOnly?null:audio?.size};
+            if(mode==='binary')body={upload:metadata};
+            else if(mode==='multipart')body=Object.fromEntries(Object.entries(body||{}).map(([k,v])=>[k,v==='{{audioFile}}'?metadata:v]));
+            else{const redactAudio=x=>typeof x==='string'&&context.audioBase64?x.split(context.audioBase64).join('[audio base64]'):Array.isArray(x)?x.map(redactAudio):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,redactAudio(v)])):x;body=redactAudio(body);}
+        }
+        return serviceRedact({url:request.url,method:request.method,headers:request.headers,body,responseType:request.responseType,responsePath:request.responsePath},p);
+    }
     function servicePath(object,path){
         if(!path)return object;const normalized=String(path).replace(/^\$\.?/,'').replace(/\[(\d+)\]/g,'.$1');
         if(!/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(normalized))throw Error('Response path dùng dạng data.audio hoặc candidates[0].content.parts[0].inlineData.data');
@@ -123,13 +138,14 @@
     }
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
     // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
-    async function requestServiceData(p,kind,context,signal){
+    async function requestServiceData(p,kind,context,signal,{rawResponse=false}={}){
         if(!['subtitle','image','asr','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
         const route={...p,id:['voices','models','status'].includes(kind)?(p.modelId||p.id)+'::'+kind:p.id,modelId:p.modelId||p.id};
         return serviceWithSlot(route,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
             const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
             if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
             const {json}=serviceParseJson(r,p);
+            if(rawResponse)return json;
             const result=request.responsePath?servicePath(json,request.responsePath):json;
             if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
             if(kind==='asr'&&!request.responsePath&&Array.isArray(json.segments))return json.segments;
