@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-const layout=readFileSync(new URL('../src/ui/control-layout.js',import.meta.url),'utf8');
+const layout=readFileSync(new URL('../src/ui/navigation.js',import.meta.url),'utf8');
 const voices=readFileSync(new URL('../src/tts/voices.js',import.meta.url),'utf8');
 const tts=readFileSync(new URL('../src/tts/player.js',import.meta.url),'utf8');
 const registry=readFileSync(new URL('../src/services/registry.js',import.meta.url),'utf8');

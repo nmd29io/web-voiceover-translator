@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-const source=readFileSync(new URL('../src/ui/control-layout.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../src/ui/buffer.js',import.meta.url),'utf8');
 test('compact buffer count reflects continuous ready audio or translation',()=>{
     const fn=source.split('\n').find(l=>l.includes('function bufferReadyLabel('));
     const label=vm.runInNewContext(fn+'\nbufferReadyLabel');
