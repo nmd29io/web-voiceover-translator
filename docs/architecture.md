@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version `0.1.42`.
+- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version kiểm kê `0.1.42`; bản sửa fixture `0.1.43` giữ nguyên cấu trúc.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chưa được refactor.** Việc lưu tài liệu này không tạo các module hoặc hàm được đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -381,7 +381,7 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 
 | Ưu tiên | Công việc | Trạng thái | Điều kiện hoàn tất |
 |---|---|---|---|
-| P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Chưa thực hiện trong lần lưu tài liệu. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
+| P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Đã sửa fixture services-resilience thiếu dependency; chờ CI xác minh. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
 | P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Chưa triển khai facade mới. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
 | P1 | Tách registry/config/preset/request/health/queue/HTTP. | Chưa chuyển. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
 | P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Chưa chuyển. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
@@ -410,5 +410,6 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 
 | Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
 |---|---|---|
+| 12/12/2026 | `08d07dc876693dd56913ac5646cf804d931d8f00` | v0.1.43: sửa fixture `tests/services-resilience.mjs` bổ sung `translationNeeded` và `translationIdleLabel` cho `translationProviderStatus`; giữ nguyên runtime và cấu trúc 25 file, cập nhật version và bundle. CI chưa xác minh tại lúc commit. |
 | 12/12/2026 | `198262e5a71abca37adb09632767e3915e032e06` | Dọn tài liệu hiện hành/lịch sử: thêm mục lục `docs/README.md`, chuyển ba review vào `docs/archive/reviews/` và giữ nguyên phần thân; gộp hướng dẫn preview vào `build-release.md`, bỏ file preview trùng, cập nhật README và quy tắc ưu tiên tài liệu trong `AGENTS.md`. Cấu trúc mã, hàm, build và runtime không đổi; chỉ đối chiếu tài liệu, liên kết và workflow hiện có. |
 | 12/12/2026 | `3b6d6795dffc0e5490280f5188636d4537f344ff` | Lưu đề xuất kiến trúc và kiểm kê 25 đầu vào build, Android bridge, scripts; phân biệt hiện trạng/đích và chốt chủ sở hữu buffer, adapter, text policy, TTS player. Bổ sung quy định duy trì trong `AGENTS.md` và liên kết README. Chỉ sửa tài liệu; chưa refactor nguồn, chưa triển khai các hàm mới. |

@@ -18,7 +18,7 @@ function runtime({app=false,fallback=true,respond}={}){
         GM_getValue:(key,value)=>storage.get(key)??value,GM_setValue:(key,value)=>storage.set(key,structuredClone(value)),
         localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
         $:id=>controls[id]||null,bufferConfig:{translationParallel:2,batchMax:15},verified:{key:'media'},video:{currentTime:0},videoKey:()=> 'media',mediaInfo:{key:'media'},
-        sourceLanguage:()=> 'en',targetLanguage:()=> 'vi',languageName:id=>({vi:'Vietnamese',en:'English'}[id]||id),sameLanguage:()=>false,sharedEnd:()=>10,cueStart:()=>0,allowStv:()=>false,wake:()=>{},nextTranslation:0,nextAudio:0,
+        sourceLanguage:()=> 'en',targetLanguage:()=> 'vi',languageName:id=>({vi:'Vietnamese',en:'English'}[id]||id),sameLanguage:()=>false,translationNeeded:()=>true,translationIdleLabel:()=> 'Dịch thuật đang tắt',sharedEnd:()=>10,cueStart:()=>0,allowStv:()=>false,wake:()=>{},nextTranslation:0,nextAudio:0,
         sentences:Array.from({length:10},(_,i)=>({contextIndex:i,text:'Hello '+i,start:i*2,end:i*2+2}))});
     vm.runInContext(transport+(app?'\n'+translation:'')+'\nglobalThis.api={requestServiceText,requestServiceTextCallback,requestServiceAudio,serviceHealthStatus,serviceHealthEpoch,resetServiceHealth};',context);
     return {context,api:context.api,calls,controls,evaluate:code=>vm.runInContext(code,context),setNow:value=>{now=value;},advance:ms=>{now+=ms;},get now(){return now;},respond:fn=>{handler=fn;}};
