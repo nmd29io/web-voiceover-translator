@@ -117,7 +117,7 @@
 
         const selectNames={sourceLanguage:'Ngôn ngữ nguồn',targetLanguage:'Dịch sang',videoRate:'Tốc độ mặc định',contextPrev:'Câu trước',contextNext:'Câu sau',tracks:'Phụ đề',engine:'Model chính',ttsFallbackProvider:'Model dự phòng',edgeVoice:'Giọng Edge (tự động)',voices:'Giọng Web Speech (tự động)',primaryProvider:'Model chính',fallbackProvider:'Model dự phòng',subFont:'Font',subWeight:'Kiểu chữ',subMode:'Ngôn ngữ phụ đề',contextStyle:'Phong cách dịch'};
         for(const [id,name] of Object.entries(selectNames)){const el=$(id);if(!el||!el.closest('.wvPage'))continue;const container=make('div'),lab=el.closest('label');if(lab&&lab.contains(el)&&lab.querySelectorAll('input,select,textarea').length===1){lab.replaceChildren(el,container);lab.classList.add('wvSelectLabel');}else el.after(container);const l=row(container,name,null,()=>showChoice(el,name));l.b.classList.add('wvChoiceLink');if(id==='tracks')l.b.classList.add('wvTrackChoice');el.classList.add('wvChoiceSource');links.push({el,container,...l});}
-        function ttsMenuVoiceLabel(){const p=ttsPrimary();return p?.modelName||p?.name||'Chưa chọn model TTS';}
+        function ttsMenuVoiceLabel(){return ttsVoiceLabel(ttsPrimary());}
         function status(id){switch(id){
             case 'source':{const t=tracks[$('tracks').selectedIndex];return t?languageName(trackLanguage(t)):'Chưa có';}
             case 'translate':return $('translate').checked?languageName(targetLanguage()):'Tắt';
@@ -233,10 +233,10 @@
         }
         bufferPreviewStopper=stopPreview;
         function playPreview(c,button){
-            if(!video||document.hidden||(enabled&&!video.paused)){write(notice,'Tạm dừng video hoặc tắt TTS để nghe thử.');return;}
+            if(!video||document.hidden)return;
             const state=cacheCueState(c);if(!state.audio){write(notice,'Audio không còn trong cache.');return;}
             if(lastPreviewKey===state.key){stopPreview();return;}
-            stopVoicePreviews();$('wvServiceManager')?.stopTests?.();
+            stopVoicePreviews();$('wvServiceManager')?.stopTests?.();try{prepareTtsPreview();}catch(e){write(notice,e.message);return;}
             previewUrl=URL.createObjectURL(state.audio.blob);const p=new Audio(previewUrl);previewAudio=p;p.playbackRate=preferredSpeechRate();lastPreviewKey=state.key;previewButton=button;p.volume=ttsVolume;
             button.textContent='■ Dừng';write(notice,'Đang nghe audio cache · '+state.audio.duration.toFixed(1)+'s');
             const finish=message=>{if(previewAudio!==p)return;stopPreview();write(notice,message);};
@@ -269,7 +269,7 @@
             for(const {c,s,i} of data.slice(previewPage*10,previewPage*10+10)){
                 const item=make('div','wvPreviewItem'),head=make('div','wvCacheLine'),status=make('span','',s.audio?'Audio '+s.audio.duration.toFixed(1)+'s':s.translated?'Đã dịch':$('translate').checked?'Chưa dịch':'Câu gốc');head.append(make('span','','#'+(i+1)+' · '+fmt(c.start)+' – '+fmt(c.end)),status);item.append(head);
                 if(mode.value!=='audio')item.append(make('small','',c.text));item.append(make('p','',mode.value==='audio'?(s.text||'Chưa có bản dịch'):(s.translated||($('translate').checked?'Chưa có bản dịch':c.text))));if(mode.value==='both'&&s.audio&&s.text!==s.translated&&s.translated)item.append(make('small','','Audio đọc: '+s.text));
-                if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=enabled&&!video?.paused;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.modelName||s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
+                if(mode.value!=='translation'){if(s.audio){const btn=make('button','',lastPreviewKey===s.key?'■ Dừng':'▶ Nghe');btn.type='button';btn.disabled=!video;btn.onclick=()=>playPreview(c,btn);if(lastPreviewKey===s.key)previewButton=btn;item.append(btn,make('small','',s.audio.voiceLabel||s.audio.modelName||s.audio.provider||'Audio cache'));}else item.append(make('small','',edgeEnabled()?'Chưa có audio':'Web Speech không lưu audio'));}
                 list.append(item);
             }
             if(!data.length)list.append(make('small','','Không có cue phù hợp tại vị trí này.'));

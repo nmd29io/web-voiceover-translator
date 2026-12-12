@@ -90,7 +90,8 @@
         }
     }catch(e){serviceRegistryIssue=e.message;}
     function serviceRecords(){return serviceClone(services);}
-    function flattenServiceModel(service,model){return {...service,...model,id:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};}
+    function serviceModelLabel(service,model){return service.models?.length===1?service.name:model.name;}
+    function flattenServiceModel(service,model){return {...service,...model,id:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:serviceModelLabel(service,model),name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};}
     function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||model.kind===kind).map(model=>flattenServiceModel(service,model)));}
     function serviceProviderFor(id){return serviceProviders().find(model=>model.id===id);}
     function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
