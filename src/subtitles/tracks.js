@@ -8,6 +8,20 @@
         items.forEach((t,i)=>{const lang=trackLanguage(t),n=(preferred&&lang===preferred?1000:0)+(t.native?.mode==='showing'?200:0)+(t.default?100:0)+(siteAdapter.id==='bilibili'&&/^zh/.test(lang)?20:0);if(n>score){best=i;score=n;}});
         return best;
     }
+    // Append only immutable raw cue prefixes; never rebuild or invalidate earlier speech.
+    function asrAppendTrack(track,previous){
+        if(!track?.generatedAsr||!previous?.generatedAsr||track.asrSignature!==previous.asrSignature||!verified||verified.key!==videoKey()||verified.trackId!==subtitleTrackKey(track)||loadedTrackRevision!==subtitleTrackRevision(previous)||subtitleLoadToken)return false;
+        const old=previous.cues,newCues=track.cues;
+        if(newCues.length<old.length||old.some((c,i)=>c.start!==newCues[i].start||c.end!==newCues[i].end||c.text!==newCues[i].text))return false;
+        const limit=Number(mediaInfo?.duration)||Infinity;
+        const added=newCues.slice(old.length).filter(c=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>c.start&&c.text&&c.start>=0&&c.start<limit&&c.end<=limit+2).map(c=>({...c,end:Math.min(limit,c.end)}));
+        if(added.length&&segments.length&&added[0].start<segments.at(-1).start)return false;
+        for(const c of added)segments.push(c);
+        const speech=buildSentences(added);for(const c of speech){c.contextIndex=sentences.length;sentences.push(c);}
+        if($('skipMusic').checked)skippedMusic+=added.filter(c=>isMusicCue(c.text)).length;
+        loadedTrackRevision=subtitleTrackRevision(track);
+        bufferEnd=-1;nextTranslation=nextAudio=nextCaption=0;wake();return true;
+    }
     async function loadTrack(i,options={}) {
         const track=tracks[i],key=videoKey();
         if(!track)return false;

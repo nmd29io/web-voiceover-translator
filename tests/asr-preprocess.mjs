@@ -57,3 +57,11 @@ test('Index Echo cue mapping preserves source text and clamps absolute timestamp
  const cues=JSON.parse(JSON.stringify(vm.runInContext("asrTimestampCues(echo,480000,960000,'s',{start:'st',end:'et',text:'zh'})",ctx)));
  assert.deepEqual(cues,[{id:0,start:30,end:30.88,text:'从前，'},{id:1,start:59.08,end:60,text:'滋养万物。'}]);
 });
+
+test('ASR append preserves speech objects and cache epoch',async()=>{
+ const source=await readFile(new URL('../src/subtitles/tracks.js',import.meta.url),'utf8');
+ const sandbox=vm.createContext({videoKey:()=> 'v',verified:{key:'v',trackId:'a'},loadedTrackRevision:'1',subtitleLoadToken:0,mediaInfo:{duration:60},segments:[{start:0,end:1,text:'a'}],sentences:[{start:0,end:1,text:'a',contextIndex:0}],buildSentences:x=>x.map(c=>({...c})),$:()=>({checked:false}),bufferEnd:10,nextTranslation:1,nextAudio:1,nextCaption:1,wake:()=>{}});
+ vm.runInContext(source,sandbox);
+ const original=sandbox.sentences[0];sandbox.previous={uid:'a',revision:'1',generatedAsr:true,asrSignature:'s',cues:sandbox.segments.slice()};sandbox.track={...sandbox.previous,revision:'2',cues:[...sandbox.previous.cues,{start:30,end:31,text:'b'}]};
+ assert.equal(vm.runInContext('asrAppendTrack(track,previous)',sandbox),true);assert.equal(sandbox.sentences[0],original);assert.equal(sandbox.sentences.length,2);assert.equal(sandbox.sentences[1].contextIndex,1);assert.equal(sandbox.bufferEnd,-1);assert.equal(sandbox.loadedTrackRevision,'2');
+});

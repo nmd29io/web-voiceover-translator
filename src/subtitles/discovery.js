@@ -37,6 +37,7 @@
             $('tracks').value=String(index);refreshTrackUI();
             const track=tracks[index];
             if(verified?.key===key&&selectedTrackId===subtitleTrackKey(track)&&loadedTrackRevision===subtitleTrackRevision(track)){updateStatusByCapture();return true;}
+            if(asrAppendTrack(track,old.get(subtitleTrackKey(track)))){updateStatusByCapture();return true;}
             return await loadTrack(index,{automatic:true});
         }catch(e){if(valid())status(e.message);return false;}
         finally{if(run===analysisSequence){busy=false;$('load').disabled=false;}}

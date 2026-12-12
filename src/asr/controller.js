@@ -1,5 +1,9 @@
     let asrJob=null,asrGeneratedTrack=null;
     const asrLogEntries=[];let asrLastStatus='Chưa bắt đầu';
+    function asrBufferSnapshot(){
+        const track=asrTrackFor(videoKey()),duration=Number(mediaInfo?.duration)||0,covered=Math.min(duration,track?.covered||0);
+        return {covered,duration,cues:track?.cues.length||0,complete:!!track?.complete,running:!!asrJob};
+    }
     function asrTrackFor(key){return asrGeneratedTrack?.identity===key?asrGeneratedTrack:null;}
     function cancelAsr(clear=false){asrJob?.controller.abort();if(clear)asrGeneratedTrack=null;}
     function asrLogText(){return asrLogEntries.map(x=>x.time+' '+x.text+(x.count>1?' ×'+x.count:'')).join('\n');}
@@ -48,6 +52,10 @@
             if(!Number.isFinite(info.duration)||info.duration<=0||info.duration>ASR_MAX_SECONDS)throw Error('ASR thử nghiệm: tối đa 10 phút');
             const sourceKey=asrSourceKey(info),signature=JSON.stringify([sourceKey,'api-v1',providers.map(p=>[p.id,p.revision]),chunk,info.duration,...(vad==='off'?[]:[vad,asrVadVersion])]);
             let checkpoint=await asrCacheAccess('progress');check();if(checkpoint?.signature!==signature)checkpoint=null;
+            const publish=(items,covered,complete=false)=>{
+                check();asrGeneratedTrack={uid:'api-asr:'+primary.id,revision:signature+':'+items.length,asrSignature:signature,identity:key,generatedAsr:true,lan:'und',lan_doc:primary.displayName,source:'ASR API',cues:items.slice(),covered,complete};
+                if(items.length)scheduleSubtitleDiscovery(0);
+            };
             let cues=checkpoint?.complete?checkpoint.cues:null;if(cues)report('Cache hoàn thành: '+cues.length+' cue');else if(checkpoint)report('Tiếp tục checkpoint: '+(checkpoint.next||0)+' đoạn');
             if(!cues){
                 if(!confirm('Gửi audio video tới '+providers.map(p=>p.displayName).join(' / ')+'? Có thể phát sinh phí API.')){report('Đã hủy xác nhận upload');return;}report('Đã xác nhận upload');
@@ -62,12 +70,13 @@
                     report('Lập kế hoạch đoạn · VAD '+vad);plan=await asrVadPlan(pcm,chunk,vad,signal,report);check();
                 }
                 report('Kế hoạch: '+plan.length+' đoạn · bắt đầu từ '+(checkpoint?.next||0));
-                const save=async data=>{check();await asrCacheAccess('progress',{signature,samples:pcm.length,plan,...data});};
+                if(checkpoint?.next>0&&checkpoint.cues?.length)publish(checkpoint.cues,plan[checkpoint.next-1].to/16000);
+                const save=async data=>{check();await asrCacheAccess('progress',{signature,samples:pcm.length,plan,...data});check();publish(data.cues,plan[data.next-1].to/16000);report('Buffer ASR: '+Math.round(plan[data.next-1].to/16000)+'/'+Math.round(info.duration)+'s · '+data.cues.length+' cue');};
                 cues=await asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save,plan);check();
                 await asrCacheAccess('progress',{signature,samples:pcm.length,cues,complete:true});
             }
             check();if(!cues.length)throw Error('Không có lời nói có timestamp hợp lệ');
-            asrGeneratedTrack={uid:'api-asr:'+primary.id,revision:signature+':'+cues.length,identity:key,generatedAsr:true,lan:'und',lan_doc:primary.displayName,source:'ASR API',cues};
+            publish(cues,info.duration,true);
             report('Hoàn thành '+cues.length+' cue · chuyển tới bộ nạp phụ đề');scheduleSubtitleDiscovery(0);
         }catch(e){if(asrJob===job&&videoKey()===key)asrReport(signal.aborted?'Đã dừng ASR; giữ checkpoint':'Lỗi ASR: '+serviceRedact(String(e.message||e),serviceProviderFor($('wvAsrPrimary').value)||{}));}
         finally{if(asrJob===job){asrJob=null;button.disabled=false;cancel.disabled=true;}}
