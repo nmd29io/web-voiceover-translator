@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.59, dựa trên `2c8fd4a93cf7e2b88766233723bde225510ae753` (v0.1.58); ASR polling theo config.
+- Nguồn đã kiểm kê: v0.1.60, dựa trên `f39ab047593c56e0964aff52bc082e7077f55217` (v0.1.59); nhật ký ASR.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.59. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.60. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -256,7 +256,7 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 | `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadAudio`, `asrDecodeAudio`, `asrTestAudioInfo`, `asrTestAudio`. |
 | `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`. |
 | `src/asr/engine.js` | WAV PCM16, request ASR dùng chung registry, fallback và timestamp tuyệt đối. | `asrWav`, `asrTimestampCues`, `asrAudioContext`, `asrRequestSegment`, `asrLoadOrt`, `asrRmsScores`, `asrSileroScores`, `asrPlanChunks`, `asrVadPlan`, `asrTranscribe`. |
-| `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrReport`, `asrChunkSeconds`, `asrVadMode`, `refreshAsrOptions`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
+| `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrLogText`, `asrRenderLog`, `asrReport`, `asrClearLog`, `asrChunkSeconds`, `asrVadMode`, `refreshAsrOptions`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
 
 Nguồn chọn thủ công qua applySubtitleSource, discovery chỉ dùng loại đã chọn; ASR chỉ upload khi nhấn bắt đầu và xác nhận. Dùng chung serviceWithSlot, requestServiceData, bodyType multipart/binary/json và timestamp parser. Model dự phòng trong cùng nguồn. ASR đồng bộ hoặc job bất đồng bộ qua polling model-level, requests.status cùng host, timeout/cancel, state/result path cấu hình; không đoán endpoint Index Echo. Cue ID được đánh lại khi ghép đoạn. Decode toàn file tối đa 600 giây/64 MiB, WAV chia đoạn 15–120 giây, tuần tự, checkpoint theo identity/model revision; chỉ công bố track khi hoàn tất. Không có local Whisper. VAD tùy chọn off/RMS/Silero v5 ONNX Runtime Web 1.20.1 WASM single-thread; lazy import CDN, không microphone, chỉ chọn điểm cắt gần khoảng lặng, không loại audio. Checkpoint lưu plan và signature theo VAD; lỗi Silero hiển thị và yêu cầu chọn chế độ khác, không fallback ngầm. Menu chính: thanh playback/CC/speed, một Buffer, Caption; nâng cao gồm dịch vụ, tốc độ/đồng bộ, xử lý lời thoại, chẩn đoán. Chưa có nhận dạng cuốn chiếu, song song ASR, demux video dài hoặc test API thực tế.
 
@@ -484,3 +484,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `a3b5ae49b1ec5caecfcccc03a74415a09b2b7d8f` | v0.1.57: serviceTemplate và serviceEndpoint chấp nhận tên biến có chữ số sau chữ cái; sửa payload audioBase64, giữ redaction preview và thêm test nested/embedded. Không đổi 57 module. v0.1.56 unit test fail ở payload thật, publish skipped. |
 | 12/12/2026 | `34c9d3f1ea50654cfe4c1bb06be81a2e8e6f6d23` | v0.1.58: VAD off/RMS/Silero WASM trong Buffer, model tải khi dùng, giữ nguyên offset/chunk coverage, checkpoint plan, thêm test mock inference. 57 module không đổi. v0.1.57 CI/public đã xác minh; WASM/browser chưa kiểm thử thực tế. |
 | 12/12/2026 | `2c8fd4a93cf7e2b88766233723bde225510ae753` | v0.1.59: generic ASR polling, schema và round-trip config, timeout/cancel, chuẩn hóa cue ID, test transport. Index Echo endpoint kết quả chưa xác minh. 57 module không đổi; v0.1.58 CI pass. |
+| 12/12/2026 | `f39ab047593c56e0964aff52bc082e7077f55217` | v0.1.60: log ASR 120 mục trong RAM, gộp tiến độ lặp, Buffer details + copy/clear và link từ nguồn; log cache/audio/VAD/upload/polling/cue/error, không log body audio hoặc job ID. Khởi tạo mediaInfo sau getMedia để giảm reset khi discovery chạy. 57 module không đổi. v0.1.59 CI pass; chưa test browser. |

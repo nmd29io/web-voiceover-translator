@@ -161,9 +161,11 @@
     }
     async function requestAsrResult(p,context,signal,report=()=>{}){
         const q=p.polling;
+        report('Upload ASR · '+(p.requests?.asr?.bodyType||'multipart'));
         if(!q){
             const raw=await requestServiceData(p,'asr',context,signal,{rawResponse:true});
-            if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&raw.job_id!=null)throw Error('ASR đã trả job_id; cần cấu hình requests.status và polling để lấy phụ đề');
+            report('Upload ASR: đã nhận phản hồi');
+            if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&raw.job_id!=null){report('Đã nhận job_id · chưa có polling');throw Error('ASR đã trả job_id; cần cấu hình requests.status và polling để lấy phụ đề');}
             const path=p.requests?.asr?.responsePath;
             const data=path?servicePath(raw,path):raw?.segments??raw;
             if(data===undefined)throw Error('Không tìm thấy dữ liệu ASR theo responsePath');
@@ -175,7 +177,7 @@
         try{
             const raw=await requestServiceData(p,'asr',context,ctrl.signal,{rawResponse:true}),id=servicePath(raw,q.jobIdPath);
             if(!['string','number'].includes(typeof id)||!String(id).trim()||String(id).length>512)throw Error('ASR không trả job ID hợp lệ');
-            report('ASR đã nhận job; đang lấy phụ đề…');
+            report('Upload ASR: đã nhận job_id · polling '+q.intervalMs+' ms');
             while(true){
                 await serviceJobDelay(q.intervalMs,ctrl.signal);
                 const status=await requestServiceData(p,'status',{jobId:String(id)},ctrl.signal,{rawResponse:true}),state=servicePath(status,q.statePath);
@@ -184,7 +186,7 @@
                 if(q.doneValues.includes(String(state))){
                     const data=servicePath(status,q.resultPath||p.requests.status.responsePath||'');
                     if(data===undefined||data===null)throw Error('Job hoàn thành nhưng thiếu phụ đề theo resultPath');
-                    return data;
+                    report('Job ASR hoàn thành · đã nhận dữ liệu phụ đề');return data;
                 }
                 report('ASR đang xử lý · '+serviceRedact(String(state),p).slice(0,80));
             }

@@ -100,14 +100,20 @@
         const asrActions=make('div');asrActions.append(asrStart,asrCancel,asrStatus);
         source.append(subtitleApiLabel,asrMainLabel,asrBackupLabel,asrActions);
         const applySource=make('button','wvAction','Áp dụng nguồn');source.append(applySource);
-        const asrBufferStatus=make('small');asrBufferStatus.id='wvAsrBufferStatus';buffer.prepend(asrBufferStatus);
+        const asrBufferStatus=make('small','','Chưa bắt đầu');asrBufferStatus.id='wvAsrBufferStatus';
+        const asrLogPanel=make('details','wvAsrLogPanel'),asrLogSummary=make('summary','','Nhật ký ASR'),asrLog=make('pre');asrLog.id='wvAsrLog';asrLog.style.cssText='max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 monospace;user-select:text;touch-action:pan-y';
+        const asrLogActions=make('div'),asrLogCopy=make('button','','Sao chép log'),asrLogClear=make('button','','Xóa log'),asrLogNotice=make('small');
+        asrLogCopy.onclick=async()=>{try{await navigator.clipboard.writeText(asrLogText());asrLogNotice.textContent='Đã sao chép';}catch{asrLogNotice.textContent='Không sao chép được; chọn văn bản log để copy';}};
+        asrLogClear.onclick=()=>{asrClearLog();asrLogNotice.textContent='';};asrLogActions.append(asrLogCopy,asrLogClear,asrLogNotice);asrLogPanel.append(asrLogSummary,asrLog,asrLogActions);asrLogPanel.ontoggle=()=>{if(asrLogPanel.open)asrRenderLog();};
+        const asrLogLink=make('button','','Xem nhật ký ASR');asrLogLink.onclick=()=>{show('buffer');asrLogPanel.open=true;asrRenderLog();};asrActions.append(asrLogLink);
+        buffer.prepend(asrBufferStatus,asrLogPanel);
         const asrConfig=make('label','','ASR: giây mỗi đoạn');const chunk=make('input');chunk.id='wvAsrChunk';Object.assign(chunk,{type:'number',min:15,max:120,step:15,value:asrChunkSeconds()});asrConfig.append(chunk);contents['buffer-config'].prepend(asrConfig);
         const vadLabel=make('label','','VAD: điểm cắt audio'),vadSelect=make('select');vadSelect.id='wvAsrVad';for(const [id,name] of [['off','Tắt · Đoạn cố định'],['rms','RMS · Khoảng lặng'],['silero','Silero VAD · WASM (thử nghiệm)']])vadSelect.add(new Option(name,id));vadSelect.value=asrVadMode();vadLabel.append(vadSelect);asrConfig.after(vadLabel);
         const vadNote=make('small','','Silero tải model khi bắt đầu ASR; không dùng microphone. Lỗi WASM: tự chọn RMS hoặc Tắt.');vadLabel.after(vadNote);
         vadSelect.onchange=()=>{try{localStorage.setItem('wv-asr-vad',vadSelect.value);}catch{}cancelAsr();asrReport('Đã đổi VAD; nhấn Bắt đầu để tạo phụ đề mới');};
         chunk.onchange=()=>{chunk.value=String(Math.max(15,Math.min(120,Number(chunk.value)||30)));try{localStorage.setItem('wv-asr-chunk',chunk.value);}catch{}cancelAsr();};
         refreshSubtitleApiOptions();refreshAsrOptions();
-        function sourceFields(){const mode=sourceMode.value;subtitleApiSelect.hidden=mode!=='api';subtitleApiLabel.hidden=mode!=='api';asrMain.hidden=asrBackup.hidden=mode!=='asr';asrMainLabel.hidden=asrBackupLabel.hidden=asrActions.hidden=mode!=='asr';$('tracks').hidden=mode!=='soft';$('load').hidden=mode==='asr';asrConfig.hidden=vadLabel.hidden=vadNote.hidden=subtitleSourceMode!=='asr';asrBufferStatus.hidden=subtitleSourceMode!=='asr';asrStart.disabled=!!asrJob||subtitleSourceMode!=='asr'||mode!==subtitleSourceMode||!asrMain.value;asrCancel.disabled=!asrJob;}
+        function sourceFields(){const mode=sourceMode.value;subtitleApiSelect.hidden=mode!=='api';subtitleApiLabel.hidden=mode!=='api';asrMain.hidden=asrBackup.hidden=mode!=='asr';asrMainLabel.hidden=asrBackupLabel.hidden=asrActions.hidden=mode!=='asr';$('tracks').hidden=mode!=='soft';$('load').hidden=mode==='asr';asrConfig.hidden=vadLabel.hidden=vadNote.hidden=subtitleSourceMode!=='asr';asrBufferStatus.hidden=subtitleSourceMode!=='asr'&&!asrLogEntries.length;asrLogPanel.hidden=subtitleSourceMode!=='asr'&&!asrLogEntries.length;asrStart.disabled=!!asrJob||subtitleSourceMode!=='asr'||mode!==subtitleSourceMode||!asrMain.value;asrCancel.disabled=!asrJob;}
         sourceMode.onchange=sourceFields;
         applySource.onclick=()=>{applySubtitleSource(sourceMode.value);sourceFields();refresh();};
         asrStart.onclick=()=>startAsr();asrCancel.onclick=()=>cancelAsr();

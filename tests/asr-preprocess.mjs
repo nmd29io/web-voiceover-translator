@@ -30,3 +30,13 @@ test('Silero WASM inference uses 512 samples, retains recurrent state and releas
  ctx.loader=async()=>({Tensor,InferenceSession:{create:async(url,options)=>{assert.equal(options.executionProviders[0],'wasm');return {run:async feeds=>{assert.equal(feeds.input.data.length,512);assert.equal(feeds.sr.data[0],16000n);assert.equal(feeds.state.data[0],calls);calls++;return {output:new Tensor('float32',new Float32Array([0.25]),[1,1]),stateN:new Tensor('float32',new Float32Array(256).fill(calls),[2,1,128])};},release:async()=>{released=true;}};}}});
  const scores=await vm.runInContext('asrSileroScores(new Float32Array(700),null,()=>{},loader)',ctx);assert.deepEqual(Array.from(scores),[0.25,0.25]);assert.equal(calls,2);assert.equal(released,true);
 });
+
+test('ASR diagnostic log is bounded and coalesces repetitive progress',async()=>{
+ const controller=await readFile(new URL('../src/asr/controller.js',import.meta.url),'utf8');
+ const sandbox=vm.createContext({$:()=>null});vm.runInContext(controller,sandbox);
+ vm.runInContext("asrReport('Tải audio 1.0 MiB');asrReport('Tải audio 2.0 MiB');asrReport('Upload ASR');",sandbox);
+ assert.equal(vm.runInContext('asrLogEntries.length',sandbox),2);assert.equal(vm.runInContext('asrLogEntries[0].count',sandbox),2);
+ vm.runInContext("for(let i=0;i<140;i++)asrReport('Đoạn '+i);asrReport('https://example.test/?token=secret');",sandbox);
+ assert.equal(vm.runInContext('asrLogEntries.length',sandbox),120);assert.ok(!vm.runInContext('asrLogText()',sandbox).includes('secret'));
+ vm.runInContext('asrClearLog()',sandbox);assert.equal(vm.runInContext('asrLogText()',sandbox),'');
+});

@@ -39,10 +39,10 @@
     }
     async function asrSileroScores(pcm,signal,report,load=asrLoadOrt){
         asrCheck(signal);report('Đang tải Silero VAD / WASM…');
-        const ort=await load();asrCheck(signal);
+        const ort=await load();asrCheck(signal);report('WASM runtime đã tải; đang mở model Silero');
         const session=await ort.InferenceSession.create('https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.24/dist/silero_vad_v5.onnx',{executionProviders:['wasm']});
         try{
-            asrCheck(signal);const scores=new Float32Array(Math.ceil(pcm.length/512));let state=new ort.Tensor('float32',new Float32Array(256),[2,1,128]);
+            asrCheck(signal);report('Silero session sẵn sàng');const scores=new Float32Array(Math.ceil(pcm.length/512));let state=new ort.Tensor('float32',new Float32Array(256),[2,1,128]);
             const sr=new ort.Tensor('int64',BigInt64Array.of(16000n),[]);
             try{
                 for(let i=0;i<scores.length;i++){
@@ -52,7 +52,7 @@
                     finally{input.dispose?.();output?.output?.dispose?.();output?.stateN?.dispose?.();}
                     if(i%64===0){report('Silero VAD '+Math.floor(100*i/Math.max(1,scores.length))+'%');await new Promise(resolve=>setTimeout(resolve,0));}
                 }
-                return scores;
+                report('Silero VAD hoàn thành');return scores;
             }finally{state.dispose?.();sr.dispose?.();}
         }finally{await session.release();}
     }
@@ -80,7 +80,7 @@
         const chunks=plan||asrPlanChunks(pcm.length,chunk),total=chunks.length,cues=checkpoint?.cues?.slice()||[];
         for(let i=checkpoint?.next||0;i<total;i++){
             asrCheck(signal);const {from,to}=chunks[i],blob=asrWav(pcm.subarray(from,to));let result,lastError;
-            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal,report);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));}}
-            if(!result)throw lastError||Error('Chưa chọn model ASR');for(const cue of result)cues.push({...cue,id:cues.length});await save({next:i+1,cues});
+            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+(blob.size/1024).toFixed(0)+' KiB · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal,report);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));report('Lỗi model '+p.displayName+': '+lastError.message);}}
+            if(!result)throw lastError||Error('Chưa chọn model ASR');for(const cue of result)cues.push({...cue,id:cues.length});await save({next:i+1,cues});report('Đoạn '+(i+1)+'/'+total+' xong: +'+result.length+' cue · tổng '+cues.length);
         }return cues;
     }
