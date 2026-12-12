@@ -3,15 +3,17 @@
     let audioEpoch=0,audioBytes=0,audioPlayer=null,audioUrl=null,audioHits=0,audioErrors=0,audioUnderruns=0,audioLatency=0,audioDuration=0,audioGenerated=0,audioWait=0;
     let edgeCooldownUntil=0,edgeConsecutiveErrors=0,lastAudioError='',lastAudioProvider='',audioHealthEpoch=-1;
     const edgeEnabled=()=>ttsIsAudio(ttsPrimary());
-    function audioKey(c,text,p=ttsPrimary()){return JSON.stringify([mediaInfo?.key,voiceLanguage(),c.start,c.end,p?.id,p?.revision,p?.type==='edge'?ttsVoiceId(p):p?.voice,text]);}
+    function audioKey(c,text,p=ttsPrimary()){return JSON.stringify([mediaInfo?.key,voiceLanguage(),c.start,c.end,p?.id,p?.revision,p?.type==='edge'?ttsVoiceId(p):p?.voice,p?.prompts?.tts||'',text]);}
     function cancelAudioJobs(){audioEpoch++;lastAudioError='';for(const j of audioJobs.values())j.abort();audioJobs.clear();audioFailures.clear();audioWait=0;}
     function clearAudioPlayer(){if(audioPlayer){audioPlayer.onended=audioPlayer.onerror=audioPlayer.onplaying=null;audioPlayer.pause();audioPlayer.removeAttribute('src');audioPlayer.load();audioPlayer=null;}if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}}
+    function cachedAudioForCue(c,text){if(!text)return null;for(const p of [ttsPrimary(),ttsFallback()]){if(!ttsIsAudio(p))continue;const key=audioKey(c,text,p),audio=audioCache.get(key);if(audio)return {key,audio};}return null;}
     function requestAudio(c,text,p=ttsPrimary()){if(!ttsIsAudio(p))return;const k=audioKey(c,text,p),selectedProvider=p.type==='edge'?null:p;
         const healthEpoch=typeof serviceHealthEpoch==='function'?serviceHealthEpoch():0;
         if(audioHealthEpoch!==healthEpoch){audioHealthEpoch=healthEpoch;audioFailures.clear();lastAudioError='';}
         const health=selectedProvider&&typeof serviceHealthStatus==='function'?serviceHealthStatus(selectedProvider):null;
         if((selectedProvider?health&&!health.available:Date.now()<edgeCooldownUntil)||audioCache.has(k)||audioJobs.has(k)||audioJobs.size>=bufferConfig.audioParallel||(audioFailures.get(k)?.until||0)>Date.now())return;
-        const epoch=audioEpoch,ctrl=new AbortController(),start=performance.now();audioJobs.set(k,ctrl);
+        const modelLimit=Math.max(1,Number(p.limits?.concurrency)||bufferConfig.audioParallel);if([...audioJobs.values()].filter(job=>job.providerId===p.id).length>=modelLimit)return;
+        const epoch=audioEpoch,ctrl=new AbortController(),start=performance.now();ctrl.providerId=p.id;audioJobs.set(k,ctrl);
         let timer,timedOut=false;const deadlineMs=selectedProvider?Math.max(1000,Math.min(300000,Number(selectedProvider.limits?.timeoutMs)||60000))+65000:20000;const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{timedOut=true;ctrl.abort();reject(Error('TTS hard timeout'));},deadlineMs);});
         (async()=>{try{const result=await Promise.race([deadline,ttsProviderAudio(p,text,ctrl.signal)]);
             if(ctrl.signal.aborted||epoch!==audioEpoch)return;
@@ -32,7 +34,7 @@
     function audioPrefetch(t){if(!edgeEnabled()){if(typeof uiPageVisible!=='function'||uiPageVisible('buffer'))$('audioStats').textContent='Audio buffer đang tắt';return;}
         const relevant=cursor<sentences.length&&syncCueWindow(sentences[cursor]).deadline>t?cursor:cueStart(t-syncOffsetSeconds()),start=Math.min(cueStart(t-syncOffsetSeconds()),relevant),limit=sharedEnd(start);
         let first=null;
-        for(let i=start;i<limit;i++){const c=sentences[i];if(syncCueWindow(c,i).deadline<=t)continue;const text=$('translate').checked?translations.get(translationKey(c)):c.text;const a=text&&audioCache.get(audioKey(c,text));if(!a){if(first===null)first=i-start;if(text)requestAudio(c,text);}}
+        for(let i=start;i<limit;i++){const c=sentences[i];if(syncCueWindow(c,i).deadline<=t)continue;const text=$('translate').checked?translations.get(translationKey(c)):c.text;const a=cachedAudioForCue(c,text)?.audio;if(!a){if(first===null)first=i-start;if(text)requestAudio(c,text);}}
         const continuous=first??(limit-start);
         if(typeof uiPageVisible!=='function'||uiPageVisible('buffer')){
             const p=currentTts(),health=p&&typeof serviceProviderStatus==='function'?serviceProviderStatus(p):Date.now()<edgeCooldownUntil?'Edge nghỉ '+Math.ceil((edgeCooldownUntil-Date.now())/1000)+'s':'';

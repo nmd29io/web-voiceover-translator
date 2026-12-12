@@ -10,9 +10,10 @@
             const raw=localStorage.getItem('bili-ai-'+key+'-volume');
             if(raw!==null&&Number.isFinite(Number(raw))){if(key==='video')videoVolume=clamp(Number(raw),0,1);else ttsVolume=clamp(Number(raw),0,1);}
         }
-        const r=Number(localStorage.getItem('bili-ai-video-rate'));if(r>=.5&&r<=2)preferredRate=r;
+        const r=Number(localStorage.getItem('bili-ai-video-rate'));if(r>=.5&&r<=3)preferredRate=r;
     }catch{}
     const syncControl=(id,fallback,low,high)=>{const value=Number($?.(id)?.value);return clamp(Number.isFinite(value)?value:fallback,low,high);};
+    const preferredSpeechRate=()=>syncControl('ttsPreferredRate',1,.5,2);
     const syncOffsetSeconds=()=>syncControl('syncOffset',0,-2000,2000)/1000;
     const videoFloor=()=>syncControl('videoFloor',80,50,100)/100;
     const baseVideoRate=()=>speedHold?.video===video?speedHold.base:(video?.playbackRate||1);
@@ -66,7 +67,7 @@
         const speechLimit=fixedSpeechRate||maxRate(),floor=base*videoFloor();
         const targetVideo=clamp(speechLimit/Math.max(.001,demand),floor,base);
         const actualVideo=video?.playbackRate||base;
-        const targetSpeech=clamp(Math.max(1,demand*actualVideo),minRate(),maxRate());
+        const targetSpeech=clamp(Math.max(preferredSpeechRate(),demand*actualVideo),minRate(),maxRate());
         return {...window,targetVideo,targetSpeech,demand,base};
     }
     function syncWriteVideoRate(v,value){if(!v||Math.abs(v.playbackRate-value)<.002)return;syncRateWrites.set(v,value);v.playbackRate=value;}
@@ -187,6 +188,6 @@
     function renderVideoControls(){
         if(!$||!$('videoPlay')||(typeof uiVisible==='function'&&!uiVisible()))return;
         const p=$('videoPlay'),r=$('videoRate'),t=$('videoTime'),playing=!!video&&!video.paused&&!video.ended,rate=preferredRate??baseVideoRate();p.disabled=!video;r.disabled=!video;
-        if(![...r.options].some(o=>Number(o.value)===rate))r.add(new Option(rate+'x',String(rate)));r.value=String(rate);
+        if(![...r.options].some(o=>Number(o.value)===rate))r.add(new Option(rate+'x',String(rate)));r.value=String(rate);const slider=$('wvVideoSpeed'),out=$('wvVideoSpeedOut');if(slider&&root.activeElement!==slider)slider.value=String(rate);if(out)out.textContent=rate.toFixed(2)+'×';
         const label=playing?'Pause':'Play';p.title=label;p.setAttribute('aria-label',label);p.textContent=playing?'Ⅱ':'▶';const time=formatVideoTime(video?.currentTime)+' / '+formatVideoTime(video?.duration);if(t.textContent!==time)t.textContent=time;
     }
