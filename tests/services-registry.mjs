@@ -183,3 +183,14 @@ test('same-named models remain distinguishable without changing routing IDs',()=
     assert.deepEqual(app.json('serviceProviders("translation").map(p=>p.id)'),['a','b']);
     assert.equal(new Set(app.json('serviceProviders("translation").map(p=>p.displayName)')).size,2);
 });
+
+
+test('Gemini 3.8 opt-in template groups both models under one HTTP service',()=>{
+    const app=registry();
+    const preset=app.json('normalizeServiceRecord(gemini38TtsTemplate())');
+    assert.equal(preset.transport,'http');assert.equal(preset.preset,'gemini');
+    assert.equal(preset.keyRequired,true);
+    assert.deepEqual(preset.models.map(m=>m.model),['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts']);
+    assert.ok(preset.models.every(m=>m.kind==='tts'&&m.voice==='Kore'&&m.format==='auto'));
+    assert.ok(app.json('serviceRecords()').every(s=>s.name!=='Gemini 3.8 TTS'),'template is opt-in');
+});

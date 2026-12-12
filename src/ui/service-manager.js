@@ -111,7 +111,7 @@
         field(testDetails,modelFields,'testText','Nội dung thử','textarea');
         const testButton=make('button','Test API'),stopButton=make('button','Dừng'),previewButton=make('button','Xem request'),testActions=make('div','','wvServiceActions'),diagnostics=make('pre','','wvServiceDiagnostics');diagnostics.hidden=true;testActions.append(testButton,stopButton,previewButton);testDetails.append(testActions,diagnostics);
         const modelSave=make('button','Lưu model'),modelCancel=make('button','Hủy'),modelActions=make('div','','wvServiceActions');modelActions.append(modelSave,modelCancel);modelForm.append(modelActions);
-        let serviceEdit='',modelService='',modelEdit='',testController=null,testAudio=null,testUrl=null,activeFormActions=null,bridgeController=null,selectedService='';
+        let serviceEdit='',modelService='',modelEdit='',geminiTemplateDraft=false,testController=null,testAudio=null,testUrl=null,activeFormActions=null,bridgeController=null,selectedService='';
         wrap.getFormControls=()=>({actions:activeFormActions,status:activeFormActions?statusLine:null});
         function notifyForms(resetScroll=false){wrap.dispatchEvent(new CustomEvent('wv-service-form',{bubbles:true,detail:{resetScroll}}));}
         const value=(fields,key)=>fields[key].type==='checkbox'?fields[key].checked:fields[key].value;
@@ -131,9 +131,9 @@
         }
         transportField.onchange=()=>{filterPresets(transportField.value,presetField.value);syncServiceFields();};
         serviceFields.type.onchange=syncServiceFields;
-        function openService(service){
-            closeForms();serviceEdit=service?.id||'';serviceTitle.textContent=service?'Sửa dịch vụ':'Thêm dịch vụ';
-            const source=service||{type:'openai',method:'POST'};
+        function openService(service,useGeminiTemplate=false){
+            closeForms();geminiTemplateDraft=!!useGeminiTemplate&&!service;serviceEdit=service?.id||'';serviceTitle.textContent=service?'Sửa dịch vụ':'Thêm dịch vụ';
+            const source=service||(geminiTemplateDraft?gemini38TtsTemplate():{type:'openai',method:'POST'});
             filterPresets(servicePresetTransport[source.type],source.type);
             for(const key of Object.keys(serviceFields))assign(serviceFields,key,key==='transport'?servicePresetTransport[source.type]:key==='serviceName'?source.name:key==='apiKeys'?(source.apiKeys||[]).join('\n'):key==='revealKeys'?false:source[key]);
             syncServiceFields();serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';activeFormActions=serviceActions;notifyForms(true);serviceFields.serviceName.focus({preventScroll:true});
@@ -142,7 +142,8 @@
             const old=serviceRecords().find(x=>x.id===serviceEdit);
             const type=value(serviceFields,'type'),native=['edge','speech','android','stv'].includes(type);
             if(old&&old.type!==type&&!confirm('Đổi preset có thể thay đổi hoặc bỏ các thông số không tương thích. Kiểm tra endpoint, API key và model trước khi lưu. Tiếp tục?'))throw Error('Chưa đổi preset');
-            const models=old?.models?.length?old.models:native?[{id:serviceId(type==='stv'?'custom':'tts'),name:type==='stv'?'Dịch thuật':'Mặc định',kind:type==='stv'?'translation':'tts'}]:[];
+            if(!old&&geminiTemplateDraft&&type==='gemini'&&!value(serviceFields,'apiKeys').trim())throw Error('Nhập Gemini API key trước khi lưu');
+            const models=old?.models?.length?old.models:geminiTemplateDraft&&type==='gemini'?gemini38TtsTemplate().models:native?[{id:serviceId(type==='stv'?'custom':'tts'),name:type==='stv'?'Dịch thuật':'Mặc định',kind:type==='stv'?'translation':'tts'}]:[];
             return normalizeServiceRecord({...(old||{}),models,id:serviceEdit||serviceId('service'),name:value(serviceFields,'serviceName'),type:value(serviceFields,'type'),endpoint:value(serviceFields,'endpoint'),apiKeys:value(serviceFields,'apiKeys').split(/\r?\n/),keyRequired:value(serviceFields,'keyRequired'),proxy:value(serviceFields,'proxy'),headers:value(serviceFields,'headers'),method:value(serviceFields,'method'),revision:nextServiceRevision()});
         }
         function syncModelFields(resetResponse=false){
@@ -216,6 +217,7 @@
                 const addModel=make('button','+ Thêm model');addModel.onclick=()=>openModel(service);card.append(addModel);list.append(card);
             }
             if(!services.length)list.append(make('small','Chưa có dịch vụ. Thêm dịch vụ để cấu hình dịch thuật hoặc TTS.'));
+            if(!selectedService){const gemini=make('button','+ Gemini 3.8 TTS');gemini.type='button';gemini.onclick=()=>openService(null,true);list.append(gemini);}
         }
         add.onclick=()=>openService();serviceCancel.onclick=modelCancel.onclick=closeForms;
         serviceSave.onclick=()=>{try{const isNew=!serviceEdit,record=serviceDraft();saveServiceRecords([...serviceRecords().filter(x=>x.id!==record.id),record]);closeForms();statusLine.textContent='Đã lưu '+record.name;if(isNew){selectedService=record.id;render();notifyForms(true);}}catch(e){statusLine.textContent=e.message;}};

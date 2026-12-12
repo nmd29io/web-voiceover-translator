@@ -174,3 +174,29 @@ test('secondary TTS path overrides the shared chat endpoint and named auxiliary 
     assert.equal(audio.type,'audio/wav');assert.equal(r.calls[0].url,'https://api.example.com/v1/audio/speech');
     assert.deepEqual(Array.from(await r.api.requestServiceData(p,'voices',{})),['a','b']);
 });
+
+
+test('Gemini 3.8 single-speaker interactions sends style annotation and preserves WAV output',async()=>{
+    for(const model of ['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts']){
+        const r=runtime(o=>o.onload(jsonResponse({steps:[{type:'model_output',content:[{type:'audio',data:Buffer.from(wavBytes()).toString('base64'),mime_type:'audio/wav'}]}]})));
+        const p=provider({type:'gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta/interactions',model,voice:'Kore',format:'auto',prompts:{tts:'Natural Vietnamese narration'}});
+        const audio=await r.api.requestServiceAudio(p,'Xin chào');
+        const body=JSON.parse(r.calls[0].data);
+        assert.equal(body.model,model);assert.equal(body.input[0].content[0].text,'Xin chào');
+        assert.equal(body.input[0].content[0].annotations[0].style,'Natural Vietnamese narration');
+        assert.equal(body.generation_config.speech_config[0].voice,'Kore');
+        assert.equal(body.response_format.type,'audio');assert.equal(body.stream,false);
+        assert.equal(r.calls[0].headers['x-goog-api-key'],'secret-first');
+        assert.equal(audio.type,'audio/wav');assert.equal(audio.size,wavBytes().length);
+    }
+});
+
+test('Gemini 3.8 GenerateContent uses the new voice field while preserving older model schema',()=>{
+    const r=runtime();
+    const p=provider({type:'gemini',model:'gemini-3.8-flash-tts',voice:'vi-custom-id'});
+    const req=r.api.serviceBuildRequest(p,'tts','Hello','key');
+    assert.equal(req.body.generationConfig.speechConfig.voiceConfig.voice,'vi-custom-id');
+    const legacy=r.api.serviceBuildRequest({...p,model:'gemini-2.5-flash-preview-tts'},'tts','Hello','key');
+    assert.equal(legacy.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'vi-custom-id');
+    assert.throws(()=>r.api.serviceBuildRequest({...p,format:'mp3'},'tts','Hello','key'),/WAV/);
+});

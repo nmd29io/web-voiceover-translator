@@ -41,6 +41,7 @@
     }
     function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
     function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
+    function isGemini38Tts(p){return p?.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''));}
     function serviceBuildRequest(p,kind,text,key='',context={}){
         const android=p.type==='android',aux=['voices','models','status'].includes(kind),extra=!['translation','tts'].includes(kind),spec=p.requests?.[kind];
         if(android){
@@ -61,6 +62,8 @@
         if(['asr','ocr'].includes(kind))throw Error('Runtime '+kind.toUpperCase()+' chưa được triển khai');
         if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
         const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
+        const gemini38=kind==='tts'&&isGemini38Tts(p);
+        if(gemini38&&!vars.voice)vars.voice='Kore';
         Object.assign(vars,{videoUrl:String(context.videoUrl||''),videoId:String(context.videoId||''),cid:String(context.cid||''),sourceLanguage:String(context.sourceLanguage||''),targetLanguage:String(context.targetLanguage||vars.language),imageUrl:String(context.imageUrl||''),jobId:String(context.jobId||'')});
         vars.prompt=String(serviceTemplate(kind==='tts'?p.prompts?.tts||'':context.prompt||'',vars));
         const endpoint=serviceEndpoint(extra&&!android&&kind!=='image'||spec?.path&&!android?{...p,type:'http'}:p,kind,vars),interactions=/\/interactions(?:\?|$)/.test(endpoint);
@@ -78,11 +81,11 @@
         }else if(type==='gemini'){
             if(interactions){
                 body={model:p.model,input:[{type:'user_input',content:[{type:'text',text:String(text),...(kind==='tts'&&vars.prompt?{annotations:[{type:'speech_metadata',style:vars.prompt}]}:{})}]}]};
-                if(kind==='tts'){body.response_format={type:'audio'};body.generation_config={speech_config:[{voice:p.voice}]};}
+                if(kind==='tts'){body.response_format={type:'audio'};body.generation_config={speech_config:[{voice:vars.voice}]};if(gemini38)body.stream=false;}
             }else{
                 const part={text:String(text)};if(kind==='tts'&&vars.prompt)part.speechMetadata={style:vars.prompt};
                 body={contents:[{role:'user',parts:[part]}]};
-                if(kind==='tts')body.generationConfig={responseModalities:['AUDIO'],speechConfig:{voiceConfig:/^voice(?:key)?_/.test(p.voice||'')?{voice:p.voice}:{prebuiltVoiceConfig:{voiceName:p.voice}}}};
+                if(kind==='tts')body.generationConfig={responseModalities:['AUDIO'],speechConfig:{voiceConfig:gemini38||/^voice(?:key)?_/.test(p.voice||'')?{voice:vars.voice}:{prebuiltVoiceConfig:{voiceName:p.voice}}}};
                 else if(p.reasoning)body.generationConfig={thinkingConfig:/^-?\d+$/.test(String(p.reasoning))?{thinkingBudget:Number(p.reasoning)}:{thinkingLevel:String(p.reasoning).toUpperCase()}};
             }
         }else if(type==='openai'){
@@ -92,6 +95,7 @@
         }else body=kind==='tts'?{model:p.model,text:String(text),voice:p.voice,language:vars.language}:{model:p.model,text:String(text),language:vars.language};
         if(type==='gemini'&&kind==='tts'&&vars.format){
             const formats={mp3:['AUDIO_MP3','audio/mpeg'],opus:['AUDIO_OGG_OPUS','audio/ogg'],wav:['AUDIO_WAV','audio/wav'],pcm:['AUDIO_L16','audio/l16']},format=formats[vars.format];
+            if(gemini38&&!['wav','pcm'].includes(vars.format)&&!p.template)throw Error('Gemini 3.8 TTS: chọn Tự động, WAV hoặc PCM');
             if(!format&&!p.template)throw Error('Gemini không có preset cho định dạng này; chọn Tự động hoặc dùng JSON Body');
             if(format){if(interactions)body.response_format={type:'audio',mime_type:format[1],sample_rate:Number(p.sampleRate)||24000};else body.generationConfig.responseFormat={audio:{mimeType:format[0],sampleRate:Number(p.sampleRate)||24000}};}
         }

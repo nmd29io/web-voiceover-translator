@@ -79,6 +79,13 @@
         }
         return record;
     }
+    // Opt-in template: no default credentials or automatic switch of active TTS.
+    function gemini38TtsTemplate(){
+        return {name:'Gemini 3.8 TTS',type:'gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta/interactions',keyRequired:true,method:'POST',models:[
+            {name:'Flash TTS',kind:'tts',model:'gemini-3.8-flash-tts',voice:'Kore',format:'auto',limits:{concurrency:2,timeoutMs:60000}},
+            {name:'Flash-Lite TTS',kind:'tts',model:'gemini-3.8-flash-lite-tts',voice:'Kore',format:'auto',limits:{concurrency:2,timeoutMs:60000}}
+        ]};
+    }
     function nativeTtsRecords(){return [{id:'builtin:edge',name:'Microsoft Edge TTS',type:'edge',models:[{id:'edge',name:'Giọng theo ngôn ngữ',kind:'tts',limits:{timeoutMs:20000}}]},{id:'builtin:speech',name:'Web Speech',type:'speech',models:[{id:'system',name:'Giọng hệ thống',kind:'tts',limits:{timeoutMs:15000}}]}];}
     function defaultServiceRecords(){return [
         {id:'builtin:index',name:'Index Translate',type:'openai',endpoint:'https://index-translate.bilibili.com/v1/chat/completions',models:[{id:'index',name:'Index 35B',model:'Index-Translate-35B-A3B',kind:'translation'},{id:'index9',name:'Index 9B',model:'Index-Translate-9B',kind:'translation'}]},

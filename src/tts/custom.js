@@ -13,6 +13,7 @@
         if(Object.prototype.hasOwnProperty.call(pref,'voice'))voice=pref.voice;
         if(p.type==='edge'&&!voice)voice=edgeVoiceCatalog[lang]?.[0]||'';
         if(p.type==='speech'&&!voice)voice='default';
+        if(p.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''))&&!voice)voice='Kore';
         return {...p,voice,prompts:{...p.prompts,...(typeof pref.style==='string'?{tts:pref.style}:{})}};
     }
     const ttsProvider=id=>ttsEffectiveProvider(serviceProviderFor(id));
@@ -141,9 +142,10 @@
         onServiceRegistryChange(routingChanged);
         const catalogs=new Map(),pendingCatalogs=new Map();
         const languageNote=make('small');engine.before(languageNote);
+        const geminiVoices='Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat'.split(' ');
         const controls=[{select:engine,button:voiceTest,get:ttsPrimary},{select:fallback,button:backupTest,get:ttsFallback}].map(item=>{
-            const box=make('div');box.className='wvTtsModelSettings';const caption=make('small','Giọng đọc'),choice=make('select');choice.setAttribute('aria-label','Giọng đọc');const reload=make('button','Làm mới giọng Android');reload.type='button';const note=make('small'),styleLabel=make('small','Phong cách đọc'),style=make('textarea');style.rows=2;style.placeholder='Mặc định hoặc hướng dẫn cách đọc';box.append(caption,choice,reload,note,styleLabel,style);item.select.after(box);box.after(item.button);
-            return {...item,box,caption,choice,reload,note,styleLabel,style,signature:''};
+            const box=make('div');box.className='wvTtsModelSettings';const caption=make('small','Giọng đọc'),choice=make('select');choice.setAttribute('aria-label','Giọng đọc');const reload=make('button','Làm mới giọng Android');reload.type='button';const note=make('small'),styleLabel=make('small','Phong cách đọc'),style=make('textarea');style.rows=2;style.placeholder='Mặc định hoặc hướng dẫn cách đọc';const customVoice=make('input');customVoice.type='text';customVoice.placeholder='Voice ID từ AI Studio (tùy chọn)';customVoice.setAttribute('aria-label','Voice ID Gemini');customVoice.autocomplete='off';box.append(caption,choice,customVoice,reload,note,styleLabel,style);item.select.after(box);box.after(item.button);
+            return {...item,box,caption,choice,customVoice,reload,note,styleLabel,style,signature:''};
         });
         function catalogKey(p){return p.serviceId+':'+p.revision.split(':')[0];}
         function loadCatalog(p,force=false){
@@ -153,12 +155,13 @@
         }
         function updateSettings(){const lang=voiceLanguage();languageNote.textContent='Ngôn ngữ đọc: '+languageName(lang);
             for(const c of controls){const p=c.get();c.box.hidden=c.button.hidden=!p;if(!p)continue;c.button.textContent='Nghe thử '+ttsVoiceLabel(p);
-                const native=['edge','speech','android'].includes(p.type),customStyle=['openai','gemini','http'].includes(p.type);
-                c.caption.hidden=c.choice.hidden=!native;c.reload.hidden=p.type!=='android';c.styleLabel.hidden=c.style.hidden=!customStyle;
+                const gemini=isGemini38Tts(p),native=['edge','speech','android'].includes(p.type),customStyle=['openai','gemini','http'].includes(p.type);
+                c.caption.hidden=c.choice.hidden=!native&&!gemini;c.customVoice.hidden=!gemini;c.reload.hidden=p.type!=='android';c.styleLabel.hidden=c.style.hidden=!customStyle;
                 let list=[],note='';
                 if(p.type==='edge')list=(edgeVoiceCatalog[lang]||[]).map(v=>[v,v.replace(/Neural$/,'').split('-').pop()]);
                 if(p.type==='speech')list=Array.from(synth?.getVoices?.()||voices).filter(v=>ttsLanguageMatch(v.lang,lang)).map(v=>[v.voiceURI,v.name+(v.localService?' · Local':' · Online')]);
                 if(p.type==='android'){const key=catalogKey(p),record=catalogs.get(key);list=(record?.list||[]).filter(v=>ttsLanguageMatch(v.lang,lang)).map(v=>[v.id,v.id+(v.network?' · Online':' · Local')]);if(pendingCatalogs.has(key))note='Đang tải giọng…';else if(record?.error)note=record.error;else if(!record)note='Chưa tải danh sách giọng';}
+                if(gemini){list=geminiVoices.map(v=>[v,v]);if(p.voice&&!geminiVoices.includes(p.voice))list.unshift([p.voice,p.voice+' (Voice ID)']);const sig=JSON.stringify([p.id,lang,list,p.voice]);if(c.signature!==sig){c.signature=sig;c.choice.replaceChildren(...list.map(([v,n])=>new Option(n,v)));c.choice.value=p.voice||'Kore';}if(root.activeElement!==c.customVoice)c.customVoice.value=geminiVoices.includes(p.voice)?'':p.voice||'';note='Giọng có sẵn hoặc Voice ID từ Google AI Studio';}
                 if(native&&!list.length&&!note)note='Không có giọng cụ thể cho ngôn ngữ này';
                 if(native){const opts=[['','Tự động theo ngôn ngữ'],...(p.type==='edge'?[]:[['default','Mặc định hệ thống']]),...list];if(p.voice&&!opts.some(o=>o[0]===p.voice)&&!catalogs.get(p.type==='android'?catalogKey(p):'')?.list?.length)opts.push([p.voice,p.voice+' (đã lưu)']);const sig=JSON.stringify([p.id,lang,opts,p.voice]);if(c.signature!==sig){c.signature=sig;c.choice.replaceChildren(...opts.map(([v,n])=>new Option(n,v)));c.choice.value=opts.some(o=>o[0]===p.voice)?p.voice:'';}}
                 c.note.textContent=note;c.note.hidden=!note;if(root.activeElement!==c.style)c.style.value=p.prompts?.tts||'';
@@ -166,7 +169,7 @@
         }
         refreshTtsSettings=updateSettings;
         function applyPreference(p,patch){stopTest();setTtsPreference(p.id,patch);cancelAudioJobs();stop();reposition();nextAudio=0;updateSettings();wake();}
-        for(const c of controls){c.choice.onchange=()=>{const p=c.get();if(p)applyPreference(p,{voice:c.choice.value});};c.style.onchange=()=>{const p=c.get();if(p)applyPreference(p,{style:c.style.value});};c.reload.onclick=()=>{const p=c.get();if(p?.type==='android'){loadCatalog(p,true);updateSettings();}};c.select.addEventListener('change',()=>{updateSettings();const p=c.get();if(p?.type==='android')loadCatalog(p);});}
+        for(const c of controls){c.customVoice.onchange=()=>{const p=c.get();if(isGemini38Tts(p))applyPreference(p,{voice:c.customVoice.value.trim()||'Kore'});};c.choice.onchange=()=>{const p=c.get();if(p)applyPreference(p,{voice:c.choice.value});};c.style.onchange=()=>{const p=c.get();if(p)applyPreference(p,{style:c.style.value});};c.reload.onclick=()=>{const p=c.get();if(p?.type==='android'){loadCatalog(p,true);updateSettings();}};c.select.addEventListener('change',()=>{updateSettings();const p=c.get();if(p?.type==='android')loadCatalog(p);});}
         root.addEventListener('wv-ui-change',e=>{if(e.detail?.open&&e.detail.page==='engine'){for(const c of controls){const p=c.get();if(p?.type==='android')loadCatalog(p);}updateSettings();}});
         window.addEventListener('pagehide',stopTest);options(true);refreshTtsVoiceUI();
     }
