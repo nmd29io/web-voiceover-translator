@@ -1,107 +1,22 @@
-    // Models are supplied by the shared Service registry; old IDs survive migration.
-    let ttsPreferences={};try{ttsPreferences=JSON.parse(localStorage.getItem('wv-tts-preferences')||'{}')||{};}catch{}
-    const ttsPreferenceKey=(id,lang=voiceLanguage())=>JSON.stringify([id,lang]);
-    const ttsPreference=(id,lang=voiceLanguage())=>ttsPreferences[ttsPreferenceKey(id,lang)]||{};
-    function setTtsPreference(id,patch){const key=ttsPreferenceKey(id);ttsPreferences[key]={...ttsPreferences[key],...patch};try{localStorage.setItem('wv-tts-preferences',JSON.stringify(ttsPreferences));}catch{}}
-    function ttsLanguageMatch(value,lang){const code=String(value||'').replace(/_/g,'-').toLowerCase(),wanted=String(lang).toLowerCase();return code===wanted||code.startsWith(wanted+'-')||(wanted==='zh-hant'&&/^zh-(tw|hk|mo)/.test(code));}
-    function ttsEffectiveProvider(p){
-        if(!p||p.kind!=='tts')return null;
-        const lang=voiceLanguage(),pref=ttsPreference(p.id,lang);let voice=p.voice||'';
-        if(p.type==='edge'&&!edgeVoiceCatalog[lang]?.includes(voice))voice=edgeVoiceCatalog[lang]?.includes($('edgeVoice').value)?$('edgeVoice').value:edgeVoiceCatalog[lang]?.[0]||'';
-        if(p.type==='speech'&&voice!=='default'){const match=Array.from(synth?.getVoices?.()||voices).find(v=>v.voiceURI===voice&&ttsLanguageMatch(v.lang,lang));if(!match)voice=$('voices').value||'default';}
-        if(p.type==='android'&&voice!=='default'&&/^[a-z]{2,3}[-_]/i.test(voice)&&!ttsLanguageMatch(voice,lang))voice='';
-        if(Object.prototype.hasOwnProperty.call(pref,'voice'))voice=pref.voice;
-        if(p.type==='edge'&&!voice)voice=edgeVoiceCatalog[lang]?.[0]||'';
-        if(p.type==='speech'&&!voice)voice='default';
-        if(p.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''))&&!voice)voice='Kore';
-        return {...p,voice,prompts:{...p.prompts,...(typeof pref.style==='string'?{tts:pref.style}:{})}};
-    }
-    const ttsProvider=id=>ttsEffectiveProvider(serviceProviderFor(id));
-    const ttsPrimary=()=>ttsProvider($?.('engine')?.value);
-    const ttsFallback=()=>{const p=$?.('speechFallback')?.checked?ttsProvider($?.('ttsFallbackProvider')?.value):null;return p&&p.id!==ttsPrimary()?.id?p:null;};
-    const ttsIsAudio=p=>!!p&&p.type!=='speech';
-    const currentTts=()=>{const p=ttsPrimary();return p&&!['speech','edge'].includes(p.type)?p:null;};
-    function ttsVoiceId(p){return p?.type==='speech'&&p.voice==='default'?'':p?.voice||(p?.type==='edge'?$('edgeVoice').value:p?.type==='speech'?$('voices').value:'');}
-    const speechWorkingVoices=new Map();
-    const speechLocale=lang=>({vi:'vi-VN',zh:'zh-CN',en:'en-US'}[lang]||lang);
-    function ttsSystemVoice(p){const available=Array.from(synth?.getVoices?.()||voices);const saved=!p?.voice?speechWorkingVoices.get(voiceLanguage()):undefined;return available.find(v=>v.voiceURI===saved)||available.find(v=>v.voiceURI===ttsVoiceId(p));}
-    async function ttsProviderAudio(p,text,signal){
-        if(p.type!=='edge')return customTtsAudio(p,text,signal);
-        const lib=typeof EdgeTTS!=='undefined'?EdgeTTS:pageWindow.EdgeTTS;if(!lib)throw Error('EdgeTTS library unavailable');
-        const voice=ttsVoiceId(p);if(!voice)throw Error('Chưa có giọng Edge cho ngôn ngữ này');
-        const result=await new lib().generate(text,voice,{rate:'0%',outputFormat:'audio-24khz-48kbitrate-mono-mp3',signal});
-        return new Blob([result.audio],{type:'audio/mpeg'});
-    }
-    function ttsEndpoint(p){return serviceEndpoint(p,'tts');}
-    function ttsTemplate(value,vars){return serviceTemplate(value,vars);}
-    function customTtsAudio(p,text,signal){return requestServiceAudio(p,text,signal);}
-    const edgeVoiceCatalog={vi:['vi-VN-HoaiMyNeural','vi-VN-NamMinhNeural'],en:['en-US-JennyNeural','en-US-GuyNeural'],zh:['zh-CN-XiaoxiaoNeural','zh-CN-YunxiNeural'],'zh-Hant':['zh-TW-HsiaoChenNeural','zh-TW-YunJheNeural'],ja:['ja-JP-NanamiNeural','ja-JP-KeitaNeural'],ko:['ko-KR-SunHiNeural','ko-KR-InJoonNeural'],th:['th-TH-PremwadeeNeural','th-TH-NiwatNeural'],id:['id-ID-GadisNeural','id-ID-ArdiNeural'],fr:['fr-FR-DeniseNeural','fr-FR-HenriNeural'],de:['de-DE-KatjaNeural','de-DE-ConradNeural'],es:['es-ES-ElviraNeural','es-ES-AlvaroNeural'],pt:['pt-BR-FranciscaNeural','pt-BR-AntonioNeural'],ru:['ru-RU-SvetlanaNeural','ru-RU-DmitryNeural'],ar:['ar-SA-ZariyahNeural','ar-SA-HamedNeural'],hi:['hi-IN-SwaraNeural','hi-IN-MadhurNeural'],it:['it-IT-ElsaNeural','it-IT-DiegoNeural'],tr:['tr-TR-EmelNeural','tr-TR-AhmetNeural']};
     function refreshEdgeVoices(){const lang=voiceLanguage(),sel=$('edgeVoice'),list=edgeVoiceCatalog[lang]||[];if(sel.dataset.language===lang)return;let saved;try{saved=localStorage.getItem('wv-edge-voice-'+lang)||(lang==='vi'?localStorage.getItem('bili-ai-edgeVoice'):null);}catch{}sel.replaceChildren(...list.map(v=>new Option(v.replace(/Neural$/,'').split('-').pop()+' · '+languageName(lang),v)));sel.dataset.language=lang;sel.value=list.includes(saved)?saved:list[0]||'';}
     function refreshTtsVoiceUI(){refreshEdgeVoices();const p=ttsPrimary(),backup=ttsFallback(),edge=[p,backup].some(x=>x?.type==='edge'&&!x.voice),speech=[p,backup].some(x=>x?.type==='speech'&&!x.voice);$('edgeVoice').hidden=!edge;$('voices').hidden=!speech;const voice=$('customTtsVoice');if(voice){voice.hidden=!p?.voice;voice.textContent=p?.voice?'Giọng: '+p.voice:'';}const fallback=$('ttsFallbackProvider');if(fallback)fallback.hidden=false;if(p)$('voiceStatus').textContent=ttsVoiceLabel(p);else $('voiceStatus').textContent='Chưa chọn model TTS';refreshTtsSettings?.();}
     function ttsTestText(){return ({vi:'Xin chào, đây là giọng đọc thử.',en:'Hello, this is a voice test.',zh:'你好，这是语音测试。','zh-Hant':'你好，這是語音測試。',ja:'こんにちは、音声テストです。',ko:'안녕하세요. 음성 테스트입니다.',fr:'Bonjour, ceci est un test vocal.',de:'Hallo, dies ist ein Sprachtest.',es:'Hola, esta es una prueba de voz.',th:'สวัสดี นี่คือการทดสอบเสียง',id:'Halo, ini tes suara.',pt:'Olá, este é um teste de voz.',ru:'Здравствуйте, это проверка голоса.',ar:'مرحبا، هذا اختبار صوتي.',hi:'नमस्ते, यह आवाज़ का परीक्षण है。',it:'Ciao, questa è una prova vocale.',tr:'Merhaba, bu bir ses testidir.'})[voiceLanguage()]||'123.';}
-    let systemVoicePreview=null,systemVoiceRetry=null,voicePreviewStopper=null,refreshTtsSettings=null;
+    let refreshTtsSettings=null;
     function previewStatus(text){for(const id of ['voiceStatus','ttsTestStatus']){const node=$?.(id);if(node)node.textContent=text;}}
-    function stopSystemVoicePreview(){
-        if(systemVoiceRetry!==null){clearTimeout(systemVoiceRetry);systemVoiceRetry=null;}
-        const preview=systemVoicePreview;if(!preview)return;
-        systemVoicePreview=null;preview.onstart=preview.onend=preview.onerror=null;previewStatus('Đã dừng nghe thử');
-        // SpeechSynthesis can only cancel the whole queue. Cancel only our test;
-        // closing settings must never cancel an active narration utterance.
-        if(!utterance)try{synth?.cancel();}catch{}
-    }
-    function ttsVoiceLabel(p){
-        if(!p)return 'Chưa chọn giọng';
-        if(!p.voice)return 'Tự động';
-        if(p.voice==='default')return 'Mặc định hệ thống';
-        if(p.type==='speech')return ttsSystemVoice(p)?.name||p.voice;
-        if(p.type==='edge')return p.voice.replace(/Neural$/,'').split('-').pop();
-        return p.voice;
-    }
-    // Keep the user's enabled setting unchanged. Pause the media before
-    // canceling an in-flight utterance so narration cannot race the preview.
-    function prepareTtsPreview(){
-        if(video&&!video.paused){video.pause();if(!video.paused)throw Error('Không thể tạm dừng video');}
-        if(active||utterance||audioPlayer){const interrupted=active,index=interrupted?sentences.indexOf(interrupted):-1;stop(false);if(index>=0&&video&&syncCueWindow(interrupted,index).deadline>video.currentTime)cursor=Math.min(cursor,index);}
-    }
-    function stopVoicePreviews(){if(typeof stopBufferPreview==='function')stopBufferPreview();stopSystemVoicePreview();voicePreviewStopper?.();}
-    function startSystemVoicePreview(provider=null,text=ttsTestText(),report=previewStatus,testLanguage=voiceLanguage(),strict=false,allowPaused=false){
-        if(active||utterance||enabled&&!allowPaused){report('Đang phát thuyết minh');return;}
-        stopSystemVoicePreview();
-        if(!systemSpeechAvailable()){report('Web Speech không khả dụng');return;}
-        const available=Array.from(synth?.getVoices?.()||voices),selected=provider?ttsSystemVoice(provider):available.find(v=>v.voiceURI===$('voices').value);
-        const lang=selected?.lang||speechLocale(testLanguage),base=lang.toLowerCase().split('-')[0],candidates=[],seen=new Set(),failures=[];
-        function add(voice,locale){const key=JSON.stringify([voice?.voiceURI||'',locale]);if(seen.has(key))return;seen.add(key);candidates.push({voice,locale});}
-        add(selected,lang);
-        if(!strict)add(undefined,lang);
-        const local=available.find(v=>v.localService&&v.lang?.toLowerCase().split('-')[0]===base&&v.voiceURI!==selected?.voiceURI);
-        if(!strict&&local)add(local,local.lang);
-        if(!strict)add(undefined,'');
-        const describe=c=>c.voice?c.voice.name+' · '+c.voice.lang+' · '+(c.voice.localService?'Local':'Online'):(c.locale?'Mặc định · '+c.locale:'Mặc định trình duyệt · không ép ngôn ngữ');
-        const recoverable=new Set(['synthesis-failed','synthesis-unavailable','voice-unavailable','language-unavailable','audio-busy','network']);
-        function attempt(index){
-            if(active||utterance||enabled&&!allowPaused){stopSystemVoicePreview();return;}
-            const c=candidates[index],u=new pageWindow.SpeechSynthesisUtterance(text);let started=false;
-            if(c.voice)u.voice=c.voice;if(c.locale)u.lang=c.locale;u.volume=ttsVolume;if(typeof preferredSpeechRate==='function')u.rate=preferredSpeechRate();
-            systemVoicePreview=u;
-            function finish(message){if(systemVoicePreview!==u)return;systemVoicePreview=null;u.onstart=u.onend=u.onerror=null;report(message);}
-            function fail(error){
-                if(systemVoicePreview!==u)return;
-                failures.push(describe(c)+': '+error);
-                if(!started&&recoverable.has(error)&&index+1<candidates.length){
-                    u.onstart=u.onend=u.onerror=null;
-                    report('Đang thử lại '+(index+2)+'/'+candidates.length+' · '+describe(candidates[index+1])+' · '+error);
-                    try{synth.cancel();}catch{}
-                    systemVoiceRetry=setTimeout(()=>{systemVoiceRetry=null;if(systemVoicePreview!==u)return;attempt(index+1);},220);
-                    return;
-                }
-                finish('System TTS lỗi: '+failures.join(' | ')+' · '+available.length+' giọng khả dụng');
-            }
-            u.onstart=()=>{if(systemVoicePreview===u){started=true;report('Đang đọc thử · '+describe(c));}};
-            u.onend=()=>{if(systemVoicePreview!==u)return;if(started&&provider&&!provider.voice&&c.voice&&testLanguage===voiceLanguage()&&c.voice.lang?.toLowerCase().split('-')[0]===speechLocale(voiceLanguage()).toLowerCase().split('-')[0])speechWorkingVoices.set(voiceLanguage(),c.voice.voiceURI);finish(index===0?'Nghe thử hoàn tất':'Nghe thử hoàn tất · '+describe(c)+(c.locale?'':' (chưa xác nhận đúng ngôn ngữ)'));};
-            u.onerror=e=>fail(e.error);
-            try{synth.resume();synth.speak(u);}catch(e){finish(e.message||String(e));}
-        }
-        attempt(0);
+    function speechEngineLabel(){return $('engine').value==='speech'?'Web Speech':'System TTS (Web Speech)';}
+    function loadVoices() {
+        const lang=voiceLanguage(), select=$('voices');
+        let old=null;try{old=localStorage.getItem('bili-ai-voice-'+lang);}catch{}
+        voices=Array.from(synth?.getVoices?.()||[]);
+        const matches=v=>normalizeLanguage(v.lang)===lang||(lang==='zh'&&v.lang.toLowerCase().startsWith('zh-cn'));
+        voices.sort((a,b)=>Number(matches(b))-Number(matches(a))||Number(b.localService)-Number(a.localService));
+        select.replaceChildren(new Option('Mặc định hệ thống ('+lang+')',''));
+        voices.filter(matches).forEach(v=>select.add(new Option(v.name.replace(/^Microsoft\s+/i,'').replace(/\s+Online\s*\(Natural\)/i,'').replace(/\s+-\s+.*$/,'')+' ('+v.lang+')'+(v.localService?' · Local':''),v.voiceURI)));
+        select.value=old!==null&&[...select.options].some(o=>o.value===old)?old:(voices.find(v=>matches(v)&&v.localService)?.voiceURI||voices.find(matches)?.voiceURI||'');
+        select.disabled=!systemSpeechAvailable();
+        $('voiceStatus').textContent=systemSpeechAvailable()?voices.length+' voices · '+voices.filter(matches).length+' ('+lang+')':'Trình duyệt không hỗ trợ Web Speech';
+        if(systemSpeechAvailable()&&!voices.length)$('voiceStatus').textContent='Danh sách giọng trống; thử giọng mặc định '+lang;
+        refreshTtsVoiceUI();
     }
     function installCustomTtsEditor(voiceTest){
         const engine=$('engine'),make=(tag,text='')=>{const node=document.createElement(tag);node.textContent=text;return node;};

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const layout=readFileSync(new URL('../src/ui/control-layout.js',import.meta.url),'utf8');
-const tts=readFileSync(new URL('../src/tts/custom.js',import.meta.url),'utf8');
+const voices=readFileSync(new URL('../src/tts/voices.js',import.meta.url),'utf8');
+const tts=readFileSync(new URL('../src/tts/player.js',import.meta.url),'utf8');
 const registry=readFileSync(new URL('../src/services/registry.js',import.meta.url),'utf8');
 const line=(s,needle)=>s.split('\n').find(l=>l.includes(needle));
 test('home summary displays voice, single-model providers use provider name in model picker',()=>{
     let p={type:'android',voice:'vi-vn-x-vid-local',modelName:'gg'};
     const ctx=vm.createContext({ttsPrimary:()=>p});
-    const f=tts.slice(tts.indexOf('    function ttsVoiceLabel('),tts.indexOf('    // Keep the user'));
+    const f=voices.slice(voices.indexOf('    function ttsVoiceLabel('));
     vm.runInContext(f+'\n'+line(layout,'function ttsMenuVoiceLabel')+'\n'+line(registry,'function serviceModelLabel'),ctx);
     assert.equal(vm.runInContext('ttsMenuVoiceLabel()',ctx),'vi-vn-x-vid-local');
     p={type:'edge',voice:'vi-VN-NamMinhNeural'};assert.equal(vm.runInContext('ttsMenuVoiceLabel()',ctx),'NamMinh');

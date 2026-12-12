@@ -1,27 +1,24 @@
-    async function requestServiceAudio(p,text,signal){return serviceWithSlot(p,text,signal,async(key)=>{
-        const request=serviceBuildRequest(p,'tts',text,key),r=await serviceHttp(p,request,signal,true);let mode=request.responseType,parsed;
-        if(mode==='auto'){
-            const mime=serviceContentType(r),bytes=serviceArrayBuffer(r.response),prefix=bytes?new TextDecoder().decode(bytes.slice(0,40)).trim():'';
-            if(p.type==='gemini'||/json/i.test(mime)||/^[{\[]\s*"/.test(prefix)){
-                parsed=serviceParseJson(r,p,serviceAudioLimit*1.5);const j=parsed.json,value=request.responsePath?servicePath(j,request.responsePath):j.url||j.audio?.url||j.data?.url||j.audio||j.data||(typeof j==='string'?j:undefined);
-                mode=typeof value==='string'&&/^https?:\/\//.test(value)?'url':'base64';
-            }else mode=p.format==='pcm'?'pcm':'binary';
-        }
-        if(mode==='base64'||mode==='url'){
-            const {json}=parsed||serviceParseJson(r,p,serviceAudioLimit*1.5);let value,mime='';
-            if(request.responsePath){value=servicePath(json,request.responsePath);const parentPath=request.responsePath.replace(/(?:\.[^.]+|\[\d+\])$/,'');const parent=parentPath!==request.responsePath?servicePath(json,parentPath):json;mime=parent?.mimeType||parent?.mime_type||parent?.mime||'';}
-            else if(p.type==='gemini'){const audio=json.candidates?.[0]?.content?.parts?.map(x=>x.inlineData||x.inline_data).find(x=>x?.data)||serviceInteractionParts(json).filter(x=>x.type==='audio').at(-1)||json.output_audio;value=audio?.data;mime=audio?.mimeType||audio?.mime_type||'';}
-            else value=mode==='url'?(json.url||json.audio?.url||json.data?.url||json.audio||json.data||(typeof json==='string'?json:undefined)):(json.audio?.data||json.data?.audio||json.audio||json.data||(typeof json==='string'?json:undefined));
-            if(mode==='url'){
-                if(typeof value!=='string'||!value)throw Error('Response path không chứa URL audio');const url=serviceUrl(value).href;
-                // A returned CDN URL receives no provider credentials, even on a different origin.
-                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined,credentialError:false},signal,true),bytes=serviceArrayBuffer(audio.response);
-                return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,serviceContentType(audio)||p.audioMime||'');
-            }
-            const decoded=serviceBase64(value);mime=decoded.mime||mime||p.audioMime||'';
-            return serviceAudioBlob(decoded.bytes,p,mime,p.format==='pcm'||!mime&&p.type==='gemini');
-        }
-        const bytes=serviceArrayBuffer(r.response),mime=serviceContentType(r)||p.audioMime||'';
-        if(/json/.test(mime)){const {json}=serviceParseJson(r,p);throw Error(serviceRedact(json.message||'API trả JSON; chọn parser Base64 hoặc URL audio',p));}
-        return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,mime,mode==='pcm'||p.format==='pcm');
-    });}
+    function ttsEffectiveProvider(p){
+        if(!p||p.kind!=='tts')return null;
+        const lang=voiceLanguage(),pref=ttsPreference(p.id,lang);let voice=p.voice||'';
+        if(p.type==='edge'&&!edgeVoiceCatalog[lang]?.includes(voice))voice=edgeVoiceCatalog[lang]?.includes($('edgeVoice').value)?$('edgeVoice').value:edgeVoiceCatalog[lang]?.[0]||'';
+        if(p.type==='speech'&&voice!=='default'){const match=Array.from(synth?.getVoices?.()||voices).find(v=>v.voiceURI===voice&&ttsLanguageMatch(v.lang,lang));if(!match)voice=$('voices').value||'default';}
+        if(p.type==='android'&&voice!=='default'&&/^[a-z]{2,3}[-_]/i.test(voice)&&!ttsLanguageMatch(voice,lang))voice='';
+        if(Object.prototype.hasOwnProperty.call(pref,'voice'))voice=pref.voice;
+        if(p.type==='edge'&&!voice)voice=edgeVoiceCatalog[lang]?.[0]||'';
+        if(p.type==='speech'&&!voice)voice='default';
+        if(p.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''))&&!voice)voice='Kore';
+        return {...p,voice,prompts:{...p.prompts,...(typeof pref.style==='string'?{tts:pref.style}:{})}};
+    }
+    const ttsProvider=id=>ttsEffectiveProvider(serviceProviderFor(id));
+    const ttsPrimary=()=>ttsProvider($?.('engine')?.value);
+    const ttsFallback=()=>{const p=$?.('speechFallback')?.checked?ttsProvider($?.('ttsFallbackProvider')?.value):null;return p&&p.id!==ttsPrimary()?.id?p:null;};
+    const ttsIsAudio=p=>!!p&&p.type!=='speech';
+    const currentTts=()=>{const p=ttsPrimary();return p&&!['speech','edge'].includes(p.type)?p:null;};
+    async function ttsProviderAudio(p,text,signal){
+        if(p.type!=='edge')return customTtsAudio(p,text,signal);
+        return executeEdgeTts(p,text,signal);
+    }
+    function ttsEndpoint(p){return serviceEndpoint(p,'tts');}
+    function ttsTemplate(value,vars){return serviceTemplate(value,vars);}
+    function customTtsAudio(p,text,signal){return requestServiceAudio(p,text,signal);}

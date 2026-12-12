@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
-const source=readFileSync(new URL('../src/tts/custom.js',import.meta.url),'utf8');
+const source=['tts/voices','ui/voices','tts/player'].map(p=>readFileSync(new URL('../src/'+p+'.js',import.meta.url),'utf8')).join('\n');
 function previewHarness(){
     const nodes={voices:{value:'fixture-voice'},voiceStatus:{textContent:''},ttsTestStatus:{textContent:''}};
     const spoken=[],calls={cancel:0,resume:0},timers=new Map();let serial=0;
@@ -14,7 +14,7 @@ function previewHarness(){
         pageWindow:{SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}},
         synth:{cancel(){calls.cancel++;},resume(){calls.resume++;},speak(value){spoken.push(value);}},
     });
-    vm.runInContext(source,ctx);
+    vm.runInContext(source,ctx);ctx.voiceLanguage=()=> 'vi';ctx.systemSpeechAvailable=()=>true;
     return {ctx,nodes,spoken,calls,timers,advance:()=>{const pending=[...timers.values()];timers.clear();pending.forEach(fn=>fn());},run:code=>vm.runInContext(code,ctx)};
 }
 

@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.46, dựa trên `4ad06bbb67778fda96fa461fbe2320ff92a8df09` (v0.1.45); danh mục cập nhật cùng refactor media/subtitles.
+- Nguồn đã kiểm kê: v0.1.47, dựa trên `7ba416483bd0862a5839b9239c0a358a6b2c8cd1` (v0.1.46); danh mục cập nhật cùng refactor TTS.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,13 +32,13 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.46. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.47. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
 ### 3.1. Build và thứ tự nạp thực tế
 
-`scripts/build.mjs` ghép **41 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+`scripts/build.mjs` ghép **46 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
 
 | Thứ tự | File đầu vào |
 |---|---|
@@ -57,32 +57,37 @@ Danh mục này đối chiếu mã nguồn v0.1.46. Các đường dẫn và tê
 | 13 | `src/services/health.js` |
 | 14 | `src/services/queue.js` |
 | 15 | `src/services/transport/http.js` |
-| 16 | `src/tts/voices.js` |
+| 16 | `src/tts/catalog.js` |
 | 17 | `src/subtitles/parser.js` |
 | 18 | `src/translation/engine.js` |
 | 19 | `src/tts/decoder.js` |
-| 20 | `src/tts/engine.js` |
+| 20 | `src/tts/request.js` |
 | 21 | `src/translation/config.js` |
 | 22 | `src/translation/custom.js` |
 | 23 | `src/core/buffer.js` |
 | 24 | `src/translation/provider.js` |
 | 25 | `src/translation/text.js` |
 | 26 | `src/translation/prefetch.js` |
-| 27 | `src/tts/custom.js` |
-| 28 | `src/core/sync.js` |
-| 29 | `src/tts/audio.js` |
-| 30 | `src/subtitles/cues.js` |
-| 31 | `src/core/session.js` |
-| 32 | `src/subtitles/external.js` |
-| 33 | `src/subtitles/tracks.js` |
-| 34 | `src/subtitles/discovery.js` |
-| 35 | `src/ui/captions.js` |
-| 36 | `src/core/background.js` |
-| 37 | `src/core/scheduler.js` |
-| 38 | `src/ui/service-manager.js` |
-| 39 | `src/ui/control-layout.js` |
-| 40 | `src/media/video.js` |
-| 41 | `src/ui/interface.js` |
+| 27 | `src/tts/voices.js` |
+| 28 | `src/tts/engine.js` |
+| 29 | `src/services/transport/websocket.js` |
+| 30 | `src/ui/voices.js` |
+| 31 | `src/core/sync.js` |
+| 32 | `src/tts/cache.js` |
+| 33 | `src/tts/player.js` |
+| 34 | `src/ui/diagnostics.js` |
+| 35 | `src/subtitles/cues.js` |
+| 36 | `src/core/session.js` |
+| 37 | `src/subtitles/external.js` |
+| 38 | `src/subtitles/tracks.js` |
+| 39 | `src/subtitles/discovery.js` |
+| 40 | `src/ui/captions.js` |
+| 41 | `src/core/background.js` |
+| 42 | `src/core/scheduler.js` |
+| 43 | `src/ui/service-manager.js` |
+| 44 | `src/ui/control-layout.js` |
+| 45 | `src/media/video.js` |
+| 46 | `src/ui/interface.js` |
 
 `src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
 
@@ -119,11 +124,11 @@ Danh mục này đối chiếu mã nguồn v0.1.46. Các đường dẫn và tê
 | `src/services/health.js` | Cooldown, credential, probe và cursor xoay key. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish` |
 | `src/services/queue.js` | Concurrency/RPM/TPM và hủy tác vụ. | `serviceAbortError`, `serviceWithSlot`, `serviceDrain` |
 | `src/services/transport/http.js` | HTTP, timeout, lỗi và response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp` |
-| `src/tts/voices.js` | Lấy catalog giọng Android. | `androidBridgeVoices` |
+| `src/tts/catalog.js` | Lấy catalog giọng Android qua HTTP. | `androidBridgeVoices` |
 | `src/subtitles/parser.js` | Parse và kiểm tra cue từ API hoặc capture VTT/SRT. | `serviceSubtitleCues`, `parseTimedText` (helper `stamp` trong từng parser). |
 | `src/translation/engine.js` | Thực thi request dịch và callback; điều phối batch vẫn ở provider.js. | `requestServiceText`, `requestServiceTextCallback` |
 | `src/tts/decoder.js` | Base64, nhận diện audio, PCM/WAV; giới hạn dữ liệu audio. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob` |
-| `src/tts/engine.js` | Thực thi request audio; route TTS còn ở custom.js. | `requestServiceAudio` |
+| `src/tts/request.js` | Thực thi request HTTP audio, độc lập lựa chọn giọng/DOM. | `requestServiceAudio` |
 
 Helper nội bộ: `saveServiceRecords → routeVersions`; `serviceConfigObject → json`; `serviceConfigDraft → object, fields, stringFields, range, connection`; `serviceConfigShareText → clean, walk`; `serviceRedact → collect, clean, walk`; `serviceHealthFinish → current`; `serviceHttp → finish, abort, expire`; `serviceSubtitleCues → stamp`; `serviceAudioSignature → ascii`; `servicePcmWav → write`. Các handle hủy vẫn giữ nguyên. Các file được ghép IIFE theo manifest, không phải ES modules. `presets.js`, `config.js` đứng trước registry load; khai báo ID/revision và state registry được khởi tạo trước khi đọc/migrate storage. `isGemini38Tts` thuộc request do chỉ nhận diện request đặc thù; không phụ thuộc preset registry trong fixture transport độc lập. `tests/helpers/service-sources.mjs` ghép các nhóm thực tế cho unit tests.
 
@@ -153,11 +158,11 @@ Helper nội bộ của `provider.js`: `inspect → bound`; `showInspection → 
 | `src/subtitles/tracks.js` | Ngôn ngữ/ID/revision, chọn và tải track, xác minh timeline. | `trackLanguage`, `trackLabel`, `subtitleTrackKey`, `subtitleTrackRevision`, `preferredSubtitleIndex`, `loadTrack`. |
 | `src/subtitles/discovery.js` | Phân tích media và discovery, giữ track khi quét lại. | `analyze` (helper `valid`), `scheduleSubtitleDiscovery`, `refreshSubtitleDiscovery`, `onSubtitleVideoChanged`, `installSubtitleDiscovery`, `pauseSubtitleDiscovery`, `resumeSubtitleDiscovery`. |
 | `src/ui/captions.js` | Lựa chọn nguồn, style caption và ẩn/khôi phục caption gốc. | `refreshSubtitleApiOptions`, `refreshTrackUI`, `applyOverlayStyle`, `nativeCaptionScope`, `restoreNativeCaptions`, `suspendCaptionPresentation`, `syncNativeCaptions`. |
-| `src/core/session.js` — giọng, metrics, đánh thức runtime | Giọng hệ thống, số liệu và yêu cầu chạy chu kỳ tiếp. | `voiceLanguage`, `voiceBase`, `systemSpeechAvailable`, `speechEngineLabel`, `loadVoices`, `renderMetrics`, `bufferCapacity` (arrow), `wake`. |
+| `src/core/session.js` — metrics, đánh thức runtime | Số liệu và yêu cầu chạy chu kỳ tiếp. | `renderMetrics`, `bufferCapacity` (arrow), `wake`. |
 | `src/core/background.js` | Một watchdog, lifecycle tab/media và giới hạn công việc UI nền. | `uiVisible`, `uiPageVisible`, `runtimeDelay`, `scheduleRuntime`, `runtimeGeometryChanged`, `observeRuntimeVideo`, `runRuntimeCycle`, `suspendRuntime`, `resumeRuntime`, `runtimeMediaSeeked`, `runtimeVisibilityChanged`, `installBackgroundRuntime`. |
-| `src/core/scheduler.js` | Chu kỳ caption/dịch/TTS, xử lý cue, Web Speech và sự kiện video. | `tick`; helper `finish` nằm trong `tick`. Đối tượng `events` nối các sự kiện video với runtime/playback. |
+| `src/core/scheduler.js` | Chu kỳ caption/dịch/TTS, chọn đường phát và sự kiện video. | `tick`; gọi `playSystemSpeech` từ player. Đối tượng `events` nối các sự kiện video với runtime/playback. |
 
-Helper nội bộ của `session.js`: `loadVoices → matches`. `tests/helpers/subtitle-sources.mjs` ghép source thật cho fixture session/adapter.
+Helper `loadVoices → matches` đã chuyển cùng UI giọng. `tests/helpers/subtitle-sources.mjs` ghép source thật cho fixture session/adapter.
 
 Các khóa của `scheduler.js/events`: `volumechange` (tham chiếu `onVideoVolumeChange`), `ratechange` (tham chiếu `onVideoRateChange`), `timeupdate`, `durationchange`, `loadedmetadata`, `play`, `pause`, `playing`, `waiting`, `seeking`, `seeked`, `ended`. Đây là bảng đăng ký sự kiện, không phải các hàm global độc lập.
 
@@ -173,15 +178,17 @@ Các khóa của `scheduler.js/events`: `volumechange` (tham chiếu `onVideoVol
 
 ### 3.8. TTS, audio cache và nghe thử
 
-| File / nhóm | Trách nhiệm | Hàm |
+| File | Trách nhiệm | Hàm dùng chung |
 |---|---|---|
-| `src/tts/custom.js` — lựa chọn và preference | Cấu hình theo model/ngôn ngữ, primary/fallback, giọng hệ thống. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`. |
-| Cùng file — tạo audio | Route Edge/custom, endpoint và template. | `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`. `edgeVoiceCatalog` là dữ liệu catalog. |
-| Cùng file — UI/catalog/preview | Danh sách giọng, văn bản thử, trạng thái và phát thử Web Speech. | `refreshEdgeVoices`, `refreshTtsVoiceUI`, `ttsTestText`, `previewStatus`, `stopSystemVoicePreview`, `ttsVoiceLabel`, `prepareTtsPreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `installCustomTtsEditor`. |
-| `src/tts/audio.js` — cache/yêu cầu | Khóa audio, tác vụ đang chạy, cache và prefetch. | `edgeEnabled` (arrow; hiện kiểm tra TTS dạng audio nói chung), `audioKey`, `cancelAudioJobs`, `cachedAudioForCue`, `requestAudio`, `audioPrefetch`. |
-| Cùng file — phát audio | Dọn player, phát cache và kết nối đồng bộ. | `clearAudioPlayer`, `updateSync`, `playCached`, `releaseHold`. `finish` là helper trong `playCached`. |
+| `src/tts/engine.js` | Chọn provider và route tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`. |
+| `src/tts/voices.js` | Preference, giọng, catalog Edge và ngôn ngữ đọc. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `voiceBase`, `ttsVoiceLabel`. State `ttsPreferences`, `speechWorkingVoices`, `edgeVoiceCatalog`. |
+| `src/tts/cache.js` | Cache, tạo trước audio, quản lý RAM, hủy và Edge cooldown. | `edgeEnabled`, `audioKey`, `cancelAudioJobs`, `cachedAudioForCue`, `requestAudio`, `audioPrefetch`. |
+| `src/tts/player.js` | Quyền phát audio/Web Speech, preview hệ thống và cleanup. | `clearAudioPlayer`, `playCached`, `playSystemSpeech`, `systemSpeechAvailable`, `stopSystemVoicePreview`, `prepareTtsPreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `releaseHold`. State `audioPlayer`, `audioUrl` và preview ownership. |
+| `src/services/transport/websocket.js` | Thực thi EdgeTTS qua thư viện hiện có. | `executeEdgeTts`. |
+| `src/ui/voices.js` | Dựng danh sách giọng, cấu hình và preview audio của editor. | `refreshEdgeVoices`, `refreshTtsVoiceUI`, `ttsTestText`, `previewStatus`, `speechEngineLabel`, `loadVoices`, `installCustomTtsEditor`. |
+| `src/ui/diagnostics.js` | Trạng thái đồng bộ hiển thị. | `updateSync`; state `lastSyncRate`. |
 
-Helper nội bộ của `custom.js`: `startSystemVoicePreview → add, describe, attempt`; trong `attempt` có `finish, fail`. `installCustomTtsEditor → make, stopTest, options, persist, routingChanged, previewModel, catalogKey, loadCatalog, updateSettings, applyPreference`. Các hàm editor/catalog hiện còn trực tiếp thao tác DOM.
+`requestServiceAudio` và `androidBridgeVoices` nằm riêng trong request/catalog (mục 3.4) để fixture transport không cần khởi tạo DOM hay thay mock ngôn ngữ. Helper trong player: `startSystemVoicePreview → add, describe, attempt` (trong attempt có `finish, fail`); `playCached → finish`; `playSystemSpeech → finish`. Helper UI: `loadVoices → matches`; `installCustomTtsEditor → make, stopTest, options, persist, routingChanged, previewModel, catalogKey, loadCatalog, updateSettings, applyPreference`. Các callback audio preview editor còn giữ closure, không tạo player thuyết minh thứ hai. `stop` và `speechDeadline` vẫn ở session, `ttsCueFallbacks` ở scheduler. Không thay đổi giới hạn RAM, cue deadline hay fallback.
 
 ### 3.9. Giao diện
 
@@ -204,7 +211,7 @@ CSS/HTML hiện còn nằm trong `interface.js`, `control-layout.js`, `service-m
 
 ### 3.10. Android TTS Bridge
 
-Android là dự án đồng hành riêng, không tham gia 41 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+Android là dự án đồng hành riêng, không tham gia 46 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
 
 | File / lớp | Trách nhiệm | Phương thức hiện có |
 |---|---|---|
@@ -219,7 +226,7 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 
 | Đường dẫn | Vai trò và hàm |
 |---|---|
-| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 41 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
+| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 46 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
 | `scripts/check.mjs` | Script top-level, không khai báo hàm có tên. Kiểm tra metadata/phiên bản, các mốc runtime/UI và credential không bị nhúng vào bundle. |
 | `scripts/publish.mjs` | Arrow function có tên `version`, `compare`; phần top-level đọc preview, so phiên bản và xuất userscript sang repo phát hành khi đủ điều kiện. |
 | `scripts/browser-check.mjs`, browser fixtures | Kiểm tra trình duyệt thủ công; không thuộc CI/phát hành mặc định theo `docs/build-release.md`. Không đưa trở lại luồng mặc định khi chỉ sắp xếp mã. |
@@ -284,7 +291,7 @@ Giữ hợp đồng chi tiết trong [adapter-contract.md](adapter-contract.md).
 | `src/services/health.js` | Trạng thái model/credential, cooldown và một probe phục hồi. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish`. |
 | `src/services/queue.js` | Hàng đợi hủy được, concurrency, RPM/TPM. | `serviceWithSlot`, `serviceDrain`, `serviceAbortError`; timer/counter của queue ở đây. |
 | `src/services/transport/http.js` | Thực thi HTTP và chuẩn hóa lỗi/response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp`. Không tự chọn provider fallback hoặc sửa lựa chọn của người dùng. |
-| `src/services/transport/websocket.js` | Thực thi Edge TTS qua thư viện hiện có. | **Mới:** `executeEdgeTts`, tách lời gọi `EdgeTTS.generate` từ `ttsProviderAudio`. Không tự thêm thư viện hoặc đường mạng mới. |
+| `src/services/transport/websocket.js` | Thực thi Edge TTS qua thư viện hiện có. | `executeEdgeTts` đã tách lời gọi `EdgeTTS.generate` từ `ttsProviderAudio`. Không tự thêm thư viện hoặc đường mạng mới. |
 | `src/services/transport/local.js` | Điểm mở rộng dự phòng cho local executor nếu có nhu cầu thực tế. | **Chưa tạo; chưa cần hàm.** Web Speech hiện phát trực tiếp qua player; không tạo một đường phát Web Speech thứ hai chỉ để đủ cây thư mục. |
 
 Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành registry dịch thuật và registry TTS riêng. Capability trong cấu hình không đồng nghĩa đã có runtime tương ứng; ASR/OCR vẫn chưa triển khai.
@@ -306,15 +313,15 @@ Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành
 
 | File đích | Trách nhiệm | Hàm dự kiến |
 |---|---|---|
-| `src/tts/engine.js` | Chọn provider chính/fallback và tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`, `requestServiceAudio`. `edgeEnabled` là tên tương thích hiện có cho mọi audio TTS; đổi tên rõ nghĩa khi cập nhật toàn bộ caller/test. |
-| `src/tts/voices.js` | Preference, chọn giọng và dữ liệu catalog. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `voiceBase`, `ttsVoiceLabel`, `androidBridgeVoices`; dữ liệu `edgeVoiceCatalog`. `ttsVoiceLabel` cũng cung cấp metadata cho audio cache; phần tạo option/render thuộc `ui/voices.js`. |
+| `src/tts/engine.js` | Chọn provider chính/fallback và tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`; `requestServiceAudio` ở `tts/request.js` để độc lập fixture transport. `edgeEnabled` là tên tương thích hiện có cho mọi audio TTS; đổi tên rõ nghĩa khi cập nhật toàn bộ caller/test. |
+| `src/tts/voices.js` | Preference, chọn giọng và dữ liệu catalog. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `voiceBase`, `ttsVoiceLabel`; `androidBridgeVoices` ở `tts/catalog.js`; dữ liệu `edgeVoiceCatalog`. `ttsVoiceLabel` cũng cung cấp metadata cho audio cache; phần tạo option/render thuộc `ui/voices.js`. |
 | `src/tts/decoder.js` | Giải mã dữ liệu audio và PCM/WAV. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob`; tách phần đo thời lượng từ `requestAudio` khi phù hợp. Không phát audio trong decoder. |
 | `src/tts/cache.js` | Chống request trùng, cache audio/thời lượng, quản lý bộ nhớ và hủy. | `audioKey`, `cachedAudioForCue`, `requestAudio`, `cancelAudioJobs`, `audioPrefetch`; `audioCache`, `audioJobs`, `audioFailures`, epoch và số byte. Lấy ngân sách từ buffer; gọi engine để tạo audio, decoder để đo rồi lưu thời lượng; loại kết quả lỗi thời trước khi ghi. Hiện phần đo vẫn ở `requestAudio`. |
-| `src/tts/player.js` | Quyền phát thuyết minh/nghe thử và cleanup tài nguyên. | `playCached`, `clearAudioPlayer`, `prepareTtsPreview`, `stopSystemVoicePreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `systemSpeechAvailable`; **mới:** `playSystemSpeech` tách từ `tick`, `stopPlayback`, `playPreviewAudio` nếu cần hợp nhất preview audio. |
+| `src/tts/player.js` | Quyền phát thuyết minh/nghe thử và cleanup tài nguyên. | `playCached`, `clearAudioPlayer`, `prepareTtsPreview`, `stopSystemVoicePreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `systemSpeechAvailable`; `playSystemSpeech` đã tách từ `tick`; `stopPlayback` và `playPreviewAudio` chỉ bổ sung nếu cần hợp nhất sâu hơn. |
 
 Web Speech phát trực tiếp qua `speechSynthesis`, không giả định có audio để cache hoặc biết trước thời lượng. HTTP/Edge/Android bridge tạo audio rồi đi qua cache/player. `requestAudio` sở hữu vòng đời job cache; `ttsProviderAudio` sở hữu việc tạo audio; không để cả hai tự tạo cùng một request. Preview và thuyết minh dùng chung quyền phát; các wrapper UI không giữ một engine phát độc lập.
 
-Cooldown riêng của Edge hiện nằm trong `tts/audio.js`; khi tách phải ghi rõ nó còn ở cache/engine hay đã chuyển sang health chung. Không âm thầm thay chính sách fallback trong một commit chỉ di chuyển file.
+Cooldown riêng của Edge hiện nằm trong `tts/cache.js`; giữ nguyên chính sách và chưa chuyển sang health chung. Không âm thầm thay chính sách fallback trong một commit chỉ di chuyển file.
 
 ### 4.7. Playback: timeline, đồng bộ, tốc độ và ducking
 
@@ -404,8 +411,8 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 | P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Đã xác minh CI v0.1.43 thành công, public v0.1.43. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
 | P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Đã triển khai facade, CI và public v0.1.44 đã xác minh. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
 | P1 | Tách registry/config/preset/request/health/queue/HTTP. | Đã tách v0.1.45, CI và public đã xác minh. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
-| P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Đã chuyển adapter, parser, tracks, discovery, external, language và caption; loadTrack/analyze còn dùng token session/DOM. Chờ CI v0.1.46. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
-| P2 | Tách TTS engine/voices/decoder/cache/player. | Đã tách request audio, decoder và catalog Android; các phần còn lại chưa chuyển. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
+| P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Đã chuyển adapter, parser, tracks, discovery, external, language và caption; CI/public v0.1.46 đã xác minh. loadTrack/analyze còn dùng token session/DOM. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
+| P2 | Tách TTS engine/voices/decoder/cache/player. | Đã tách engine, voices, request/catalog, decoder, cache, player, UI giọng và Edge transport v0.1.47. Chờ CI; preview audio editor giữ closure, stop ở session. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
 | P2 | Tách timeline/sync/speed/ducking. | Chưa chuyển. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
 | P2 | Tách UI theo trang và trách nhiệm. | Chưa chuyển. | Giữ control ID, lưu cấu hình, cuộn/kéo mobile và đóng/mở menu; phần lõi không tăng phụ thuộc vào DOM. |
 | P3 | Tách đầy đủ state/config khỏi DOM; cân nhắc ES modules/bundler. | Chưa quyết định triển khai. | Có nhu cầu và thiết kế build/migration riêng; không gộp tự động vào refactor cơ học. |
@@ -430,6 +437,7 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 
 | Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
 |---|---|---|
+| 12/12/2026 | `7ba416483bd0862a5839b9239c0a358a6b2c8cd1` | v0.1.47: tách TTS engine/voices/cache/player, request/catalog, websocket, UI voices/diagnostics; đưa Web Speech khỏi tick thành playSystemSpeech, giữ callback và logic. Cập nhật manifest 46 file, fixture và kiến trúc. CI/public v0.1.46 đã xác minh; v0.1.47 chờ CI. |
 | 12/12/2026 | `4ad06bbb67778fda96fa461fbe2320ff92a8df09` | v0.1.46: di chuyển adapter vào media, bind vào media/video, tách language/cues/parser/tracks/discovery/external và ui/captions, chuyển prefetch sang translation. Đối chiếu toàn bộ dòng mã (bỏ khác biệt khoảng trắng/version), cập nhật manifest 41 file, fixture source và tài liệu. Giữ token session, UI, timeline và logic hiện có; CI v0.1.45 đã pass/public, v0.1.46 chờ kiểm tra. |
 | 12/12/2026 | `125fa19c5944ebb6287a5decae7a3641261231b1` | v0.1.45: tách registry/config/presets, request/health/queue/HTTP, request dịch/audio, decoder, parser API và catalog Android. Không sửa thân hàm, schema hay logic; kiểm tra tập dòng nguồn trước/sau, cập nhật manifest 36 file và helper đọc source cho tests. CI v0.1.44 đã pass/public; v0.1.45 chờ xác minh. |
 | 12/12/2026 | `532248c128789eb7b7ff143cb7024a30aec0947f` | v0.1.44: thêm `translation/text.js` với `getSpeechText` và `getTranslatedText`; scheduler, sync, audio prefetch và buffer preview dùng facade; giữ nguyên chính sách caption/fallback, cache và cấu hình. Manifest 26 file, fixture dùng source thực và thêm regression văn bản. CI v0.1.43 đã pass/public; v0.1.44 chờ kiểm tra. |
