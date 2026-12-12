@@ -39,6 +39,8 @@ Native TextTrack có thể được tải ở chế độ ẩn mà không bật 
 
 ## Phát triển và kiểm thử
 
+Đọc [kiến trúc mã nguồn](docs/architecture.md) trước khi sửa: tài liệu liệt kê folder/file/hàm hiện tại, cấu trúc đích, hợp đồng giữa các module và tiến độ chuyển đổi. Theo [AGENTS.md](AGENTS.md), mỗi commit sửa mã phải cập nhật tài liệu kiến trúc cùng commit; nếu cấu trúc không đổi, ghi nhận đã đối chiếu trong lịch sử của tài liệu.
+
 ```sh
 npm ci
 npm run build
@@ -51,4 +53,5 @@ npm run test:browser
 Các bài kiểm tra API dùng phản hồi giả lập, không cần key thật hoặc gọi dịch vụ có phí. Browser fixture kiểm tra toàn bộ bundle, migration, nhập liệu, phát hiện nguồn đến muộn, dịch khi TTS tắt, phục hồi caption, CRUD model, nghe thử và bố cục hẹp. CI chỉ phát hành từ `main` sau khi build và các bài kiểm tra thành công.
 
 `src/` là mã đang phát triển; build tạo `dist/web-voiceover-translator-preview.user.js`. `legacy/`, `src/core/runtime.js` và `dist/web-voiceover-translator.user.js` là các bản nền lịch sử, không nằm trong bản build hiện tại.
+
 

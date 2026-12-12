@@ -1,5 +1,17 @@
 # AGENTS.md — Web Voice-over Translator
 
+## Kiến trúc mã nguồn — bắt buộc duy trì
+
+- Trước khi sửa mã, đọc `docs/architecture.md` cùng source mới nhất trên `main`. Đây là tài liệu chính về folder, file, hàm, trách nhiệm và hợp đồng giữa các module.
+- Phân biệt cấu trúc đang triển khai với cấu trúc đích. Chỉ đánh dấu đã chuyển đổi sau khi mã nguồn, build và kiểm thử tương ứng đã được cập nhật; không tự refactor toàn bộ ngoài phạm vi yêu cầu.
+- **Mỗi commit sửa mã nguồn phải cập nhật `docs/architecture.md` trong cùng commit.** Áp dụng cho userscript, Android bridge, mã build và kiểm thử liên quan.
+- Khi thêm/xóa/đổi tên/di chuyển/tách file hoặc hàm, cập nhật danh mục hiện trạng, bảng ánh xạ đích, trách nhiệm, phụ thuộc và trạng thái chuyển đổi bị ảnh hưởng. Không để một hàm đã chuyển còn được mô tả như thuộc hai file; phân biệt helper cục bộ với API dùng chung.
+- Khi chỉ sửa hành vi bên trong và cấu trúc không đổi, vẫn cập nhật mục lịch sử đối chiếu kiến trúc: ghi phần đã kiểm tra, hợp đồng bị ảnh hưởng và xác nhận không đổi cách chia module. Không chỉ thay ngày đối chiếu.
+- Giữ mỗi trách nhiệm và trạng thái dùng chung có một chủ sở hữu. Không tạo registry, cache, nguồn cấu hình, đường phát TTS hoặc vòng lặp nền song song.
+- Nếu yêu cầu thực tế cần thay đổi kiến trúc, cập nhật thiết kế và lý do trong tài liệu cùng lần sửa; không giữ tài liệu sai với mã hoặc coi mọi hàm đề xuất là đã tồn tại.
+- Khi di chuyển mã, cập nhật build manifest, tham chiếu/import, fixture/test và tài liệu liên quan. Giữ đúng thứ tự khởi tạo và phạm vi tên trong IIFE; không vá `dist` để thay việc sửa nguồn và build.
+- Trước khi hoàn tất, đối chiếu lại bảng file/hàm với mã thực tế và báo rõ phần kiến trúc đã cập nhật. Cập nhật tài liệu không thay thế kiểm tra build/test hoặc xác minh release bên dưới.
+
 ## Quy trình mặc định
 - Luôn dùng GitHub, đọc source mới nhất trên main trước khi sửa.
 - Tận dụng kiến trúc, giao diện và registry hiện có; không tạo hệ thống song song hay sửa ngoài phạm vi yêu cầu. Giữ tương thích cấu hình cũ.
@@ -12,3 +24,4 @@
 - Xác minh phiên bản thực tế tại nmd29io/web-voiceover-translator-release/main/web-voiceover-translator.user.js trước khi báo release thành công.
 - Báo ngắn gọn thay đổi, version, commit, trạng thái kiểm tra và release, link cài đặt. Nêu rõ nếu chưa xác minh hoặc chưa kiểm thử thực tế.
 - Thay đổi tài liệu hướng dẫn đơn thuần không cần tăng version userscript.
+

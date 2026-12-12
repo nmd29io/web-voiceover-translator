@@ -1,18 +1,407 @@
-# Web Voice-over Translator architecture
+# Kiến trúc mã nguồn — Web Voice-over Translator
 
-`scripts/build.mjs` concatenates modules into one userscript IIFE. Module-level names are shared: helpers must have unique names. The registry/transport integration test catches the JSON-helper collision that would otherwise survive a syntax-only build.
+## 1. Phạm vi và trạng thái
 
-- **Adapters:** Bilibili metadata/API capture and generic HTML5 TextTrack/VTT/SRT capture. Each source has a media identity, stable track ID and revision. Discovery notifications update the available sources without resetting an unchanged selection.
-- **Core:** normalized `{id,start,end,text}` cues (seconds), verified media identity, merged speech cues, translation cache, independent translation/audio windows and scheduler. The `enabled` flag controls only narration. Caption display and translation have their own controls.
-- **Native captions:** preserve showing TextTrack modes and known caption renderer visibility while the verified script renderer is active. Restore only values still owned by the script. Subtitle collection stays enabled.
-- **Services:** GM-backed Service → Models registry. Service connection/key settings are shared; model prompts, limits, voice and parsers are separate. Legacy IDs stay stable. Explicitly saved empty registries do not reseed defaults.
-- **Transport:** protocol request builders, cancelable rate/concurrency queues, redacted diagnostics and text/audio response parsers. Audio URL retrieval does not forward service credentials. PCM16 receives a WAV container; WAV responses are kept intact.
-- **Health:** transient failures open a per-model circuit; authentication and rate-limit failures isolate the affected credential. Recovery reserves one probe, honors server Retry-After, and preserves configured provider choices and successful translations. Cancellation is neutral.
-- **Synchronization:** `core/sync.js` plans one adaptive policy against the media clock. Up to six measured future cues, a capped silent gap, bounded speech rates and a relative video floor constrain scheduling. Ducking tracks user baseline separately from internal volume writes. User seeks and lifecycle restoration preserve consumed-cue ownership.
-- **Background lifecycle:** `core/background.js` owns one watchdog, woken by media/request callbacks. Hidden pages retain audio/translation work while presentation is dormant; paused hidden playback uses a sparse five-second fallback. Native/network track events replace continuous discovery polling. Freeze/BFCache cleanup aborts transient work and restores speed/volume, while successful buffers survive thaw.
-- **UI:** one floating launcher, a settings page stack, one shared service manager and an early input keyboard guard. Existing setting IDs and persisted values are retained.
+Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
-The scheduler does not depend on requestAnimationFrame and does not create silent audio, acquire a wake lock, or resume a video merely because visibility changes. Browser/OS suspension cannot be bypassed by a userscript. Detailed request history is opt-in, redacted and bounded; runtime counters needed for scheduling stay lightweight.
+- Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
+- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version `0.1.42`.
+- **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chưa được refactor.** Việc lưu tài liệu này không tạo các module hoặc hàm được đề xuất.
+- Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
+- Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
 
-No ASR/OCR or extraction of subtitles burned into the video image is implemented. Generic discovery cannot fetch a proprietary source that the site never exposes; manual CC activation can still be required on such sites.
+## 2. Quy tắc sử dụng và cập nhật
 
+1. Trước mỗi lần sửa mã, đọc tài liệu này và source mới nhất; xác định module sở hữu phần việc cần thay đổi.
+2. **Mỗi commit sửa mã nguồn phải cập nhật tài liệu này trong cùng commit.** Áp dụng cho mã ứng dụng, Android bridge, build và kiểm thử liên quan.
+3. Khi thêm, xóa, đổi tên, di chuyển hoặc tách file/hàm, cập nhật danh mục hiện trạng, bảng ánh xạ đích, trách nhiệm, phụ thuộc và trạng thái chuyển đổi bị ảnh hưởng. Tên hàm mới chỉ được ghi là đã triển khai sau khi có trong nguồn thực tế.
+4. Khi chỉ sửa hành vi và giữ nguyên cách chia module, cập nhật hợp đồng bị ảnh hưởng nếu có; đồng thời thêm một dòng vào lịch sử đối chiếu ở mục 8, nêu phần đã kiểm tra và xác nhận cấu trúc không đổi. Không chỉ đổi ngày để thay cho đối chiếu.
+5. Ghi rõ hàm cấp module, phương thức adapter và helper cục bộ. Không biến helper lồng hoặc callback thành API công khai chỉ để khớp bảng. Trong giai đoạn ghép IIFE, tên dùng chung phải duy nhất.
+6. Một trách nhiệm có một chủ sở hữu. Không tạo registry, cache, cấu hình, đường phát TTS hoặc vòng lặp nền thứ hai để tránh sửa phần hiện có.
+7. Nếu nhu cầu thực tế đòi hỏi điều chỉnh thiết kế, cập nhật kiến trúc và lý do trong cùng lần sửa. Cấu trúc đích là định hướng để duy trì nhất quán, không phải lệnh refactor toàn bộ trong mọi tác vụ.
+8. Chỉ đánh dấu đã chuyển đổi sau khi cập nhật mã, thứ tự build/tham chiếu, kiểm thử tương ứng và tài liệu liên quan. Không sửa `dist` thủ công.
+9. Danh mục hiện trạng luôn theo bản mới nhất đã đối chiếu. Mốc commit trong lịch sử là mốc tham chiếu, không yêu cầu nhúng SHA của chính commit đang viết vào nội dung commit đó.
+
+Đây là quy định làm việc dành cho người sửa và agent. Hiện chưa có CI tự động buộc thay đổi `docs/architecture.md`; không coi việc lưu quy định là đã bổ sung một kiểm tra CI.
+
+## 3. Danh mục nguồn hiện tại
+
+Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d4537f344ff` (v0.1.42). Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+
+“Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
+
+### 3.1. Build và thứ tự nạp thực tế
+
+`scripts/build.mjs` ghép **25 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+
+| Thứ tự | File đầu vào |
+|---|---|
+| 1 | `src/metadata.js` |
+| 2 | `src/core/bootstrap.js` |
+| 3 | `src/adapters/bilibili.js` |
+| 4 | `src/adapters/generic.js` |
+| 5 | `src/adapters/select.js` |
+| 6 | `src/core/state.js` |
+| 7 | `src/ui/keyboard.js` |
+| 8 | `src/services/registry.js` |
+| 9 | `src/services/transport.js` |
+| 10 | `src/translation/config.js` |
+| 11 | `src/translation/custom.js` |
+| 12 | `src/core/buffer.js` |
+| 13 | `src/translation/provider.js` |
+| 14 | `src/core/prefetch.js` |
+| 15 | `src/tts/custom.js` |
+| 16 | `src/core/sync.js` |
+| 17 | `src/tts/audio.js` |
+| 18 | `src/core/cues.js` |
+| 19 | `src/core/session.js` |
+| 20 | `src/core/subtitles.js` |
+| 21 | `src/core/background.js` |
+| 22 | `src/core/scheduler.js` |
+| 23 | `src/ui/service-manager.js` |
+| 24 | `src/ui/control-layout.js` |
+| 25 | `src/ui/interface.js` |
+
+`src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
+
+### 3.2. Metadata, bootstrap và trạng thái
+
+| File | Trách nhiệm hiện tại | Hàm và dữ liệu cần biết |
+|---|---|---|
+| `src/metadata.js` | Metadata userscript, match, grant, dependency, phiên bản. | Không có hàm. |
+| `src/core/bootstrap.js` | Mở IIFE, hằng số phiên bản/page window, chuẩn hóa và suy luận ngôn ngữ, quyết định có cần dịch. | `languageName`, `normalizeLanguage`, `languageFromLabel`, `inferSubtitleLanguage`, `targetLanguage`, `sourceLanguage`, `sameLanguage`, `translationNeeded`, `translationIdleLabel`, `allowStv`. |
+| `src/core/state.js` | Khai báo trạng thái dùng chung cho DOM, video, session, phụ đề và lời đọc. | Không có hàm. Khai báo `root`, `$`, `segments`, `tracks`, `voices`, `video`, `overlay`, `generation`, `enabled`, `last`, `utterance`, `route`, `busy`, `verified`, `mediaInfo`, `autoTimer`, `synth`, `sentences`, `cursor`, `active`, `hold`, `buffering`, `speedByVoice`. `$` được gán hàm trong `init()` tại `ui/interface.js`. |
+
+### 3.3. Adapter và nhận diện media
+
+| File / phạm vi | Trách nhiệm | Hàm |
+|---|---|---|
+| `src/adapters/bilibili.js` — nhận diện, capture | Nhận diện BV/part và xác minh dữ liệu phụ đề thuộc media hiện tại. | `bilibiliKey`, `extractFromPlayerJson`, `subKey`, `mergeSubs`, `currentBvid`, `matchesIdentity`, `rememberPlayerJson`, `getVideoInfo`, `verifiedApiSubs`. |
+| Cùng file — hook và truy cập dữ liệu | Cài hook sớm, lấy metadata/track/cue và chuẩn hóa URL. | `hookFetch`, `hookXHR` là IIFE có tên; `normalizeUrl`, `queryPlayerApi`, `gmGet`, `fetchSubtitleJson`, `pickBody`, `isAiSub`. |
+| Cùng file — helper dùng chung đang đặt ở adapter | Giới hạn số và xuất file tải về. | `clamp`, `download`. Vị trí hiện tại chưa phản ánh trách nhiệm dùng chung. |
+| Cùng file — facade `bilibiliAdapter` | Hợp đồng với runtime. | `subscribe`, `key` (tham chiếu `bilibiliKey`), `selectVideo`, `describe`, `capture`, `resetCapture`, `getMedia`, `getTracks`, `getCues`. Helper `same` chỉ nằm trong `getTracks`. |
+| `src/adapters/generic.js` — nội bộ closure `genericAdapter` | Theo dõi video HTML5/open shadow roots và chọn video theo tương tác. | `notify`, `fingerprint`, `observeVideoRoot`, `videos`, `chooseFromGesture`, `selectVideo`, `identity`, `syncScope`. Helper `score` nằm trong `selectVideo`. |
+| Cùng file — nội bộ capture/parser/track | Lấy native TextTrack và phản hồi phụ đề từ mạng, quản lý ID/revision. | `candidate`, `parseTimedText`, `accept`, `trackList`, `clean`, `nativeId`, `nativeRevision`, `nativeSignature`, `poll`. Helper `stamp` nằm trong `parseTimedText`; `on` nằm trong `poll`. |
+| Cùng file — facade `genericAdapter` | Hợp đồng HTML5 với runtime. | `selectVideo`, `subscribe`, `poll`, `describe`, `capture`, `resetCapture`, `key`, `getMedia`, `getTracks`, `getCues`. `selectVideo` và `poll` dùng các hàm nội bộ đã liệt kê, không phải bản sao khác. |
+| `src/adapters/select.js` | Chọn adapter theo host và cung cấp khóa media. | `videoKey`; `siteAdapter` là đối tượng được chọn, không phải hàm. |
+
+### 3.4. Registry, cấu hình dịch vụ và transport
+
+| File / nhóm | Trách nhiệm | Hàm dùng chung |
+|---|---|---|
+| `src/services/registry.js` — chuẩn hóa | Clone, ID/revision, schema và chuẩn hóa service/model/request. | `serviceClone`, `serviceId`, `nextServiceRevision`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `serviceAllowedCapabilities`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`. |
+| Cùng file — preset và migration | Giá trị mặc định, template và chuyển cấu hình cũ. | `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`. |
+| Cùng file — truy cập/lưu registry | Tra model theo capability/route, lưu và thông báo đổi cấu hình. | `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords`. |
+| Cùng file — nhập/xuất config | Dựng JSON config, đọc draft và bản chia sẻ đã che bí mật. | `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate`. |
+| `src/services/transport.js` — request và che bí mật | Key, URL, template, endpoint, ngôn ngữ, preview request. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `isGemini38Tts`, `serviceBuildRequest`, `serviceRequestPreview`, `serviceAbortError`. |
+| Cùng file — sức khỏe provider | Trạng thái lỗi/cooldown/probe theo service/model/credential. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish`. |
+| Cùng file — hàng đợi và HTTP | Giới hạn đồng thời/tốc độ, hủy, timeout và đọc phản hồi. | `serviceWithSlot`, `serviceDrain`, `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp`. |
+| Cùng file — dữ liệu và văn bản | Catalog giọng Android, phản hồi JSON/subtitle/text, callback tương thích. | `androidBridgeVoices`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceSubtitleCues`, `serviceInteractionParts`, `requestServiceText`, `requestServiceTextCallback`. |
+| Cùng file — audio | Base64, nhận diện audio, đóng gói PCM thành WAV và lấy audio. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob`, `requestServiceAudio`. |
+
+Helper nội bộ của `registry.js`: `saveServiceRecords → routeVersions`; `serviceConfigObject → json`; `serviceConfigDraft → object, fields, stringFields, range, connection`; `serviceConfigShareText → clean, walk`.
+
+Helper nội bộ của `transport.js`: `serviceRedact → collect, clean, walk`; `serviceHealthFinish → current`; `serviceHttp → finish, abort, expire`; `serviceSubtitleCues → stamp`; `serviceAudioSignature → ascii`; `servicePcmWav → write`. Các request có handle/hook hủy như `job.abort` và giá trị trả về có `abort`; đây không phải hàm global mới.
+
+### 3.5. Dịch thuật và prefetch
+
+| File / nhóm | Trách nhiệm | Hàm |
+|---|---|---|
+| `src/translation/config.js` | Lấy lựa chọn dịch vụ/model và khai báo cache đang dùng. | Arrow function `provider`, `isIndex`, `modelFor`; `translations` và `pending` là `Map`. |
+| `src/translation/custom.js` | Facade tương thích sang registry, transport và service editor. | Arrow function `customFor`, `usesChat`; `installCustomProviderEditor`, `requestCustomChat`. |
+| `src/translation/provider.js` — cache và điều khiển | Lưu/vô hiệu hóa bản dịch; đọc giới hạn tốc độ đang còn đặt tại đây. | `remember`, `invalidateTranslation`, `minRate`, `maxRate`. |
+| Cùng file — chẩn đoán | Bật thu thập, lịch sử request và inspector. | `debugCaptureEnabled`, `setDebugCapture`, `inspect`, `inspectorVisible`, `renderInspector`, `showInspection`, `sample`. |
+| Cùng file — parser và context | Phân tích bản dịch batch, context và khóa cache. | `cleanTranslation`, `parseBatch`, `plainContext`, `contextData`, `translationKey`, `translatedContext`, `applyContext`. |
+| Cùng file — route và xử lý dịch | Chọn primary/fallback, sức khỏe, prompt và thực thi batch. | `routeProviders`, `translationHealth`, `translationProviderStatus`, `retryTranslationProviders`, `activeTranslationPrompt`, `requestProvider`, `providerBatch`, `translate`. |
+| `src/core/prefetch.js` | Xác định vị trí cue và nạp trước bản dịch trong cửa sổ buffer. | `cueStart`, `prefetch`. |
+
+Helper nội bộ của `provider.js`: `inspect → bound`; `showInspection → add`; `parseBatch → put, accept, flush`; `providerBatch → validate`; `translate → eligible, valid, release, run`. `requestProvider` trả handle có `abort`; job của `translate` cũng có hook `abort`.
+
+### 3.6. Buffer, cue, session và runtime
+
+| File / nhóm | Trách nhiệm | Hàm |
+|---|---|---|
+| `src/core/buffer.js` | Cấu hình, cửa sổ buffer dùng chung và giới hạn RAM audio. | `normalizeBuffer`, `refillThreshold` (arrow), `bufferWindow`, `sharedEnd`, `cacheLimit` (arrow). |
+| `src/core/cues.js` | Bỏ cue nhạc, gộp cue đọc, dựng lại lời đọc và định vị cursor. | `isMusicCue`, `buildSentences`, `rebuildSpeech`, `reposition`, `units`. |
+| `src/core/session.js` — session/trạng thái | Trạng thái UI, dừng/reset và bật tắt thuyết minh. | `status`, `updateStatusByCapture`, `stop`, `reset`, `setTtsEnabled`. |
+| Cùng file — phụ đề ngoài | Hủy/ngữ cảnh/yêu cầu Subtitle API và cập nhật lựa chọn. | `cancelSubtitleApi`, `subtitleApiContext`, `externalSubtitleTrack`, `refreshSubtitleApiOptions`. |
+| Cùng file — track và phân tích media | Nhận diện/ngôn ngữ/revision, chọn track, phân tích và tải cue. | `trackLanguage`, `trackLabel`, `subtitleTrackKey`, `subtitleTrackRevision`, `preferredSubtitleIndex`, `refreshTrackUI`, `analyze`, `loadTrack`. |
+| Cùng file — giọng, metrics, đánh thức runtime | Giọng hệ thống, số liệu và yêu cầu chạy chu kỳ tiếp. | `voiceLanguage`, `voiceBase`, `systemSpeechAvailable`, `speechEngineLabel`, `loadVoices`, `renderMetrics`, `bufferCapacity` (arrow), `wake`. |
+| `src/core/subtitles.js` — discovery | Lập lịch và cập nhật phụ đề khi media/track thay đổi. | `scheduleSubtitleDiscovery`, `refreshSubtitleDiscovery`, `onSubtitleVideoChanged`, `installSubtitleDiscovery`, `pauseSubtitleDiscovery`, `resumeSubtitleDiscovery`. |
+| Cùng file — caption gốc | Tạm ẩn/khôi phục renderer và TextTrack do script quản lý. | `nativeCaptionScope`, `restoreNativeCaptions`, `suspendCaptionPresentation`, `syncNativeCaptions`. |
+| `src/core/background.js` | Một watchdog, lifecycle tab/media và giới hạn công việc UI nền. | `uiVisible`, `uiPageVisible`, `runtimeDelay`, `scheduleRuntime`, `runtimeGeometryChanged`, `observeRuntimeVideo`, `runRuntimeCycle`, `suspendRuntime`, `resumeRuntime`, `runtimeMediaSeeked`, `runtimeVisibilityChanged`, `installBackgroundRuntime`. |
+| `src/core/scheduler.js` | Chu kỳ caption/dịch/TTS, xử lý cue, Web Speech và sự kiện video. | `tick`; helper `finish` nằm trong `tick`. Đối tượng `events` nối các sự kiện video với runtime/playback. |
+
+Helper nội bộ của `session.js`: `externalSubtitleTrack → current`; `analyze → valid`; `loadVoices → matches`.
+
+Các khóa của `scheduler.js/events`: `volumechange` (tham chiếu `onVideoVolumeChange`), `ratechange` (tham chiếu `onVideoRateChange`), `timeupdate`, `durationchange`, `loadedmetadata`, `play`, `pause`, `playing`, `waiting`, `seeking`, `seeked`, `ended`. Đây là bảng đăng ký sự kiện, không phải các hàm global độc lập.
+
+### 3.7. Đồng bộ phát và ducking
+
+| File / nhóm | Trách nhiệm | Hàm dùng chung |
+|---|---|---|
+| `src/core/sync.js` — cấu hình/timeline | Đọc cấu hình đồng bộ, theo dõi timeline và seek, xác định cửa sổ cue. | `syncControl`, `preferredSpeechRate`, `syncOffsetSeconds`, `videoFloor`, `baseVideoRate`, `syncEnsureTimeline`, `syncObserveTimeline`, `syncStartSeek`, `syncRepositionCursor`, `syncEndSeek`, `syncCueIndex`, `syncCueWindow`. |
+| Cùng file — lập kế hoạch/tốc độ | Ước lượng thời lượng, kế hoạch thích nghi và tốc độ video. | `syncCachedDuration`, `syncPlan`, `syncWriteVideoRate`, `applyAdaptiveVideoRate`, `adaptVideo`, `restoreVideoRate`, `saveVideoRate`, `onUserVideoRate`, `onVideoRateChange`. |
+| Cùng file — vòng đời lời đọc | Theo dõi lời đọc đang phát, phục hồi và reset. | `syncBeginSpeech`, `syncPauseSpeech`, `syncResumeSpeech`, `syncRemainingSpeech`, `syncUpdateActive`, `syncFinishSpeech`, `syncIdle`, `syncAwaitCue`, `syncClearRecovery`, `resetSyncPlayback`, `onSyncSettingsChange`. |
+| Cùng file — ducking/volume | Giữ âm lượng nền của người dùng, fade và giảm âm khi đọc. | `duckConfig`, `syncWriteVideoVolume`, `duckCancelTimers`, `duckFadeTo`, `beginSpeechDucking`, `finishSpeechDucking`, `restoreDucking`, `refreshDucking`, `setVideoBaselineVolume`, `onVideoVolumeChange`. `step` là helper trong `duckFadeTo`. |
+| Cùng file — trình bày | Render âm lượng và điều khiển video. | `renderVolumes`, `formatVideoTime`, `renderVideoControls`. |
+
+### 3.8. TTS, audio cache và nghe thử
+
+| File / nhóm | Trách nhiệm | Hàm |
+|---|---|---|
+| `src/tts/custom.js` — lựa chọn và preference | Cấu hình theo model/ngôn ngữ, primary/fallback, giọng hệ thống. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`. |
+| Cùng file — tạo audio | Route Edge/custom, endpoint và template. | `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`. `edgeVoiceCatalog` là dữ liệu catalog. |
+| Cùng file — UI/catalog/preview | Danh sách giọng, văn bản thử, trạng thái và phát thử Web Speech. | `refreshEdgeVoices`, `refreshTtsVoiceUI`, `ttsTestText`, `previewStatus`, `stopSystemVoicePreview`, `ttsVoiceLabel`, `prepareTtsPreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `installCustomTtsEditor`. |
+| `src/tts/audio.js` — cache/yêu cầu | Khóa audio, tác vụ đang chạy, cache và prefetch. | `edgeEnabled` (arrow; hiện kiểm tra TTS dạng audio nói chung), `audioKey`, `cancelAudioJobs`, `cachedAudioForCue`, `requestAudio`, `audioPrefetch`. |
+| Cùng file — phát audio | Dọn player, phát cache và kết nối đồng bộ. | `clearAudioPlayer`, `updateSync`, `playCached`, `releaseHold`. `finish` là helper trong `playCached`. |
+
+Helper nội bộ của `custom.js`: `startSystemVoicePreview → add, describe, attempt`; trong `attempt` có `finish, fail`. `installCustomTtsEditor → make, stopTest, options, persist, routingChanged, previewModel, catalogKey, loadCatalog, updateSettings, applyPreference`. Các hàm editor/catalog hiện còn trực tiếp thao tác DOM.
+
+### 3.9. Giao diện
+
+| File / phạm vi | Trách nhiệm | Hàm / facade |
+|---|---|---|
+| `src/ui/keyboard.js` | Chặn phím nhập liệu của settings lọt xuống player. | `settingsKeyboardTarget`, `isolateSettingsKeyboard`; `editable` là helper arrow trong `settingsKeyboardTarget`. |
+| `src/ui/service-manager.js` — dùng chung | Cập nhật lựa chọn dịch vụ dịch và cài editor dùng chung. | `refreshTranslationServiceOptions`, `installServiceManager`. |
+| Cùng file — nội bộ `installServiceManager` | Dựng form, CRUD config, kiểm tra request và áp dụng thay đổi. | `make`, `label`, `currentService`, `readKeys`, `draft`, `notifyForms`, `stopTests`, `closeForms`, `keyVisibility`, `openService`, `render`, `dirtyDraft`, `testRoutes`, `readTestConfig`, `testDraft`, `applyChanges`. |
+| Cùng file — facade trên `wrap` | Nối editor với navigation/layout. | `stopTests` (tham chiếu helper), `closeActiveForm`, `getFormControls`, `viewTitle`, `resetView`. |
+| `src/ui/control-layout.js` — dùng chung | Cài navigation, buffer summary và preview. | `installControlLayout`, `stopBufferPreview`, `cacheCueState`, `bufferSnapshot`, `bufferReadyLabel`, `installBufferPreview`. |
+| Cùng file — nội bộ `installControlLayout` | Dựng trang, điều khiển menu/choice, bố trí, cuộn và trạng thái. | `pane`, `label`, `make`, `svg`, `content`, `advanced`, `detachDetails`, `speedSlider`, `row`, `ttsMenuVoiceLabel`, `status`, `menuViewport`, `place`, `syncFormActions`, `notifyView`, `rememberScroll`, `searchText`, `drawChoices`, `show`, `showChoice`, `close`, `open`, `refresh`, `navigateBack`. |
+| Cùng file — facade layout trả về | Điều khiển menu từ runtime. | `open`, `close`, `refresh` (tham chiếu helper); `busy`, `currentPage` là phương thức arrow trên object trả về. |
+| Cùng file — nội bộ `installBufferPreview` | Thanh nhiều màu, chọn phạm vi/thời điểm preview, danh sách cue và phát cache. | `write`, `fmt`, `bar`, `stopPreview`, `playPreview`, `updateBar`, `selectTime`, `bounds`, `renderPosition`, `drawTimeline`, `drawPreview`, `signature`. `finish` nằm trong `playPreview`. Facade trả về có `openPreview`, `refresh`. |
+| `src/ui/interface.js` — dùng chung | Áp dụng style caption, bind video, đợi video và khởi tạo ứng dụng. | `applyOverlayStyle`, `bind`, `waitForInitialVideo`, `init`. |
+| Cùng file — nội bộ `waitForInitialVideo` | Quan sát/chờ video đầu tiên và dọn listener/timer. | `cleanup`, `probe`, `queue`, `onVisible` (arrow function có tên). |
+| Cùng file — nội bộ `init` | Dựng DOM, đọc/lưu cấu hình, control/caption/prompt, panel kéo thả và mount. | `$` (gán helper truy vấn dùng chung), `languageChanged`, `pane`, `group`, `labelOf`, `saveBuffer`, `selectTab`, `saveCaption`, `updateDuckFields`, `fillPrompts`, `savePrompts`, `touchDevice`, `panelViewport`, `limits`, `placePanel`, `rememberPosition`, `followVideo`, `beginDrag`, `moveDrag`, `finishDrag`, `activity`, `mountOverlayUI`. |
+
+CSS/HTML hiện còn nằm trong `interface.js`, `control-layout.js`, `service-manager.js` và editor TTS. Các helper có tên giống nhau ở những closure khác nhau không phải cùng một API; không đưa ra phạm vi IIFE dùng chung khi chưa đổi tên hoặc cô lập phạm vi.
+
+### 3.10. Android TTS Bridge
+
+Android là dự án đồng hành riêng, không tham gia 25 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+
+| File / lớp | Trách nhiệm | Phương thức hiện có |
+|---|---|---|
+| `MainActivity.java` / `MainActivity` | Màn hình bật/dừng bridge, token, cài đặt TTS và cập nhật trạng thái. | `token(Context)`, `onCreate(Bundle)`, `button(LinearLayout, String, View.OnClickListener)`, `onResume()`, `onPause()`. `run()` thuộc `Runnable refresh` nội bộ. |
+| `BridgeService.java` / `BridgeService` — lifecycle | Foreground service, khởi tạo TTS, dừng và giải phóng tài nguyên. | `onBind(Intent)`, `onCreate()`, `onStartCommand(Intent, int, int)`, `onDestroy()`. |
+| Cùng lớp — HTTP/TTS | Server localhost, kiểm tra request, liệt kê giọng, tổng hợp WAV và phản hồi. | `complete(String, boolean)`, `serve()`, `line(InputStream, int)`, `readBody(InputStream, int)`, `handle(Socket)`, `voices()`, `synthesize(String, String, String)`, `error(OutputStream, int, String)`, `respond(OutputStream, int, String, byte[])`. |
+| Cùng file — listener và trạng thái nội bộ | Theo dõi tiến trình utterance và yêu cầu đang chờ. | Listener trong `onCreate()` có `onStart(String)`, `onDone(String)`, hai overload `onError(String)` / `onError(String, int)`. Lớp `Pending` chỉ giữ dữ liệu, không khai báo phương thức riêng. |
+
+Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/`. Hợp đồng hiện tại dùng `GET /voices`, `POST /tts` tại loopback port 8765; frontend tương ứng nằm trong registry/transport/TTS nói trên.
+
+### 3.11. Script hỗ trợ và nguồn lịch sử
+
+| Đường dẫn | Vai trò và hàm |
+|---|---|
+| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 25 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
+| `scripts/check.mjs` | Script top-level, không khai báo hàm có tên. Kiểm tra metadata/phiên bản, các mốc runtime/UI và credential không bị nhúng vào bundle. |
+| `scripts/publish.mjs` | Arrow function có tên `version`, `compare`; phần top-level đọc preview, so phiên bản và xuất userscript sang repo phát hành khi đủ điều kiện. |
+| `scripts/browser-check.mjs`, browser fixtures | Kiểm tra trình duyệt thủ công; không thuộc CI/phát hành mặc định theo `docs/build-release.md`. Không đưa trở lại luồng mặc định khi chỉ sắp xếp mã. |
+| `tests/*.mjs` | Bộ kiểm thử Node hiện dùng glob cấp thư mục này; nếu sau này chia thư mục test phải cập nhật lệnh discovery tương ứng. |
+| `legacy/`, `src/core/runtime.js`, `dist/web-voiceover-translator.user.js` | README xác nhận đây là các bản nền lịch sử, không nằm trong bản build hiện tại. `src/core/runtime.js` hiện hữu không phải file `core/runtime.js` trong cấu trúc đích đã triển khai. |
+| `dist/web-voiceover-translator-preview.user.js` | Sản phẩm build của nguồn đang phát triển; không phải nơi sửa logic trực tiếp. |
+
+## 4. Cấu trúc đích và vị trí các hàm
+
+**Toàn bộ bảng dưới đây là kế hoạch chuyển đổi, trừ các file đã tồn tại đúng đường dẫn nhưng vẫn cần tách trách nhiệm.** Tên không ghi “mới” là hàm đang có, sẽ được chuyển hoặc tách phần việc. Hàm có chữ **mới** chưa được triển khai. Helper nhỏ tiếp tục ở trong hàm/module sử dụng; không cần xuất mọi tên thành API.
+
+Giữ JavaScript và cách build ghép file thành một userscript ở giai đoạn đầu. Chưa chuyển sang ES modules/bundler. Đổi folder không tự tạo ra ranh giới module: các biến còn dùng chung và thứ tự khởi tạo vẫn phải được ghi rõ, kiểm tra khi di chuyển.
+
+### 4.1. Khởi tạo, trạng thái và điều phối
+
+| File đích | Trách nhiệm | Hàm và dữ liệu dự kiến |
+|---|---|---|
+| `src/metadata.js` | Metadata userscript. | Không có hàm; giữ metadata một lần ở đầu bundle. |
+| `src/core/bootstrap.js` | Vỏ kỹ thuật trong giai đoạn concat. | Mở IIFE, `VERSION`, `pageWindow`; chuyển các hàm ngôn ngữ ra khỏi file. Chỉ bỏ vỏ này khi đã thay cơ chế build có chủ đích. |
+| `src/main.js` | Khởi tạo và kết nối các phần sau khi đã định nghĩa. | `init`, `waitForInitialVideo`; đóng IIFE theo manifest mới. `init` chỉ điều phối, phần DOM và handler chuyển về UI tương ứng. |
+| `src/core/state.js` | Trạng thái session/video đang hoạt động, generation và trạng thái narration. | Các biến session hiện có; **mới:** `createSessionState`. Cache bản dịch/audio và state của registry vẫn do từng miền sở hữu. |
+| `src/core/config.js` | Nạp/lưu tùy chọn ứng dụng và facade đọc cấu hình. | `syncControl`; **mới:** `loadConfig`, `saveConfig`. Giữ storage key và hành vi cũ; chuyển dần phần đọc DOM, không tạo nguồn cấu hình song song. |
+| `src/core/session.js` | Vòng đời phiên và quyền ghi kết quả async. | `reset`, `stop`, `setTtsEnabled`; sở hữu generation/token, gọi các phần con để hủy/khôi phục. Các đoạn điều phối session trong `analyze`/`loadTrack` cần được tách, không chuyển nguyên khối theo tên. |
+| `src/core/runtime.js` | Lập lịch chạy nền và lifecycle. | `wake`, `runtimeDelay`, `scheduleRuntime`, `runtimeGeometryChanged`, `observeRuntimeVideo`, `runRuntimeCycle`, `suspendRuntime`, `resumeRuntime`, `runtimeMediaSeeked`, `runtimeVisibilityChanged`, `installBackgroundRuntime`. Đây là **đích mới thay vai trò file lịch sử cùng tên**; phải xử lý file cũ có chủ đích và cập nhật manifest trước khi dùng. |
+| `src/core/scheduler.js` | Phối hợp caption, dịch và TTS theo đồng hồ video. | `tick`; **mới khi cần tách:** `processTranslation`, `processSpeech`, `processPresentation`. Gọi engine/cache/playback; không chứa HTTP, parser, tạo HTML hay một thuật toán đồng bộ khác. |
+| `src/core/buffer.js` | Chính sách cửa sổ và ngân sách buffer dùng chung. | `normalizeBuffer`, `refillThreshold`, `bufferWindow`, `sharedEnd`, `bufferCapacity`, `cacheLimit`; `bufferDefaults`, `bufferConfig`, `bufferEnd`. Không sở hữu request dịch hoặc request TTS. |
+
+### 4.2. Video và adapter
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/media/video.js` | Bind/unbind video do adapter chọn; nối sự kiện vào runtime/playback. | `bind`, phần đăng ký/hủy đăng ký của `events`; **mới:** `unbindVideo` nếu cần tách cleanup. Không tự chọn lại player bằng một bộ selector khác. |
+| `src/media/adapters/index.js` | Chọn adapter và nhận diện video qua interface chung. | `videoKey`; **mới:** `selectAdapter` để bao phần khởi tạo `siteAdapter` hiện tại. |
+| `src/media/adapters/bilibili.js` | Nhận diện Bilibili, capture/API và kiểm tra đúng video. | `bilibiliKey`, `normalizeUrl`, `extractFromPlayerJson`, `subKey`, `mergeSubs`, `currentBvid`, `matchesIdentity`, `rememberPlayerJson`, `hookFetch`, `hookXHR`, `getVideoInfo`, `verifiedApiSubs`, `queryPlayerApi`, `gmGet`, `fetchSubtitleJson`, `pickBody`, `isAiSub`; các phương thức adapter `subscribe`, `key`, `selectVideo`, `describe`, `capture`, `resetCapture`, `getMedia`, `getTracks`, `getCues`. |
+| `src/media/adapters/generic.js` | Tìm/chọn video HTML5 và thu thập nguồn phụ đề đúng phạm vi video. | `observeVideoRoot`, `videos`, `chooseFromGesture`, `selectVideo`, `identity`, `syncScope`, `candidate`, `accept`, `nativeId`, `nativeRevision`, `nativeSignature`, `poll`; helper `notify`, `fingerprint`, `trackList`, `clean` và phương thức adapter. `parseTimedText` chuyển sang parser phụ đề. |
+
+`selectVideo` của từng adapter giữ quy tắc chọn video theo trang, bao gồm lựa chọn bằng thao tác người dùng và giữ player đang phát. Các callback capture được cài sớm tại document-start; không đẩy toàn bộ hook sang cuối `init`.
+
+`clamp` và `download` đang nằm trong file Bilibili nhưng có tính chất dùng chung. Trong bước tách cơ học đầu tiên giữ một định nghĩa tương thích, kiểm tra đầy đủ caller trước khi chọn chủ sở hữu mới; không sao chép chúng sang nhiều file hoặc mặc định xóa cùng adapter. Cập nhật bảng này khi chốt bước tách helper.
+
+### 4.3. Phụ đề
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/subtitles/discovery.js` | Phát hiện nguồn đến muộn và điều phối quét lại. | Phần discovery của `analyze`; `scheduleSubtitleDiscovery`, `refreshSubtitleDiscovery`, `onSubtitleVideoChanged`, `installSubtitleDiscovery`, `pauseSubtitleDiscovery`, `resumeSubtitleDiscovery`. |
+| `src/subtitles/tracks.js` | Nhận diện, chọn, tải track và kiểm tra dữ liệu thuộc session. | Phần dữ liệu của `loadTrack`; `trackLanguage`, `trackLabel`, `subtitleTrackKey`, `subtitleTrackRevision`, `preferredSubtitleIndex`. Render danh sách thuộc UI. |
+| `src/subtitles/parser.js` | Parse/chuẩn hóa cue, kiểm tra timeline. | `parseTimedText`, `serviceSubtitleCues`; **mới:** `normalizeCues`, `validateCueTimeline` tách từ xử lý hiện có. Không gọi API, đọc DOM hoặc thay video trong parser. |
+| `src/subtitles/language.js` | Chuẩn hóa và xác định ngôn ngữ. | `languageName`, `normalizeLanguage`, `languageFromLabel`, `inferSubtitleLanguage`, `targetLanguage`, `sourceLanguage`, `sameLanguage`. Hai getter source/target hiện còn đọc DOM; giữ facade trong chuyển đổi, sau đó nhận cấu hình/session từ một nguồn. |
+| `src/subtitles/cues.js` | Tạo câu đọc từ phụ đề và tra cứu cue. | `isMusicCue`, `buildSentences`, `rebuildSpeech`, `cueStart`, `units`. Phần reset/reposition phụ thuộc session gọi qua playback/session. |
+| `src/subtitles/external.js` | Phụ đề qua dịch vụ ngoài khi nguồn nội bộ không có và người dùng bật. | `cancelSubtitleApi`, `subtitleApiContext`, `externalSubtitleTrack`; nhận dữ liệu từ services rồi gọi parser, kiểm tra token trước khi ghi track. |
+
+Giữ hợp đồng chi tiết trong [adapter-contract.md](adapter-contract.md). Khi sửa hợp đồng adapter, cập nhật cả tài liệu đó và phần liên quan ở đây.
+
+### 4.4. Dịch vụ, request, queue và trạng thái lỗi
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/services/registry.js` | Dịch vụ/model, ID, revision, lưu trữ và listener. | `serviceId`, `nextServiceRevision`, `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords`. |
+| `src/services/config.js` | Chuẩn hóa, kiểm tra, migration, nhập/xuất cấu hình. | `serviceClone`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`, `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate`; helper lồng giữ cục bộ. |
+| `src/services/presets.js` | Mẫu mặc định và năng lực hỗ trợ của giao thức/preset. | `serviceAllowedCapabilities`, `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords`, `isGemini38Tts`. |
+| `src/services/request.js` | Tạo request, lấy đường dữ liệu response và che bí mật. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `serviceBuildRequest`, `serviceRequestPreview`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceInteractionParts`. Request không render UI hoặc ghi cache của miền sử dụng. |
+| `src/services/health.js` | Trạng thái model/credential, cooldown và một probe phục hồi. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish`. |
+| `src/services/queue.js` | Hàng đợi hủy được, concurrency, RPM/TPM. | `serviceWithSlot`, `serviceDrain`, `serviceAbortError`; timer/counter của queue ở đây. |
+| `src/services/transport/http.js` | Thực thi HTTP và chuẩn hóa lỗi/response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp`. Không tự chọn provider fallback hoặc sửa lựa chọn của người dùng. |
+| `src/services/transport/websocket.js` | Thực thi Edge TTS qua thư viện hiện có. | **Mới:** `executeEdgeTts`, tách lời gọi `EdgeTTS.generate` từ `ttsProviderAudio`. Không tự thêm thư viện hoặc đường mạng mới. |
+| `src/services/transport/local.js` | Điểm mở rộng dự phòng cho local executor nếu có nhu cầu thực tế. | **Chưa tạo; chưa cần hàm.** Web Speech hiện phát trực tiếp qua player; không tạo một đường phát Web Speech thứ hai chỉ để đủ cây thư mục. |
+
+Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành registry dịch thuật và registry TTS riêng. Capability trong cấu hình không đồng nghĩa đã có runtime tương ứng; ASR/OCR vẫn chưa triển khai.
+
+### 4.5. Dịch thuật
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/translation/engine.js` | Chọn route, chính sách cần dịch, batch/fallback và văn bản sử dụng. | `provider`, `isIndex`, `modelFor`, `customFor`, `usesChat`, `allowStv`, `translationNeeded`, `routeProviders`, `translationHealth`, `retryTranslationProviders`, `requestProvider`, `providerBatch`, `translate`, `requestServiceText`, `requestServiceTextCallback`, `requestCustomChat`, `prefetch`; **mới:** `getSpeechText`. Các wrapper chỉ bỏ sau khi kiểm tra caller. |
+| `src/translation/context.js` | Dữ liệu ngữ cảnh và prompt đầu vào. | `plainContext`, `contextData`, `translatedContext`, `activeTranslationPrompt`. `applyContext` có thao tác DOM nên ở UI. |
+| `src/translation/parser.js` | Làm sạch và ghép kết quả theo ID. | `cleanTranslation`, `parseBatch`; giữ helper parse/validate cục bộ. |
+| `src/translation/cache.js` | Cache bản dịch, job đang chạy và invalidation. | `translationKey`, `remember`, `invalidateTranslation`; `translations`, `pending`, epoch/key memo. Hủy audio liên quan qua API của TTS/session, không sở hữu trực tiếp state của audio cache. |
+
+`getSpeechText(cue)` là **facade đề xuất, chưa tồn tại**. Hợp đồng dự kiến: trả văn bản gốc khi tắt dịch hoặc khi source/target đã biết và trùng ngôn ngữ; trả bản dịch sẵn có khi cần dịch; biểu thị “chưa sẵn sàng” khi cần bản dịch nhưng chưa có. Không tự gọi mạng hoặc chép văn bản gốc vào translation cache. Scheduler, tạo audio, tra cache và preview dùng cùng quy tắc; hiển thị caption vẫn tôn trọng lựa chọn caption riêng.
+
+`prefetch` thuộc translation; `audioPrefetch` thuộc TTS. Cả hai dùng cửa sổ của `core/buffer.js`. Buffer không biết giao thức, model, prompt hoặc cách giải mã audio.
+
+### 4.6. TTS, cache và player
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/tts/engine.js` | Chọn provider chính/fallback và tạo audio. | `ttsEffectiveProvider`, `ttsProvider`, `ttsPrimary`, `ttsFallback`, `ttsIsAudio`, `currentTts`, `ttsProviderAudio`, `ttsEndpoint`, `ttsTemplate`, `customTtsAudio`, `requestServiceAudio`. `edgeEnabled` là tên tương thích hiện có cho mọi audio TTS; đổi tên rõ nghĩa khi cập nhật toàn bộ caller/test. |
+| `src/tts/voices.js` | Preference, chọn giọng và dữ liệu catalog. | `ttsPreferenceKey`, `ttsPreference`, `setTtsPreference`, `ttsLanguageMatch`, `ttsVoiceId`, `speechLocale`, `ttsSystemVoice`, `voiceLanguage`, `voiceBase`, `ttsVoiceLabel`, `androidBridgeVoices`; dữ liệu `edgeVoiceCatalog`. `ttsVoiceLabel` cũng cung cấp metadata cho audio cache; phần tạo option/render thuộc `ui/voices.js`. |
+| `src/tts/decoder.js` | Giải mã dữ liệu audio và PCM/WAV. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob`; tách phần đo thời lượng từ `requestAudio` khi phù hợp. Không phát audio trong decoder. |
+| `src/tts/cache.js` | Chống request trùng, cache audio/thời lượng, quản lý bộ nhớ và hủy. | `audioKey`, `cachedAudioForCue`, `requestAudio`, `cancelAudioJobs`, `audioPrefetch`; `audioCache`, `audioJobs`, `audioFailures`, epoch và số byte. Lấy ngân sách từ buffer; gọi engine để tạo audio, decoder để đo rồi lưu thời lượng; loại kết quả lỗi thời trước khi ghi. Hiện phần đo vẫn ở `requestAudio`. |
+| `src/tts/player.js` | Quyền phát thuyết minh/nghe thử và cleanup tài nguyên. | `playCached`, `clearAudioPlayer`, `prepareTtsPreview`, `stopSystemVoicePreview`, `stopVoicePreviews`, `startSystemVoicePreview`, `systemSpeechAvailable`; **mới:** `playSystemSpeech` tách từ `tick`, `stopPlayback`, `playPreviewAudio` nếu cần hợp nhất preview audio. |
+
+Web Speech phát trực tiếp qua `speechSynthesis`, không giả định có audio để cache hoặc biết trước thời lượng. HTTP/Edge/Android bridge tạo audio rồi đi qua cache/player. `requestAudio` sở hữu vòng đời job cache; `ttsProviderAudio` sở hữu việc tạo audio; không để cả hai tự tạo cùng một request. Preview và thuyết minh dùng chung quyền phát; các wrapper UI không giữ một engine phát độc lập.
+
+Cooldown riêng của Edge hiện nằm trong `tts/audio.js`; khi tách phải ghi rõ nó còn ở cache/engine hay đã chuyển sang health chung. Không âm thầm thay chính sách fallback trong một commit chỉ di chuyển file.
+
+### 4.7. Playback: timeline, đồng bộ, tốc độ và ducking
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/playback/timeline.js` | Đồng hồ, seek, cursor và cửa sổ cue. | `syncEnsureTimeline`, `syncObserveTimeline`, `syncStartSeek`, `syncRepositionCursor`, `syncEndSeek`, `syncCueIndex`, `syncCueWindow`, `syncOffsetSeconds`, `reposition`. |
+| `src/playback/sync.js` | Một chính sách adaptive sync và trạng thái câu đang đọc. | `syncCachedDuration`, `syncPlan`, `syncBeginSpeech`, `syncPauseSpeech`, `syncResumeSpeech`, `syncRemainingSpeech`, `syncUpdateActive`, `syncFinishSpeech`, `syncIdle`, `syncAwaitCue`, `syncClearRecovery`, `resetSyncPlayback`, `onSyncSettingsChange`, `releaseHold`. |
+| `src/playback/speed.js` | Giới hạn speech rate và thay/khôi phục video rate. | `minRate`, `maxRate`, `preferredSpeechRate`, `videoFloor`, `baseVideoRate`, `syncWriteVideoRate`, `applyAdaptiveVideoRate`, `adaptVideo`, `restoreVideoRate`, `saveVideoRate`, `onUserVideoRate`, `onVideoRateChange`. |
+| `src/playback/ducking.js` | Âm lượng nền và vòng giảm/giữ/khôi phục khi nói. | `duckConfig`, `syncWriteVideoVolume`, `duckCancelTimers`, `duckFadeTo`, `beginSpeechDucking`, `finishSpeechDucking`, `restoreDucking`, `refreshDucking`, `setVideoBaselineVolume`, `onVideoVolumeChange`. |
+
+Không thêm chế độ sync thứ hai trong lần tách module. Phần điều khiển volume/rate phân biệt giá trị người dùng với ghi nội bộ; UI gọi các API này thay vì cùng sửa trực tiếp `video.volume`/`playbackRate`.
+
+### 4.8. Giao diện
+
+| File đích | Trách nhiệm | Hàm dự kiến |
+|---|---|---|
+| `src/ui/panel.js` | DOM khung, nút nổi, vị trí, kéo và viewport. | `mountOverlayUI`, `panelViewport`, `limits`, `placePanel`, `rememberPosition`, `followVideo`, `beginDrag`, `moveDrag`, `finishDrag`, `activity`, `uiVisible`, `uiPageVisible`; phần markup/style khung tách từ `init`. Helper kéo và cleanup giữ cục bộ. |
+| `src/ui/navigation.js` | Trang cài đặt, stack, tìm lựa chọn, nhớ cuộn và quay lại. | `installControlLayout`, các helper `content`, `advanced`, `detachDetails`, `menuViewport`, `place`, `syncFormActions`, `notifyView`, `rememberScroll`, `drawChoices`, `show`, `showChoice`, `close`, `open`, `refresh`, `navigateBack`, `selectTab`. Tên `status` lồng của menu giữ cục bộ. |
+| `src/ui/controls.js` | Điều khiển giá trị và render các tùy chọn chung. | `renderVolumes`, `formatVideoTime`, `renderVideoControls`, `speedSlider`, `row`, `languageChanged`, `applyContext`, `saveBuffer`, `updateDuckFields`; phần lưu/hiển thị prompt (`fillPrompts`, `savePrompts`). |
+| `src/ui/services.js` | Form dịch vụ/model, CRUD, import/export, test cấu hình. | `installServiceManager`, `refreshTranslationServiceOptions`, wrapper `installCustomProviderEditor` nếu còn cần; helper form `draft`, `notifyForms`, `stopTests`, `closeForms`, `keyVisibility`, `openService`, `render`, `dirtyDraft`, `testRoutes`, `readTestConfig`, `testDraft`, `applyChanges` và các callback nhỏ. |
+| `src/ui/voices.js` | Menu giọng, tùy chọn model và thao tác nghe thử. | `installCustomTtsEditor`, `refreshTtsVoiceUI`, `refreshEdgeVoices`, `loadVoices`, `ttsTestText`, `ttsMenuVoiceLabel`, `speechEngineLabel`, `previewStatus`; helper `stopTest`, `options`, `persist`, `routingChanged`, `previewModel`, `catalogKey`, `loadCatalog`, `updateSettings`, `applyPreference`. Hàm render gọi dữ liệu voices và API player. |
+| `src/ui/captions.js` | Hiển thị caption script, danh sách nguồn và khôi phục native caption. | `applyOverlayStyle`, `saveCaption`, `refreshTrackUI`, `refreshSubtitleApiOptions`, `nativeCaptionScope`, `restoreNativeCaptions`, `suspendCaptionPresentation`, `syncNativeCaptions`. Không dừng thu thập subtitle khi chỉ ẩn phần hiển thị. |
+| `src/ui/buffer.js` | Snapshot, thanh tiến độ, timeline cache và preview. | `cacheCueState`, `bufferSnapshot`, `bufferReadyLabel`, `installBufferPreview`, `stopBufferPreview`; helper `bar`, `stopPreview`, `playPreview`, `updateBar`, `selectTime`, `bounds`, `renderPosition`, `drawTimeline`, `drawPreview`, `signature`. Preview gọi player; chỉ xem dữ liệu cache sẵn có. |
+| `src/ui/diagnostics.js` | Trạng thái, số liệu và inspector tùy chọn. | `status`, `updateStatusByCapture`, `renderMetrics`, `translationIdleLabel`, `translationProviderStatus`, `debugCaptureEnabled`, `setDebugCapture`, `inspect`, `inspectorVisible`, `renderInspector`, `showInspection`, `sample`, `updateSync`. Giữ counter phục vụ runtime độc lập với việc render chi tiết. |
+| `src/ui/keyboard.js` | Cô lập phím nhập trong form khỏi shortcut player. | `settingsKeyboardTarget`, `isolateSettingsKeyboard`; cài sớm như hiện tại. |
+
+Các hàm đang lồng trong `init`, `installControlLayout`, `installServiceManager` hoặc `installCustomTtsEditor` thường bắt biến qua closure. Khi tách, liệt kê và truyền dependency/state cần dùng; không biến toàn bộ biến cục bộ thành biến chung. Giữ ID điều khiển, lựa chọn đã lưu và hành vi mobile trong bước refactor cấu trúc.
+
+### 4.9. Android, build và tests
+
+Android giữ nguyên vị trí dự án và hai lớp hiện tại. Request `/tts` và `/voices` là ranh giới giữa userscript và app, dùng chung registry/HTTP phía userscript. Không chuyển code Android vào cây `src/` của userscript.
+
+Giữ `scripts/build.mjs`, `scripts/check.mjs`, `scripts/publish.mjs` và workflow hiện có. Nếu sau này nhóm tests thành các folder theo miền (`tests/core/`, `tests/services/`, `tests/translation/`, `tests/tts/`, `tests/playback/`, `tests/ui/`), phải sửa lệnh discovery ở cả `package.json` và workflow; `node --test tests/*.mjs` hiện chỉ tìm ở cấp hiện tại. Việc nhóm lại tests cũng là kế hoạch, chưa thực hiện trong tài liệu này.
+
+## 5. Hợp đồng xuyên module phải giữ
+
+### 5.1. Luồng dữ liệu và quyền sở hữu
+
+1. Adapter nhận diện video và nguồn track; subtitles tải/chuẩn hóa thành cue `{id, start, end, text}` với thời gian tính bằng giây.
+2. Session xác nhận đúng video/track và cấp quyền nhận kết quả theo generation/token. Kết quả async cũ phải bị loại trước khi sửa state, cache hoặc UI.
+3. Translation nhận cue, cấu hình và ngữ cảnh; trả bản dịch theo ID. Chỉ fallback phần còn thiếu; không gán nhầm câu khi response đảo thứ tự, trùng ID hoặc sai định dạng.
+4. TTS nhận văn bản đã được giải quyết bằng một quy tắc chung; cache tải audio theo cửa sổ; player chỉ phát cue vẫn còn hợp lệ.
+5. Playback lấy media clock làm chuẩn, quản lý cursor/seek/rate/ducking. UI hiển thị snapshot và phát lệnh thay đổi cấu hình.
+
+Trong source hiện tại nhiều phần vẫn trao đổi qua phạm vi IIFE và đọc DOM trực tiếp. Đây là nợ kiến trúc đã biết, không được mô tả như đã tách sạch state khỏi UI. Chuyển dần qua facade trong các bước riêng, giữ tương thích.
+
+### 5.2. Ngôn ngữ, dịch thuật và caption
+
+- `enabled` chỉ bật/tắt thuyết minh. Dịch thuật, thu thập subtitle và hiển thị caption có điều khiển riêng; tắt TTS không mặc nhiên tắt dịch/tải trước.
+- Source không xác định (`und`) không được coi là “trùng ngôn ngữ”. Dùng cùng một hàm chuẩn hóa ngôn ngữ để quyết định.
+- Tắt dịch hoặc trùng source/target đã biết: đọc phụ đề gốc; không chờ translation cache và không tạo request dịch chỉ để có cache. Tránh lặp lại phép kiểm tra khác nhau trong scheduler, audio prefetch, thống kê và preview.
+- Trạng thái native caption và thu thập TextTrack tách biệt. Chỉ ẩn renderer đã nhận diện và thuộc video hiện tại; khôi phục giá trị vẫn do script sở hữu. Không xóa nguồn track khi ẩn caption.
+- ASR/OCR và đọc phụ đề cháy trong ảnh chưa được triển khai. Website chưa công khai nguồn trước khi bật CC có thể vẫn cần người dùng bật CC một lần.
+
+### 5.3. Cache, hủy và fallback
+
+- Track có ID ổn định và revision; media identity đổi thì dữ liệu cũ không được nhập vào session mới. Discovery không reset lựa chọn chưa thay đổi.
+- Khóa cache phải phản ánh đầu vào ảnh hưởng kết quả: media/track hoặc nội dung cue, ngôn ngữ, model/revision, prompt/ngữ cảnh, giọng và nội dung đọc theo từng loại cache. Không dùng chỉ số cue đơn lẻ làm định danh giữa nhiều video.
+- Khi đổi video/track/ngôn ngữ/provider hoặc cấu hình liên quan, hủy/vô hiệu hóa đúng job và cache. Epoch/token phải chặn kết quả trả muộn ngay cả khi request không hủy vật lý được.
+- Health phân biệt model và credential; lỗi tạm thời mở cooldown, lỗi xác thực cô lập credential, tôn trọng `Retry-After`, chỉ giữ một probe phục hồi. Hủy chủ động không bị tính thành lỗi dịch vụ.
+- Fallback không tự ghi đè provider người dùng chọn hoặc xóa bản dịch thành công. Giữ cơ chế hiện có khi chỉ di chuyển mã.
+- Audio URL bên thứ ba không nhận credentials của dịch vụ gốc. Request preview/lỗi được che bí mật. PCM16 được bọc WAV; WAV đã hợp lệ giữ nguyên.
+
+### 5.4. Đồng bộ và lifecycle
+
+- Một thuật toán adaptive sync: ưu tiên tốc độ nói tự nhiên, dùng khoảng lặng có giới hạn, chỉ giảm tốc độ video khi cần trong giới hạn tương đối với tốc độ nền người dùng.
+- Mốc hiện tại trong `core/sync.js`: `SYNC_LOOKAHEAD = 6`, `SYNC_MAX_GAP = 2` giây, `SYNC_RECOVERY_MS = 1500` ms. Giữ nguyên các tham số/hành vi trong bước tách file; thay chính sách cần ghi lý do và kiểm thử riêng.
+- Seek tiến giữ quyền sở hữu cue đã tiêu thụ; seek lùi có thể cho phép đọc lại theo chính sách hiện tại. Pause, stop, đổi track, thaw và kết thúc audio không được vô tình đọc lặp hoặc giữ ducking/rate nội bộ.
+- Video rate/volume do người dùng thay đổi phải được phân biệt với ghi nội bộ. Khi kết thúc/dừng phải khôi phục nền phù hợp, không lấy mức volume đã duck làm baseline mới.
+- Runtime sở hữu một watchdog; callback media/request đánh thức nó. Khi trang ẩn, giữ tác vụ cần cho video đang phát và dừng render/scan thừa. Khi paused/hidden, dùng nhịp kiểm tra thưa theo logic hiện tại.
+- Freeze/BFCache hủy công việc tạm và khôi phục rate/volume; cache thành công có thể giữ lại khi thaw. Không tự phát lại video chỉ do visibility thay đổi.
+- Scheduler không phụ thuộc `requestAnimationFrame`, không tạo âm thanh im lặng hoặc wake lock để cố vượt việc browser/OS tạm ngưng trang. Debug chi tiết là tùy chọn, được che bí mật và giới hạn bộ nhớ.
+
+### 5.5. Cấu hình và tương thích
+
+- Credentials tiếp tục trong GM storage; các preference khác theo storage key hiện có. Giữ form nhập/sửa khóa; không thêm việc hiển thị hoặc sao chép bí mật vào DOM chẩn đoán/log hoặc một nguồn lưu mới trong refactor cấu trúc.
+- Giữ model ID, service ID, schema và migration dữ liệu cũ. Registry đã lưu rỗng không tự thêm lại preset. Migration từ cấu hình v1 bỏ qua từng mục lỗi, giữ các mục hợp lệ và giữ dữ liệu v1 để khôi phục; loader v2 hiện kiểm tra toàn mảng, không có cơ chế tự cứu từng mục lỗi.
+- Thay đổi revision phải vô hiệu hóa đúng kết quả phụ thuộc; không reset toàn bộ cấu hình chỉ để đổi tên file.
+- Android bridge là đường tạo WAV riêng với Web Speech của trình duyệt. Giữ loopback/token, quyền dừng service và giao thức hiện tại; build APK thành công không tương đương kiểm thử trên máy thật.
+
+## 6. Kế hoạch chuyển đổi
+
+Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từng dòng khi có thay đổi thực tế.
+
+| Ưu tiên | Công việc | Trạng thái | Điều kiện hoàn tất |
+|---|---|---|---|
+| P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Chưa thực hiện trong lần lưu tài liệu. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
+| P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Chưa triển khai facade mới. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
+| P1 | Tách registry/config/preset/request/health/queue/HTTP. | Chưa chuyển. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
+| P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Chưa chuyển. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
+| P2 | Tách TTS engine/voices/decoder/cache/player. | Chưa chuyển. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
+| P2 | Tách timeline/sync/speed/ducking. | Chưa chuyển. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
+| P2 | Tách UI theo trang và trách nhiệm. | Chưa chuyển. | Giữ control ID, lưu cấu hình, cuộn/kéo mobile và đóng/mở menu; phần lõi không tăng phụ thuộc vào DOM. |
+| P3 | Tách đầy đủ state/config khỏi DOM; cân nhắc ES modules/bundler. | Chưa quyết định triển khai. | Có nhu cầu và thiết kế build/migration riêng; không gộp tự động vào refactor cơ học. |
+
+Ưu tiên các commit nhỏ có thể kiểm tra. Không cần tạo trước mọi file rỗng trong cấu trúc đích. Chỉ xóa wrapper/file lịch sử sau khi xác minh caller, build và tests không còn dùng; đặc biệt tránh ghi đè `src/core/runtime.js` lịch sử bằng cách đổi tên mà chưa đọc nó.
+
+## 7. Quy trình kiểm tra và tài liệu liên quan
+
+Trước khi hoàn tất một thay đổi mã:
+
+- Đối chiếu phần hiện trạng với nguồn, cập nhật vị trí các hàm và trạng thái chuyển đổi; helper có cùng tên phải được phân biệt bằng phạm vi.
+- Khi đổi đường dẫn, sửa thứ tự build và fixture/test đọc nguồn; chú ý IIFE mở/đóng, side effect document-start, biến `const`/`let` được dùng lúc khởi tạo và xung đột tên.
+- Build bằng `node scripts/build.mjs`, kiểm tra cú pháp bundle và `node scripts/check.mjs`, chạy unit tests phù hợp cùng các gate bắt buộc. Giữ `dist` đúng kết quả build; không vá trực tiếp.
+- Khi thay đổi code hoàn chỉnh, thực hiện version/release theo `AGENTS.md` và [build-release.md](build-release.md). Tài liệu đơn thuần không cần tăng version userscript.
+- Không thêm hoặc chạy browser test/Playwright trong CI/quy trình release mặc định. Fixture browser hiện có chỉ dùng trong tác vụ kiểm thử thủ công có phạm vi riêng.
+- Cập nhật [adapter-contract.md](adapter-contract.md), [build-release.md](build-release.md), [Android bridge README](../android-tts-bridge/README.md) hoặc README gốc nếu thay đổi hợp đồng/quy trình tương ứng; tài liệu chính này vẫn cần được cập nhật.
+- Nêu rõ phần đã kiểm tra, giới hạn kiểm tra và tình trạng release thực tế; không dùng cập nhật kiến trúc thay cho bằng chứng build/test.
+
+## 8. Lịch sử đối chiếu kiến trúc
+
+Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc hợp đồng bị ảnh hưởng, có/không đổi cấu trúc, phạm vi đã đối chiếu. Có thể gộp các dòng lịch sử cũ thành mốc khi bảng dài; giữ lịch sử Git đầy đủ. Không bắt buộc ghi SHA của chính commit chứa dòng đó.
+
+| Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
+|---|---|---|
+| 12/12/2026 | `3b6d6795dffc0e5490280f5188636d4537f344ff` | Lưu đề xuất kiến trúc và kiểm kê 25 đầu vào build, Android bridge, scripts; phân biệt hiện trạng/đích và chốt chủ sở hữu buffer, adapter, text policy, TTS player. Bổ sung quy định duy trì trong `AGENTS.md` và liên kết README. Chỉ sửa tài liệu; chưa refactor nguồn, chưa triển khai các hàm mới. |
