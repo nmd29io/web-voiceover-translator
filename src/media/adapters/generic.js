@@ -55,23 +55,6 @@
         let scope=location.href, boundKey=null, epoch=0;
         function syncScope(){if(scope!==location.href){scope=location.href;network.clear();boundKey=null;epoch++;}const v=selectVideo();if(v){const k=identity(v);if(boundKey&&boundKey!==k){network.clear();epoch++;}boundKey=k;}return epoch;}
         function candidate(url,type=''){return !/thumbnail|storyboard|sprite|thumb\.vtt|preview\.vtt/i.test(url)&&(/\.(vtt|srt)(?:[?#]|$)|subtitle|caption|timedtext|[?&](?:fmt|format)=(?:vtt|srt)/i.test(url)||/text\/vtt|subrip/i.test(type));}
-        function parseTimedText(raw){
-            const text=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
-            if(/xywh=/i.test(text)||/X-TIMESTAMP-MAP/i.test(text))return [];
-            const stamp=v=>{const a=v.replace(',','.').split(':').map(Number);return a.reduce((n,x)=>n*60+x,0);};
-            const cues=[];
-            for(const block of text.split(/\n[ \t]*\n/)){
-                const lines=block.split('\n');if(/^(NOTE|STYLE|REGION)(?:\s|$)/.test(lines[0]))continue;
-                const i=lines.findIndex(l=>/^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{3}\s*-->/.test(l));
-                if(i<0)continue;
-                const match=lines[i].match(/^\s*((?:\d+:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d+:)?\d{2}:\d{2}[.,]\d{3})(?:\s|$)/);
-                if(!match)continue;
-                const start=stamp(match[1]),end=stamp(match[2]);
-                const body=lines.slice(i+1).join('\n').replace(/<[^>]*>/g,'').replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g,x=>({'&amp;':'&','&lt;':'<','&gt;':'>','&nbsp;':' ','&lrm;':'','&rlm;':''})[x]).trim();
-                if(Number.isFinite(start)&&Number.isFinite(end)&&end>start&&body)cues.push({id:cues.length,start,end,text:body});
-            }
-            return cues;
-        }
         function accept(url,text,ticket){
             if(ticket!==syncScope()||typeof text!=='string'||text.length>MAX)return;
             const cues=parseTimedText(text);if(!cues.length)return;

@@ -1,29 +1,3 @@
-    function applyOverlayStyle(){
-        const cc=$('captionToggle');if(cc){cc.setAttribute('aria-pressed',String($('subVisible').checked));cc.title=$('subVisible').checked?'Ẩn phụ đề':'Hiện phụ đề';cc.setAttribute('aria-label',cc.title);}
-        const style={fontFamily:$('subFont').value,fontWeight:$('subWeight').value,fontSize:$('subSize').value+'px',color:$('subColor').value,backgroundColor:$('subBg').value+Math.round(Number($('subOpacity').value)*2.55).toString(16).padStart(2,'0'),lineHeight:$('subSpacing').value,webkitTextStroke:$('subOutline').value+'px black',paintOrder:'stroke fill',width:$('subWidth').value+'%',left:'50%',transform:'translateX(-50%)',borderRadius:'4px',boxSizing:'border-box',padding:'3px 8px',whiteSpace:'pre-wrap',textAlign:'center'};
-        if(overlay)Object.assign(overlay.style,style,{bottom:$('subBottom').value+'px',display:$('subVisible').checked&&overlay.textContent?'':'none'});
-        const sample=$('captionSample');Object.assign(sample.style,style,{position:'absolute',bottom:'auto',top:'50%',transform:'translate(-50%,-50%)',maxHeight:'100%',overflow:'auto'});const original=segments[0]?.text||'Phụ đề gốc',translated=(sentences[0]&&translations.get(translationKey(sentences[0])))||'Bản dịch · '+languageName(targetLanguage());sample.textContent=($('subMode').value==='zh'?original:$('subMode').value==='both'?original+'\n'+translated:translated).slice(0,220);sample.hidden=!$('subVisible').checked;
-        syncNativeCaptions();
-    }
-    function bind(){
-        const v=siteAdapter.selectVideo();if(v===video)return;
-        restoreNativeCaptions();
-        if(video)Object.entries(events).forEach(([k,f])=>video.removeEventListener(k,f));
-        stopVoicePreviews();$('wvServiceManager')?.stopTests?.();stop(false);last=-1;video=v;buffering=false;reposition();
-        if(overlay)overlay.remove();overlay=null;
-        if(!v){renderVideoControls();renderVolumes();onSubtitleVideoChanged();return;}
-        if(preferredRate!==null)v.playbackRate=preferredRate;
-        if(videoVolume!==null){try{v.volume=videoVolume;}catch{}}
-        renderVideoControls();renderVolumes();Object.entries(events).forEach(([k,f])=>v.addEventListener(k,f));
-        const parent=v.closest('.bpx-player-container')||v.parentElement||v.getRootNode().host;
-        if(parent){
-            overlay=document.createElement('div');overlay.dataset.wvCaption='true';
-            overlay.style.cssText='position:absolute;bottom:65px;left:5%;width:90%;text-align:center;color:white;font:600 16px Arial;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;text-shadow:0 2px 4px black;pointer-events:none;z-index:999';
-            if(getComputedStyle(parent).position==='static')parent.style.position='relative';
-            parent.append(overlay);applyOverlayStyle();
-        }
-        onSubtitleVideoChanged();
-    }
     let uiStarted=false,initialVideoProbe=null,initialVideoObserver=null;
     function waitForInitialVideo(){
         if(initialVideoObserver)return;

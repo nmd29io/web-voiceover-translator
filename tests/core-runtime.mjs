@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
-const files=Object.fromEntries(await Promise.all(['src/translation/text.js','src/core/scheduler.js','src/core/session.js','src/core/subtitles.js','src/core/prefetch.js','src/adapters/generic.js'].map(async p=>[p,await read(p)])));
+import {sessionSource,adapterSource} from './helpers/subtitle-sources.mjs';
+const files=Object.fromEntries(await Promise.all(['src/translation/text.js','src/core/scheduler.js','src/ui/captions.js','src/translation/prefetch.js'].map(async p=>[p,await read(p)])));
 const run=(ctx,source)=>vm.runInContext(source,ctx);
 const element=(extra={})=>({textContent:'',style:{display:''},checked:false,value:'',...extra});
 const context=(values={})=>vm.createContext({console,URL,TextDecoder,Response,performance,setTimeout,clearTimeout,queueMicrotask,Map,WeakMap,Set,translationNeeded:()=>!!values.$?.('translate')?.checked,translationIdleLabel:()=> 'Dịch thuật đang tắt',...values});
@@ -21,7 +22,7 @@ test('translation and captions run with TTS disabled; no audio work starts',()=>
 
 test('translation window follows timeline instead of stopped speech cursor',()=>{
   const ctx=context({sentences:[{start:0,end:10},{start:2,end:3},{start:11,end:15}],cursor:3,active:null});
-  run(ctx,files['src/core/prefetch.js']);
+  run(ctx,files['src/translation/prefetch.js']);
   assert.equal(run(ctx,'cueStart(5)'),0,'overlapping early cue is still relevant');
   assert.equal(run(ctx,'cueStart(12)'),2);assert.equal(run(ctx,'cueStart(20)'),3);
 });
@@ -30,7 +31,7 @@ test('TTS toggle off preserves translation jobs and cache',()=>{
   let invalidations=0,audioCancelled=0,stops=0;
   const ui={ttsToggle:{setAttribute(){}},audioStats:element()};
   const ctx=context({$:id=>ui[id],enabled:true,nextAudio:10,bufferConfig:{},invalidateTranslation:()=>invalidations++,cancelAudioJobs:()=>audioCancelled++});
-  run(ctx,files['src/core/session.js']);
+  run(ctx,sessionSource);
   ctx.countStop=()=>stops++;
   run(ctx,'stop=countStop;renderMetrics=()=>{};setTtsEnabled(false)');
   assert.equal(ctx.enabled,false);assert.equal(invalidations,0);assert.equal(audioCancelled,1);assert.equal(stops,1);
@@ -46,7 +47,7 @@ function captionsContext(){
   const v={textTracks:[showing,disabled],closest:()=>scope};
   const ui={subVisible:{checked:true}};
   const ctx=context({video:v,verified:{key:'video'},segments:[{start:0,end:1,text:'hi'}],overlay:{isConnected:true},$:id=>ui[id],videoKey:()=> 'video',document:{body:{},documentElement:{}},window:{addEventListener(){}},MutationObserver:class {observe(){}disconnect(){}}});
-  run(ctx,files['src/core/subtitles.js']);return {ctx,showing,disabled,node,ui};
+  run(ctx,files['src/ui/captions.js']);return {ctx,showing,disabled,node,ui};
 }
 test('caption suppression preserves collection mode and restores exact presentation',()=>{
   const {ctx,showing,disabled,node,ui}=captionsContext();
@@ -78,7 +79,7 @@ function genericContext(){
   const pageWindow={fetch:(...args)=>fetchImpl(...args)};
   const document={title:'Fixture',querySelectorAll:s=>s==='video'?[video]:[]};
   const ctx=context({location,document,window:{},pageWindow,innerWidth:1000,innerHeight:800,normalizeLanguage:x=>x||'und',languageFromLabel:()=> 'und',inferSubtitleLanguage:()=> 'en'});
-  run(ctx,files['src/adapters/generic.js']);
+  run(ctx,adapterSource);
   return {ctx,adapter:run(ctx,'genericAdapter'),track,modes,video,trackEl,cues,location,setFetch:f=>{fetchImpl=f;}};
 }
 const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -105,7 +106,7 @@ function sessionContext(){
   let reads=0,invalidations=0,mediaKey='current',provider;
   const siteAdapter={id:'html5',describe:info=>info.title,capture:()=>'',getTracks:async()=>provider?provider():[{uid:'new',revision:'r1',lan:'vi',lan_doc:'Vietnamese',source:'Network'}, {...current}],getCues:async()=>{reads++;return [];}};
   const ctx=context({$:id=>ui[id],root:{},tracks:[current],mediaInfo:{key:'current',title:'Video',tags:[]},verified:{key:'current'},segments:[{start:0,end:2,text:'Hello'}],sentences:[],busy:false,generation:0,videoKey:()=>mediaKey,video:{currentTime:1},overlay:element(),siteAdapter,bufferConfig:{},Option:class {constructor(text,value){this.textContent=text;this.value=value;}},localStorage:{getItem:()=>null,setItem(){}},normalizeLanguage:x=>x||'und',languageFromLabel:()=> 'und',languageName:x=>x,invalidateTranslation:()=>invalidations++,restoreNativeCaptions:()=>{},console:{log(){},warn(){}}});
-  run(ctx,files['src/core/session.js']);run(ctx,"selectedTrackId='one';loadedTrackRevision='r1';stop=()=>{};");
+  run(ctx,sessionSource);run(ctx,"selectedTrackId='one';loadedTrackRevision='r1';stop=()=>{};");
   return {ctx,ui,stats:()=>({reads,invalidations}),setKey:key=>{mediaKey=key;},setProvider:fn=>{provider=fn;}};
 }
 test('automatic track refresh preserves selected identity and active captions without reloading',async()=>{
@@ -150,13 +151,13 @@ test('external subtitle request is opt-in, cached, and rejects previous media re
 
 
 test('same-language subtitles bypass translation without filling the translation cache',async()=>{
-  const bootstrap=await read('src/core/bootstrap.js');
+  const bootstrap=await read('src/subtitles/language.js');
   const functions=bootstrap.slice(bootstrap.indexOf('    function normalizeLanguage('),bootstrap.indexOf('    function languageFromLabel('));
   const registry=bootstrap.slice(bootstrap.indexOf('    const languageCodes='),bootstrap.indexOf('    function languageName('));
   const policy=bootstrap.slice(bootstrap.indexOf('    function sameLanguage('),bootstrap.indexOf('    function allowStv('));
   let source='vi-VN',target='vi',enabled=true,requests=0;
   const ctx=context({$:()=>({checked:enabled}),sourceLanguage:()=>source,targetLanguage:()=>target,bufferCues:5,readyCount:5,missingCount:5,translate:()=>requests++});
-  run(ctx,registry+functions+policy+files['src/core/prefetch.js']);
+  run(ctx,registry+functions+policy+files['src/translation/prefetch.js']);
   assert.equal(run(ctx,'translationNeeded()'),false);
   run(ctx,'prefetch(0)');assert.equal(ctx.bufferCues,0);assert.equal(ctx.missingCount,0);assert.equal(requests,0);
   assert.match(run(ctx,'translationIdleLabel()'),/đọc phụ đề gốc/);

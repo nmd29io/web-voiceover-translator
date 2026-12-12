@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const sources=Object.fromEntries(await Promise.all(['translation/text','core/sync','tts/audio','core/scheduler','core/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
+const sources=Object.fromEntries(await Promise.all(['translation/text','core/sync','tts/audio','core/scheduler','subtitles/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
 function harness({scheduler=false,cues=false}={}){
   let now=1000,nextTimer=1,ctx,volume=0.5,rate=1;
   const timers=new Map(),saved=new Map(),ui={};
@@ -24,7 +24,7 @@ function harness({scheduler=false,cues=false}={}){
   const run=code=>vm.runInContext(code,ctx);
   run(sources['translation/text']);run(sources['core/sync']);run(sources['tts/audio']);
   ctx.stop=()=>run('speechDeadline=0;clearAudioPlayer();utterance=null;active=null;synth.cancel();resetSyncPlayback()');
-  if(cues)run(sources['core/cues']);
+  if(cues)run(sources['subtitles/cues']);
   if(scheduler){run(sources['core/scheduler']);run('requestAudio=()=>{}');}
   function advance(ms){const end=now+ms;let count=0;while(true){let found;for(const [id,timer]of timers)if(timer.at<=end&&(!found||timer.at<found[1].at))found=[id,timer];if(!found)break;if(++count>10000)throw Error('Timer loop');timers.delete(found[0]);now=found[1].at;found[1].fn();}now=end;}
   function setCues(items){ctx.sentences=items.map((c,i)=>({...c,contextIndex:i}));ctx.segments=ctx.sentences;return ctx.sentences;}

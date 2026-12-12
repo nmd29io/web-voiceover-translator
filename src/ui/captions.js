@@ -1,46 +1,12 @@
-    // Discovery is independent of the speech scheduler and never toggles a player's CC button.
-    let subtitleDiscoveryStarted=false,subtitleDiscoveryTimer=null,subtitleDiscoveryDue=0,subtitleDiscoveryPaused=false;
-    let subtitleDiscoveryKey='',subtitleRetry=0,subtitleScanQueued=false;
-    const subtitleRetryDelays=[2000,5000,12000];
-    function scheduleSubtitleDiscovery(delay=150){
-        if(!subtitleDiscoveryStarted)return;
-        subtitleScanQueued=true;
-        if(subtitleDiscoveryPaused)return;
-        const due=Date.now()+delay;
-        if(subtitleDiscoveryTimer!==null){if(subtitleDiscoveryDue<=due)return;clearTimeout(subtitleDiscoveryTimer);}
-        subtitleDiscoveryDue=due;subtitleDiscoveryTimer=setTimeout(async()=>{
-            subtitleDiscoveryTimer=null;
-            if(busy||subtitleLoadToken){scheduleSubtitleDiscovery(300);return;}
-            subtitleScanQueued=false;
-            const key=videoKey(),found=await analyze({automatic:true});
-            if(key!==videoKey())return;
-            const queued=subtitleScanQueued;
-            if(found){subtitleRetry=0;}
-            else if(!queued&&!verified&&subtitleRetry<subtitleRetryDelays.length){scheduleSubtitleDiscovery(subtitleRetryDelays[subtitleRetry++]);}
-            if(queued)scheduleSubtitleDiscovery();
-        },delay);
+    function refreshSubtitleApiOptions(change){
+        const select=$('wvSubtitleProvider');if(!select)return;
+        let selected=select.value;if(!select.options.length)try{selected=localStorage.getItem('wv-subtitle-api')||'';}catch{}
+        const models=serviceProviders('subtitle').filter(p=>p.requests?.subtitle);
+        select.replaceChildren(new Option('Không dùng',''),...models.map(p=>new Option(p.displayName,p.id)));
+        select.value=models.some(p=>p.id===selected)?selected:'';
+        if(selected!==select.value||(!change||change.changed.has(selected))&&(subtitleApiCache||subtitleApiController)){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
     }
-    function refreshSubtitleDiscovery(){
-        if(!subtitleDiscoveryStarted||subtitleDiscoveryPaused)return;
-        const key=videoKey();
-        if(key!==subtitleDiscoveryKey){subtitleDiscoveryKey=key;subtitleRetry=0;scheduleSubtitleDiscovery(300);}
-        siteAdapter.poll?.();updateStatusByCapture();syncNativeCaptions();
-    }
-    function onSubtitleVideoChanged(){
-        restoreNativeCaptions();
-        if(!subtitleDiscoveryStarted)return;
-        subtitleDiscoveryKey=videoKey();subtitleRetry=0;siteAdapter.poll?.();scheduleSubtitleDiscovery(250);
-    }
-    function installSubtitleDiscovery(){
-        if(subtitleDiscoveryStarted)return;
-        subtitleDiscoveryStarted=true;subtitleDiscoveryKey=videoKey();
-        siteAdapter.subscribe?.(()=>scheduleSubtitleDiscovery());
-        window.addEventListener('pagehide',restoreNativeCaptions);
-        scheduleSubtitleDiscovery(200);
-    }
-    function pauseSubtitleDiscovery(){subtitleDiscoveryPaused=true;if(subtitleDiscoveryTimer!==null)clearTimeout(subtitleDiscoveryTimer);subtitleDiscoveryTimer=null;}
-    function resumeSubtitleDiscovery(){subtitleDiscoveryPaused=false;if(subtitleScanQueued||!verified)scheduleSubtitleDiscovery(200);}
-
+    function refreshTrackUI(){const sel=$('tracks'),old=sel.value;sel.replaceChildren(...tracks.map((t,i)=>new Option(trackLabel(t,i),String(i))));if([...sel.options].some(o=>o.value===old))sel.value=old;const track=tracks[Number(sel.value)];const lang=$('sourceLanguage');if(lang){const val=track?.overrideLang||'auto';lang.value=val;lang.disabled=!track;}const note=$('sourceLanguageInfo');if(note)note.textContent=track?'Ngôn ngữ: '+languageName(trackLanguage(track))+' ('+trackLanguage(track)+')'+(track.overrideLang?' · Thủ công':track.detectedLang?' · Nhận diện từ nội dung':''):'Chưa có phụ đề';}
     // Preserve subtitle data. Native tracks remain readable in hidden mode; only renderer
     // visibility is changed for custom players. Restore only values still owned by us.
     const hiddenNativeTracks=new Map(),hiddenCaptionNodes=new Map();
@@ -89,4 +55,11 @@
             }
             for(const [node]of hiddenCaptionNodes){if(!node.isConnected)hiddenCaptionNodes.delete(node);}
         }finally{captionSyncing=false;}
+    }
+    function applyOverlayStyle(){
+        const cc=$('captionToggle');if(cc){cc.setAttribute('aria-pressed',String($('subVisible').checked));cc.title=$('subVisible').checked?'Ẩn phụ đề':'Hiện phụ đề';cc.setAttribute('aria-label',cc.title);}
+        const style={fontFamily:$('subFont').value,fontWeight:$('subWeight').value,fontSize:$('subSize').value+'px',color:$('subColor').value,backgroundColor:$('subBg').value+Math.round(Number($('subOpacity').value)*2.55).toString(16).padStart(2,'0'),lineHeight:$('subSpacing').value,webkitTextStroke:$('subOutline').value+'px black',paintOrder:'stroke fill',width:$('subWidth').value+'%',left:'50%',transform:'translateX(-50%)',borderRadius:'4px',boxSizing:'border-box',padding:'3px 8px',whiteSpace:'pre-wrap',textAlign:'center'};
+        if(overlay)Object.assign(overlay.style,style,{bottom:$('subBottom').value+'px',display:$('subVisible').checked&&overlay.textContent?'':'none'});
+        const sample=$('captionSample');Object.assign(sample.style,style,{position:'absolute',bottom:'auto',top:'50%',transform:'translate(-50%,-50%)',maxHeight:'100%',overflow:'auto'});const original=segments[0]?.text||'Phụ đề gốc',translated=(sentences[0]&&translations.get(translationKey(sentences[0])))||'Bản dịch · '+languageName(targetLanguage());sample.textContent=($('subMode').value==='zh'?original:$('subMode').value==='both'?original+'\n'+translated:translated).slice(0,220);sample.hidden=!$('subVisible').checked;
+        syncNativeCaptions();
     }

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const background=await readFile(new URL('../src/core/background.js',import.meta.url),'utf8');
 const session=await readFile(new URL('../src/core/session.js',import.meta.url),'utf8');
-const adapterSource=await readFile(new URL('../src/adapters/generic.js',import.meta.url),'utf8');
+import {adapterSource} from './helpers/subtitle-sources.mjs';
 const run=(ctx,code)=>vm.runInContext(code,ctx);
 function target(extra={}){
     const listeners=new Map();
