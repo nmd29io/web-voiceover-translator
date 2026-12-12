@@ -20,16 +20,18 @@
     }
     function normalizeServiceModel(source,type){
         const kind=source.kind==='tts'?'tts':'translation',limits=source.limits||{},prompts=source.prompts||{};
+        if(['edge','speech'].includes(type)&&kind!=='tts')throw Error('Dịch vụ này chỉ hỗ trợ TTS');
         if(type==='stv'&&kind!=='translation')throw Error('Sáng Tác Việt chỉ hỗ trợ dịch thuật');
         const model={id:String(source.id||serviceId(kind==='tts'?'tts':'custom')),name:String(source.name||source.model||'Model').trim().slice(0,100),kind,model:String(source.model||'').trim().slice(0,250),voice:String(source.voice||'').trim().slice(0,200),format:['auto','mp3','wav','opus','pcm','aac','flac'].includes(source.format)?source.format:'auto',template:serviceRegistryJson(source.template,'JSON Body'),responseType:String(source.responseType||'auto'),responsePath:String(source.responsePath||'').trim(),audioMime:String(source.audioMime||''),sampleRate:serviceNumber(source.sampleRate,24000,8000,192000),channels:serviceNumber(source.channels,1,1,8),prompts:{single:String(prompts.single||''),batch:String(prompts.batch||''),tts:String(prompts.tts||'')},limits:{rpm:serviceNumber(limits.rpm,0,0,1000000),tpm:serviceNumber(limits.tpm,0,0,1000000000),concurrency:serviceNumber(limits.concurrency,2,1,32),timeoutMs:serviceNumber(limits.timeoutMs,30000,1000,300000)},supportsReasoning:!!source.supportsReasoning,reasoning:source.supportsReasoning?String(source.reasoning||'').trim():'',revision:source.revision||nextServiceRevision()};
         if(!model.name)throw Error('Nhập tên model');
         return model;
     }
     function normalizeServiceRecord(source){
-        const type=['openai','gemini','http','stv'].includes(source.type)?source.type:'openai';
+        const type=['openai','gemini','http','stv','edge','speech'].includes(source.type)?source.type:'openai';
         const keys=Array.isArray(source.apiKeys)?source.apiKeys:source.apiKey?[source.apiKey]:[];
         const record={id:String(source.id||serviceId('service')),name:String(source.name||'').trim().slice(0,100),type,endpoint:String(source.endpoint||'').trim(),apiKeys:[...new Set(keys.map(x=>String(x).trim()).filter(Boolean))],keyRequired:!!source.keyRequired,proxy:String(source.proxy||'').trim(),headers:serviceRegistryJson(source.headers,'Headers'),method:String(source.method||'POST').toUpperCase(),models:(source.models||[]).map(m=>normalizeServiceModel(m,type)),revision:source.revision||nextServiceRevision()};
         if(!record.name)throw Error('Nhập tên dịch vụ');
+        if(['edge','speech'].includes(type)){record.endpoint=record.proxy=record.headers='';record.apiKeys=[];record.keyRequired=false;return record;}
         if(!record.endpoint)throw Error('Nhập API Endpoint');
         serviceRegistryUrl(record.endpoint);
         if(record.proxy){if(!record.proxy.includes('{{url}}'))throw Error('Proxy cần chứa {{url}}');serviceRegistryUrl(record.proxy.replace(/\{\{url\}\}/g,encodeURIComponent('https://example.com/')));}
@@ -41,9 +43,11 @@
         }
         return record;
     }
+    function nativeTtsRecords(){return [{id:'builtin:edge',name:'Microsoft Edge TTS',type:'edge',models:[{id:'edge',name:'Giọng theo ngôn ngữ',kind:'tts',limits:{timeoutMs:20000}}]},{id:'builtin:speech',name:'Web Speech',type:'speech',models:[{id:'system',name:'Giọng hệ thống',kind:'tts',limits:{timeoutMs:15000}}]}];}
     function defaultServiceRecords(){return [
         {id:'builtin:index',name:'Index Translate',type:'openai',endpoint:'https://index-translate.bilibili.com/v1/chat/completions',models:[{id:'index',name:'Index 35B',model:'Index-Translate-35B-A3B',kind:'translation'},{id:'index9',name:'Index 9B',model:'Index-Translate-9B',kind:'translation'}]},
         {id:'builtin:stv',name:'Sáng Tác Việt',type:'stv',endpoint:'https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese',models:[{id:'stv',name:'Trung → Việt',kind:'translation',responseType:'auto',limits:{timeoutMs:10000}}]}
+        ,...nativeTtsRecords()
     ];}
     function serviceMigrationNotice(){return serviceMigrationSkipped?serviceMigrationSkipped+' mục cấu hình cũ không hợp lệ chưa được chuyển đổi. Dữ liệu cũ vẫn được giữ để khôi phục.':'';}
     function migrateServiceRecords(){
@@ -73,10 +77,10 @@
         const saved=GM_getValue(serviceStorageKey,null);
         if(saved!==null){
             if(saved?.version!==2||!Array.isArray(saved.services))throw Error('Không đọc được cấu hình dịch vụ đã lưu');
-            services=validateServiceRecords(saved.services);serviceMigrationSkipped=serviceNumber(saved.migrationSkipped,0,0,1000000);serviceRegistryIssue=serviceMigrationNotice();
+            services=validateServiceRecords(saved.services);if(!saved.nativeTts){const ids=new Set(services.flatMap(s=>[s.id,...s.models.map(m=>m.id)]));services=validateServiceRecords([...services,...nativeTtsRecords().filter(s=>!ids.has(s.id)&&!s.models.some(m=>ids.has(m.id)))]);try{GM_setValue(serviceStorageKey,{...saved,services,nativeTts:true});}catch{}}serviceMigrationSkipped=serviceNumber(saved.migrationSkipped,0,0,1000000);serviceRegistryIssue=serviceMigrationNotice();
         }else{
             services=migrateServiceRecords();serviceRegistryIssue=serviceMigrationNotice();
-            try{GM_setValue(serviceStorageKey,{version:2,services,migrationSkipped:serviceMigrationSkipped});}catch{serviceRegistryIssue=[serviceRegistryIssue,'Chưa lưu được cấu hình đã chuyển đổi; cấu hình cũ vẫn được giữ.'].filter(Boolean).join(' ');}
+            try{GM_setValue(serviceStorageKey,{version:2,services,nativeTts:true,migrationSkipped:serviceMigrationSkipped});}catch{serviceRegistryIssue=[serviceRegistryIssue,'Chưa lưu được cấu hình đã chuyển đổi; cấu hình cũ vẫn được giữ.'].filter(Boolean).join(' ');}
         }
     }catch(e){serviceRegistryIssue=e.message;}
     function serviceRecords(){return serviceClone(services);}
@@ -86,7 +90,7 @@
     function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
     function saveServiceRecords(records){
         const next=validateServiceRecords(records);
-        GM_setValue(serviceStorageKey,{version:2,services:next,migrationSkipped:serviceMigrationSkipped});
+        GM_setValue(serviceStorageKey,{version:2,services:next,nativeTts:true,migrationSkipped:serviceMigrationSkipped});
         services=next;serviceRegistryIssue=serviceMigrationNotice();
         for(const listener of serviceListeners){try{listener();}catch(e){console.warn('[Web Voice-over] Không cập nhật được giao diện dịch vụ:',e?.message||'Error');}}
     }

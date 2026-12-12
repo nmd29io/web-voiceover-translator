@@ -31,7 +31,7 @@
         function details(parent,title){const el=make('details');el.append(make('summary',title));parent.append(el);return el;}
         const serviceTitle=make('b');serviceForm.append(serviceTitle);
         field(serviceForm,serviceFields,'serviceName','Tên dịch vụ');
-        field(serviceForm,serviceFields,'type','Giao thức','select',[['openai','OpenAI-compatible'],['gemini','Gemini Native'],['http','Custom HTTP'],['stv','Sáng Tác Việt']]);
+        field(serviceForm,serviceFields,'type','Giao thức','select',[['openai','OpenAI-compatible'],['gemini','Gemini Native'],['http','Custom HTTP'],['stv','Sáng Tác Việt'],['edge','Edge TTS WebSocket'],['speech','Web Speech API']]);
         field(serviceForm,serviceFields,'endpoint','API Endpoint','url').placeholder='https://example.com/v1';
         field(serviceForm,serviceFields,'apiKeys','API keys · mỗi dòng một key','textarea');serviceFields.apiKeys.style.webkitTextSecurity='disc';
         const revealKeys=checkbox(serviceForm,serviceFields,'revealKeys','Hiện API keys');revealKeys.onchange=()=>{serviceFields.apiKeys.style.webkitTextSecurity=revealKeys.checked?'none':'disc';};
@@ -47,6 +47,7 @@
         field(modelForm,modelFields,'kind','Dùng cho','select',[['translation','Dịch thuật'],['tts','TTS']]);
         field(modelForm,modelFields,'model','Model ID').placeholder='ID chính xác do dịch vụ cung cấp';
         const voiceField=field(modelForm,modelFields,'voice','Voice ID');
+        const nativeVoice=field(modelForm,modelFields,'nativeVoice','Giọng khả dụng','select');nativeVoice.onchange=()=>{voiceField.value=nativeVoice.value;};
         const formatField=field(modelForm,modelFields,'format','Audio format','select',[['auto','Tự động'],['mp3','MP3'],['wav','WAV'],['opus','Opus'],['pcm','PCM'],['aac','AAC'],['flac','FLAC']]);
         const promptsDetails=details(modelForm,'Prompt riêng của model');
         field(promptsDetails,modelFields,'promptSingle','Prompt dịch một câu','textarea');
@@ -73,22 +74,26 @@
         function notifyForms(resetScroll=false){wrap.dispatchEvent(new CustomEvent('wv-service-form',{bubbles:true,detail:{resetScroll}}));}
         const value=(fields,key)=>fields[key].type==='checkbox'?fields[key].checked:fields[key].value;
         const assign=(fields,key,v)=>{if(fields[key].type==='checkbox')fields[key].checked=!!v;else fields[key].value=v??'';};
-        function stopTests(){testController?.abort();testController=null;if(testAudio){testAudio.onended=testAudio.onerror=null;testAudio.pause();testAudio.removeAttribute('src');testAudio.load();testAudio=null;}if(testUrl){URL.revokeObjectURL(testUrl);testUrl=null;}testButton.disabled=false;}
+        function stopTests(){if(testController&&typeof stopSystemVoicePreview==='function')stopSystemVoicePreview();testController?.abort();testController=null;if(testAudio){testAudio.onended=testAudio.onerror=null;testAudio.pause();testAudio.removeAttribute('src');testAudio.load();testAudio=null;}if(testUrl){URL.revokeObjectURL(testUrl);testUrl=null;}testButton.disabled=false;}
         wrap.stopTests=stopTests;
         function closeForms(){stopTests();activeFormActions=null;list.hidden=add.hidden=intro.hidden=false;serviceForm.hidden=modelForm.hidden=true;serviceEdit=modelService=modelEdit='';serviceFields.apiKeys.value='';serviceFields.headers.value='';diagnostics.textContent='';diagnostics.hidden=true;notifyForms();}
+        function syncServiceFields(){const native=['edge','speech'].includes(serviceFields.type.value);for(const k of ['endpoint','apiKeys','revealKeys','keyRequired'])serviceFields[k].closest('label').hidden=native;serviceAdvanced.hidden=native;}
+        serviceFields.type.onchange=syncServiceFields;
         function openService(service){
             closeForms();serviceEdit=service?.id||'';serviceTitle.textContent=service?'Sửa dịch vụ':'Thêm dịch vụ';
             const source=service||{type:'openai',method:'POST'};
             for(const key of Object.keys(serviceFields))assign(serviceFields,key,key==='serviceName'?source.name:key==='apiKeys'?(source.apiKeys||[]).join('\n'):key==='revealKeys'?false:source[key]);
-            serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';activeFormActions=serviceActions;notifyForms(true);serviceFields.serviceName.focus({preventScroll:true});
+            syncServiceFields();serviceFields.apiKeys.style.webkitTextSecurity='disc';list.hidden=add.hidden=intro.hidden=true;serviceForm.hidden=false;statusLine.textContent='';activeFormActions=serviceActions;notifyForms(true);serviceFields.serviceName.focus({preventScroll:true});
         }
         function serviceDraft(){
             const old=serviceRecords().find(x=>x.id===serviceEdit);
             return normalizeServiceRecord({...(old||{}),id:serviceEdit||serviceId('service'),name:value(serviceFields,'serviceName'),type:value(serviceFields,'type'),endpoint:value(serviceFields,'endpoint'),apiKeys:value(serviceFields,'apiKeys').split(/\r?\n/),keyRequired:value(serviceFields,'keyRequired'),proxy:value(serviceFields,'proxy'),headers:value(serviceFields,'headers'),method:value(serviceFields,'method'),revision:nextServiceRevision()});
         }
         function syncModelFields(resetResponse=false){
-            const tts=value(modelFields,'kind')==='tts',service=serviceRecords().find(x=>x.id===modelService),old=modelFields.responseType.value;
-            voiceField.closest('label').hidden=formatField.closest('label').hidden=!tts;
+            const service=serviceRecords().find(x=>x.id===modelService),native=['edge','speech'].includes(service?.type),old=modelFields.responseType.value;if(native)modelFields.kind.value='tts';modelFields.kind.disabled=native;const tts=value(modelFields,'kind')==='tts';
+            modelFields.model.closest('label').hidden=native;promptsDetails.hidden=compatibility.hidden=native;previewButton.hidden=native;limitsDetails.hidden=native;voiceField.placeholder=native?'Trống: tự động; default: mặc định (Web Speech)':'Voice ID';
+            nativeVoice.closest('label').hidden=!native;if(native){const available=service.type==='edge'?Object.values(edgeVoiceCatalog).flat().map(v=>[v,v]):[['default','Mặc định hệ thống'],...Array.from(synth?.getVoices?.()||[]).map(v=>[v.voiceURI,v.name+' · '+v.lang])];nativeVoice.replaceChildren(new Option('Tự động theo ngôn ngữ',''),...available.map(([v,n])=>new Option(n,v)));if(voiceField.value&&![...nativeVoice.options].some(o=>o.value===voiceField.value))nativeVoice.add(new Option(voiceField.value+' (đã lưu)',voiceField.value));nativeVoice.value=voiceField.value;}
+            voiceField.closest('label').hidden=!tts||native;formatField.closest('label').hidden=!tts||native;
             for(const key of ['audioMime','sampleRate','channels','promptTts'])modelFields[key].closest('label').hidden=!tts;
             for(const key of ['promptSingle','promptBatch'])modelFields[key].closest('label').hidden=tts;
             reasoningDetails.hidden=tts||service?.type==='http'||service?.type==='stv';modelFields.reasoning.closest('label').hidden=!modelFields.supportsReasoning.checked;
@@ -99,7 +104,7 @@
         }
         function openModel(service,model){
             closeForms();modelService=service.id;modelEdit=model?.id||'';modelTitle.textContent=service.name+' · '+(model?'Sửa model':'Thêm model');
-            const source=normalizeServiceModel(model||{kind:'translation',name:'',model:''},service.type);
+            const source=normalizeServiceModel(model||{kind:['edge','speech'].includes(service.type)?'tts':'translation',name:'',model:''},service.type);
             for(const key of ['kind','model','voice','format','template','responsePath','audioMime','sampleRate','channels','supportsReasoning','reasoning'])assign(modelFields,key,source[key]);
             assign(modelFields,'modelName',model?.name||'');
             for(const [key,property] of [['promptSingle','single'],['promptBatch','batch'],['promptTts','tts']])assign(modelFields,key,source.prompts[property]);
@@ -136,9 +141,10 @@
         $('ttsToggle').addEventListener('click',stopTests);window.addEventListener('pagehide',stopTests);
         testButton.onclick=async()=>{
             stopTests();let provider,controller;
-            try{({provider}=modelDraft());if(!modelFields.testText.value.trim())throw Error('Nhập nội dung thử');if(provider.kind==='tts'&&(enabled||active))throw Error('Tắt TTS trước khi nghe thử');controller=new AbortController();testController=controller;testButton.disabled=true;statusLine.textContent='Đang kiểm tra cấu hình trong form…';diagnostics.textContent=JSON.stringify(serviceRequestPreview(provider,provider.kind,modelFields.testText.value),null,2);
+            try{({provider}=modelDraft());if(!modelFields.testText.value.trim())throw Error('Nhập nội dung thử');if(provider.kind==='tts'&&(enabled||active))throw Error('Tắt TTS trước khi nghe thử');controller=new AbortController();testController=controller;testButton.disabled=true;statusLine.textContent='Đang kiểm tra cấu hình trong form…';diagnostics.textContent=['edge','speech'].includes(provider.type)?'':JSON.stringify(serviceRequestPreview(provider,provider.kind,modelFields.testText.value),null,2);
+                if(provider.type==='speech'){startSystemVoicePreview(provider,modelFields.testText.value,message=>{if(testController===controller){statusLine.textContent=message;if(!message.startsWith('Đang'))stopTests();}});return;}
                 if(provider.kind==='tts'){
-                    const blob=await requestServiceAudio(provider,modelFields.testText.value,controller.signal);if(controller.signal.aborted||testController!==controller)return;
+                    const blob=await ttsProviderAudio(provider,modelFields.testText.value,controller.signal);if(controller.signal.aborted||testController!==controller)return;
                     testUrl=URL.createObjectURL(blob);const audio=new Audio(testUrl);testAudio=audio;audio.volume=typeof ttsVolume==='number'?ttsVolume:1;
                     audio.onended=()=>{if(testController!==controller||testAudio!==audio||controller.signal.aborted)return;stopTests();statusLine.textContent='Nghe thử hoàn tất';};
                     audio.onerror=()=>{if(testController!==controller||testAudio!==audio||controller.signal.aborted)return;stopTests();statusLine.textContent='Không phát được audio; kiểm tra định dạng hoặc parser';};

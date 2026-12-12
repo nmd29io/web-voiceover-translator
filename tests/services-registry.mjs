@@ -18,7 +18,7 @@ function registry(initial={},withTransport=false){
 
 test('first load groups built-in Index models under one editable service',()=>{
     const app=registry(),services=app.json('serviceRecords()');
-    assert.deepEqual(services.map(s=>s.id),['builtin:index','builtin:stv']);
+    assert.deepEqual(services.map(s=>s.id),['builtin:index','builtin:stv','builtin:edge','builtin:speech']);
     assert.deepEqual(services[0].models.map(m=>m.id),['index','index9']);
     assert.equal(app.json('serviceProviderFor("index9")').model,'Index-Translate-9B');
     app.evaluate('const edited=serviceRecords();edited[0].endpoint="https://api.example/translate";edited[0].models[0].model="replacement";saveServiceRecords(edited)');
@@ -49,7 +49,7 @@ test('migration preserves existing provider IDs, credentials, voice and request 
 test('one malformed legacy provider cannot erase valid migrated models or built-ins',()=>{
     const old=[{id:'tts:broken',name:'Broken JSON',endpoint:'https://tts.example',type:'http',template:'{broken',apiKey:'keep-for-recovery'},{id:'tts:good',name:'Working',endpoint:'https://good.example/v1',model:'speech',voice:'voice',type:'openai',apiKey:'preserved-key'}];
     const app=registry({'wv-tts-providers-v1':old});
-    assert.deepEqual(app.json('serviceProviders().map(p=>p.id)'),['index','index9','stv','tts:good']);
+    assert.deepEqual(app.json('serviceProviders().map(p=>p.id)'),['index','index9','stv','edge','system','tts:good']);
     assert.equal(app.json('serviceProviderFor("tts:good")').apiKey,'preserved-key');
     assert.deepEqual(app.storage.get('wv-tts-providers-v1'),old,'malformed legacy data remains intact for recovery');
     assert.match(app.evaluate('serviceRegistryIssue'),/^1 mục cấu hình cũ/);
@@ -118,4 +118,13 @@ test('translation routing never resurrects removed defaults or uses STV for inco
     assert.deepEqual(app.json('routeProviders("stv","index9",false)'),[]);
     app.evaluate('saveServiceRecords([])');
     assert.deepEqual(app.json('routeProviders("index","stv",true)'),[]);
+});
+
+test('native TTS providers migrate once without resurrecting deleted services',()=>{
+    const app=registry({'wv-services-v2':{version:2,services:[]}});
+    assert.deepEqual(app.json('serviceProviders("tts").map(p=>p.id)'),['edge','system']);
+    assert.equal(app.json('serviceProviderFor("system")').endpoint,'');
+    app.evaluate('saveServiceRecords([])');
+    const reloaded=registry(Object.fromEntries(app.storage));
+    assert.deepEqual(reloaded.json('serviceRecords()'),[]);
 });

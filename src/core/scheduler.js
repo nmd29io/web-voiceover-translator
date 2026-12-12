@@ -1,3 +1,4 @@
+    let ttsCueFallbacks=new WeakSet();
     function tick() {
         if(!video||!verified||verified.key!==videoKey()){restoreNativeCaptions();return;}
         const t=video.currentTime,now=performance.now();
@@ -40,22 +41,26 @@
             if(!translated){translate(c,bufferConfig.batchMax);if(syncAwaitCue(c,'bản dịch',t))return;cursor++;skippedLate++;syncClearRecovery();wake();return;}
             speechText=translated;
         }
-        if(edgeEnabled()){
-            const cached=audioCache.get(audioKey(c,speechText));if(cached){playCached(c,cached,t);return;}
-            requestAudio(c,speechText);if(!c.audioWaited){c.audioWaited=true;audioUnderruns++;}
-            if(syncAwaitCue(c,'audio',t))return;
-            if(!$('speechFallback').checked||!systemSpeechAvailable()){cursor++;skippedLate++;syncClearRecovery();wake();return;}
+        const primary=ttsPrimary(),backup=ttsFallback();let provider=ttsCueFallbacks.has(c)?backup:primary;
+        while(provider&&ttsIsAudio(provider)){
+            const key=audioKey(c,speechText,provider),cached=audioCache.get(key);if(cached){playCached(c,cached,t);return;}
+            requestAudio(c,speechText,provider);if(!c.audioWaited){c.audioWaited=true;audioUnderruns++;}
+            const failed=audioFailures.has(key)||(provider.type==='edge'&&Date.now()<edgeCooldownUntil);
+            if(!failed&&syncAwaitCue(c,'audio',t))return;
+            if(provider.id!==primary?.id||!backup){provider=null;break;}
+            ttsCueFallbacks.add(c);provider=backup;
         }
-        const v=voices.find(v=>v.voiceURI===$('voices').value);
-        if(!systemSpeechAvailable()){
-            if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent='Web Speech không khả dụng';
+        if(provider?.type==='speech'&&!systemSpeechAvailable()&&provider.id===primary?.id&&backup){ttsCueFallbacks.add(c);wake();return;}
+        if(provider?.type!=='speech'||!systemSpeechAvailable()){
+            if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent='Không có TTS khả dụng';
             cursor++;skippedLate++;syncClearRecovery();return;
         }
+        const v=ttsSystemVoice(provider);
         if($('translate').checked){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}
         cursor++;active=c;const u=new pageWindow.SpeechSynthesisUtterance(speechText);utterance=u;
         if(v)u.voice=v;u.volume=ttsVolume;u.lang=v?.lang||({vi:'vi-VN',zh:'zh-CN',en:'en-US'}[voiceLanguage()]||voiceLanguage());
         const key=v?.voiceURI||'default:'+u.lang,n=units(speechText),cps=speedByVoice.get(key)||(/zh/i.test(u.lang)?4.5:12),duration=n/cps;
-        const plan=adaptVideo(c,t,duration);u.rate=plan.targetSpeech;syncBeginSpeech(c,t,duration,u.rate);lastAudioProvider=speechEngineLabel();
+        const plan=adaptVideo(c,t,duration);u.rate=plan.targetSpeech;syncBeginSpeech(c,t,duration,u.rate);lastAudioProvider=provider.name;
         let started=0,pausedAt=0,pausedTotal=0;speechDeadline=now+Math.max(10000,duration/u.rate*2000+5000);
         u.onstart=()=>{
             if(utterance!==u)return;started=performance.now();speechDeadline=started+Math.max(10000,duration/u.rate*2000+5000);
@@ -68,6 +73,7 @@
             if(utterance!==u)return;const elapsed=(performance.now()-started-pausedTotal)/1000;
             if(!error&&started&&elapsed>.2&&!pausedAt){const measured=n/elapsed/u.rate;speedByVoice.set(key,.8*cps+.2*clamp(measured,1,40));if(speedByVoice.size>100)speedByVoice.delete(speedByVoice.keys().next().value);}
             if(error)errors++;else completed++;utterance=null;active=null;speechDeadline=0;syncFinishSpeech();
+            if(error&&!started&&['synthesis-failed','synthesis-unavailable','voice-unavailable','language-unavailable','audio-busy','network','not-allowed'].includes(error)&&provider.id===primary?.id&&backup&&!ttsCueFallbacks.has(c)&&sentences[cursor-1]===c&&video.currentTime<syncCueWindow(c,cursor-1).deadline-.05){ttsCueFallbacks.add(c);cursor--;}
             if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();
         }
         u.onend=()=>finish();u.onerror=e=>finish(e.error);try{beginSpeechDucking();synth.resume();synth.speak(u);}catch(e){finish(e.message);}
