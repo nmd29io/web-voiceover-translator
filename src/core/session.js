@@ -49,13 +49,13 @@
         }catch(e){if(current()){const error='API phụ đề: '+serviceRedact(e.message,p);subtitleApiCache={signature,track:null,error};status(error);}return null;}
         finally{if(subtitleApiController===ctrl)subtitleApiController=null;}
     }
-    function refreshSubtitleApiOptions(){
+    function refreshSubtitleApiOptions(change){
         const select=$('wvSubtitleProvider');if(!select)return;
         let selected=select.value;if(!select.options.length)try{selected=localStorage.getItem('wv-subtitle-api')||'';}catch{}
         const models=serviceProviders('subtitle').filter(p=>p.requests?.subtitle);
         select.replaceChildren(new Option('Không dùng',''),...models.map(p=>new Option(p.displayName,p.id)));
         select.value=models.some(p=>p.id===selected)?selected:'';
-        if(selected!==select.value||subtitleApiCache||subtitleApiController){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
+        if(selected!==select.value||(!change||change.changed.has(selected))&&(subtitleApiCache||subtitleApiController)){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
     }
     function trackLanguage(t){return t?.overrideLang||t?.detectedLang||normalizeLanguage(t?.lan);}
     function trackLabel(t,i){const lang=trackLanguage(t),name=t.lan_doc||'Phụ đề '+(i+1);return name+' · '+languageName(lang)+' ('+lang+')'+(t.source?' · '+t.source:'');}

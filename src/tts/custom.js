@@ -139,7 +139,11 @@
         for(const id of ['voices','edgeVoice','sourceLanguage','targetLanguage'])$(id)?.addEventListener('change',stopTest);
         root.addEventListener('wv-ui-change',event=>{if(!event.detail?.open||event.detail.page!=='engine')stopTest();});
         document.addEventListener('freeze',stopTest);
-        onServiceRegistryChange(routingChanged);
+        onServiceRegistryChange(change=>{
+            const before=[engine.value,fallback.value];options();persist();
+            if(!change||before.some((id,i)=>change.changed.has(id)||id!==[engine.value,fallback.value][i])){routingChanged();return;}
+            refreshTtsVoiceUI();
+        });
         const catalogs=new Map(),pendingCatalogs=new Map();
         const languageNote=make('small');engine.before(languageNote);
         const geminiVoices='Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat'.split(' ');

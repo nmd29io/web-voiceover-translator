@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const layout=await readFile(new URL('../src/ui/control-layout.js',import.meta.url),'utf8');
 const manager=await readFile(new URL('../src/ui/service-manager.js',import.meta.url),'utf8');
 test('service form back returns to list before navigating to parent',()=>{
-    const calls=[],wrap={},ctx=vm.createContext({wrap,selectedService:'',activeFormActions:{},closeForms:()=>{calls.push('form');ctx.activeFormActions=null;},statusLine:{},choice:null,page:'services',parentPages:new Map([['services','advanced']]),show:id=>calls.push(id),close:()=>calls.push('close'),$:()=>wrap});
+    const calls=[],wrap={},ctx=vm.createContext({wrap,selectedService:'',activeFormActions:{},editor:{value:''},keys:{value:''},originalText:'',originalKeys:'',closeForms:()=>{calls.push('form');ctx.activeFormActions=null;},statusLine:{},choice:null,page:'services',parentPages:new Map([['services','advanced']]),show:id=>calls.push(id),close:()=>calls.push('close'),$:()=>wrap});
     const back=layout.split('\n').find(line=>line.includes('function navigateBack()'));
     const closeForm=manager.split('\n').find(line=>line.includes('wrap.closeActiveForm='));
     vm.runInContext(closeForm+'\n'+back,ctx);
@@ -24,4 +24,13 @@ test('service settings use one config editor instead of a field for every settin
     assert.ok(manager.includes('Lưu config'));
     assert.ok(!manager.includes('modelFields'));
     assert.ok(!manager.includes('serviceFields'));
+});
+
+
+test('editor wraps text, hides credentials and releases test drafts on close',()=>{
+    assert.ok(manager.includes("editor.wrap='soft'"));
+    assert.ok(manager.includes('keysLabel.hidden=true'));
+    assert.ok(manager.includes('serviceConfigShareText(editor.value'));
+    assert.ok(manager.includes("testRecord=null;draftDirty=true"));
+    assert.ok(!manager.includes("routeSignature=editor.value"));
 });

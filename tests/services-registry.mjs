@@ -222,3 +222,30 @@ test('config editor accepts presets and rejects invalid JSON, unknown fields and
     assert.throws(()=>app.evaluate('const previous=serviceRecords()[0];const config=serviceConfigObject(previous);config.models[0].kind="tts";serviceConfigDraft(JSON.stringify(config),previous,[])'),/không đổi kind/);
     assert.equal(app.json('serviceConfigDraft(serviceConfigText(serviceConfigTemplate("subtitle")),null,[]).models[0].requests.subtitle').responsePath,'data.cues');
 });
+
+
+test('config validation rejects silently coerced numbers and missing credentials',()=>{
+    const app=registry();
+    assert.throws(()=>app.evaluate('serviceConfigDraft(serviceConfigText(serviceConfigTemplate("gemini")),null,[])'),/API key/);
+    assert.throws(()=>app.evaluate('const c=serviceConfigObject(serviceConfigTemplate("http"));c.models[0].limits={concurrency:0};serviceConfigDraft(JSON.stringify(c),null,[])'),/concurrency/);
+    assert.throws(()=>app.evaluate('const c2=serviceConfigObject(serviceConfigTemplate("http"));c2.keyRequired="false";serviceConfigDraft(JSON.stringify(c2),null,[])'),/true hoặc false/);
+});
+
+test('model-only edits preserve unaffected connection and route revisions',()=>{
+    const app=registry();
+    app.evaluate('let changed;onServiceRegistryChange(event=>changed=[...event.changed]);const before=serviceRecords()[0];const config=serviceConfigObject(before);config.models[0].name="Edited";const edited=serviceConfigDraft(JSON.stringify(config),before,[]);saveServiceRecords(serviceRecords().map(s=>s.id===edited.id?edited:s))');
+    assert.deepEqual(app.json('changed.sort()'),['index','index::image']);
+    assert.equal(app.evaluate('edited.revision===before.revision'),true);
+    assert.equal(app.evaluate('edited.models[1].revision===before.models[1].revision'),true);
+    assert.equal(app.evaluate('edited.models[0].revision!==before.models[0].revision'),true);
+});
+
+test('copied config regenerates model IDs only when creating a new service and masks recognized secrets',()=>{
+    const app=registry();
+    const ids=app.json('serviceConfigDraft(serviceConfigText(serviceRecords()[0]),null,[]).models.map(m=>m.id)');
+    assert.ok(ids.every(id=>!['index','index9'].includes(id)));
+    app.context.raw=JSON.stringify({name:'test',headers:{Authorization:'Bearer literal-secret','X-API-Key':'hardcoded',Other:'Bearer {{apiKey}}'},endpoint:'https://api.example?token=abc',models:[{template:{token:'foo',text:'{{text}}'}}]});
+    const copy=app.json('JSON.parse(serviceConfigShareText(raw,[]))');
+    assert.equal(copy.headers.Authorization,'[redacted]');assert.equal(copy.headers['X-API-Key'],'[redacted]');
+    assert.equal(copy.headers.Other,'Bearer {{apiKey}}');assert.equal(copy.models[0].template.token,'[redacted]');assert.match(copy.endpoint,/redacted/);
+});
