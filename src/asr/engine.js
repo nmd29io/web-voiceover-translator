@@ -16,9 +16,9 @@
         if(p.requests?.asr?.bodyType==='json'){const bytes=new Uint8Array(await blob.arrayBuffer());let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));context.audioBase64=btoa(str);}
         asrCheck(signal);return context;
     }
-    async function asrRequestSegment(p,blob,from,to,signal){
+    async function asrRequestSegment(p,blob,from,to,signal,report){
         const context=await asrAudioContext(p,blob,signal);
-        const result=await requestServiceData(p,'asr',context,signal);asrCheck(signal);return asrTimestampCues(result,from,to,p.requests?.asr?.timeUnit);
+        const result=await requestAsrResult(p,context,signal,report);asrCheck(signal);return asrTimestampCues(result,from,to,p.polling?p.requests?.status?.timeUnit:p.requests?.asr?.timeUnit);
     }
     // VAD only selects boundaries: never discard audio or compress its timeline.
     const asrVadVersion='silero-v5-ort-1.20.1-boundary-v1';
@@ -80,7 +80,7 @@
         const chunks=plan||asrPlanChunks(pcm.length,chunk),total=chunks.length,cues=checkpoint?.cues?.slice()||[];
         for(let i=checkpoint?.next||0;i<total;i++){
             asrCheck(signal);const {from,to}=chunks[i],blob=asrWav(pcm.subarray(from,to));let result,lastError;
-            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));}}
-            if(!result)throw lastError||Error('Chưa chọn model ASR');cues.push(...result);await save({next:i+1,cues});
+            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal,report);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));}}
+            if(!result)throw lastError||Error('Chưa chọn model ASR');for(const cue of result)cues.push({...cue,id:cues.length});await save({next:i+1,cues});
         }return cues;
     }

@@ -12,7 +12,7 @@ function runtime(respond){
     const calls=[];let aborts=0;
     const sandbox={URL,URLSearchParams,Blob,FormData,ArrayBuffer,Uint8Array,DataView,TextDecoder,atob,setTimeout,clearTimeout,performance,AbortController,
         GM_xmlhttpRequest(options){calls.push(options);queueMicrotask(()=>respond?.(options,calls.length));return {abort(){aborts++;options.onabort?.();}};}};
-    vm.createContext(sandbox);vm.runInContext(source+'\nglobalThis.api={requestServiceAudio,requestServiceText,requestServiceTextCallback,serviceRequestPreview,serviceBuildRequest,servicePcmWav,serviceAudioBlob,serviceRedact,requestServiceData,serviceSubtitleCues};',sandbox);
+    vm.createContext(sandbox);vm.runInContext(source+'\nglobalThis.api={requestServiceAudio,requestServiceText,requestServiceTextCallback,serviceRequestPreview,serviceBuildRequest,servicePcmWav,serviceAudioBlob,serviceRedact,requestServiceData,requestAsrResult,serviceSubtitleCues};',sandbox);
     return {api:sandbox.api,calls,get aborts(){return aborts;}};
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
@@ -239,4 +239,23 @@ test('ASR JSON templates substitute numeric suffixes in nested and embedded audi
     assert.equal(preview.body.nested[0].data,'[audio base64]');
     assert.equal(preview.body.nested[0].url,'data:audio/mpeg;base64,[audio base64]');
     assert.ok(!JSON.stringify(preview).includes(context.audioBase64));
+});
+
+test('ASR async job polls configured status and returns timestamped result',async()=>{
+ const r=runtime((o,n)=>o.onload(jsonResponse(n===1?{ok:true,job_id:'abc/123'}:n===2?{state:'running'}:{state:'done',data:{cues:[{start:0,end:1,text:'hello'}]}})));
+ const p=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr',bodyType:'multipart',responsePath:'job_id'},status:{path:'/jobs/{{jobId}}',method:'GET',responseType:'json'}},polling:{jobIdPath:'job_id',statePath:'state',resultPath:'data.cues',doneValues:['done'],errorValues:['failed'],intervalMs:1,timeoutMs:2000}});
+ const data=await r.api.requestAsrResult(p,{audioFile:new Blob(['test'],{type:'audio/wav'})});
+ assert.equal(data[0].text,'hello');assert.equal(r.calls.length,3);assert.equal(r.calls[1].url,'https://api.example.com/jobs/abc%2F123');assert.equal(r.calls[1].data,undefined);
+});
+test('ASR job without polling config gives a clear error',async()=>{
+ const r=runtime(o=>o.onload(jsonResponse({job_id:'abc'})));
+ const p=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr',responsePath:'job_id'}}});
+ await assert.rejects(r.api.requestAsrResult(p,{audioFile:new Blob(['test'])}),/polling/);
+});
+test('ASR polling stops on failure and timeout',async()=>{
+ const base=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr'},status:{path:'/jobs/{{jobId}}',method:'GET'}},polling:{jobIdPath:'job_id',statePath:'state',resultPath:'data',doneValues:['done'],errorValues:['failed'],intervalMs:1,timeoutMs:2000}});
+ const context={audioFile:new Blob(['test'])},r=runtime((o,n)=>o.onload(jsonResponse(n===1?{job_id:'abc'}:{state:'failed'})));
+ await assert.rejects(r.api.requestAsrResult(base,context),/thất bại/);
+ const t=runtime((o,n)=>o.onload(jsonResponse(n===1?{job_id:'abc'}:{state:'running'})));
+ await assert.rejects(t.api.requestAsrResult({...base,polling:{...base.polling,timeoutMs:25}},context),/Hết thời gian/);
 });

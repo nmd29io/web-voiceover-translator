@@ -38,6 +38,16 @@
         model.capabilities=[...new Set([kind,...(Array.isArray(source.capabilities)?source.capabilities:[])])];
         if(model.capabilities.some(c=>!serviceAllowedCapabilities(type).includes(c)))throw Error('Khả năng không tương thích với preset');
         model.requests=normalizeServiceRequests(source.requests,type);
+        if(source.polling!=null){
+            const q=source.polling;
+            if(!q||typeof q!=='object'||Array.isArray(q)||!model.requests.asr||!model.requests.status||!model.requests.status.path)throw Error('Polling ASR cần requests.asr và requests.status.path');
+            const path=k=>{const s=String(q[k]||'').trim();if(s&&!/^\$?\.?[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+|\[\d+\])*$/.test(s))throw Error('Polling path không hợp lệ: '+k);return s;};
+            const values=k=>{if(!Array.isArray(q[k])||!q[k].length||q[k].some(x=>typeof x!=='string'&&!Number.isFinite(x)&&typeof x!=='boolean'))throw Error('Polling cần '+k);return q[k].map(String);};
+            const jobIdPath=path('jobIdPath')||'job_id',statePath=path('statePath'),resultPath=path('resultPath');
+            if(!statePath)throw Error('Polling cần statePath');
+            model.polling={jobIdPath,statePath,resultPath,doneValues:values('doneValues'),errorValues:values('errorValues'),intervalMs:serviceNumber(q.intervalMs,2000,250,30000),timeoutMs:serviceNumber(q.timeoutMs,180000,1000,1800000)};
+            if(model.polling.doneValues.some(x=>model.polling.errorValues.includes(x)))throw Error('Polling done/error trùng nhau');
+        }
         return model;
     }
     function normalizeServiceRecord(source){
@@ -125,6 +135,7 @@
                 for(const [key,value] of Object.entries(v))if(value&&!(key==='timeUnit'&&value==='s'))requests[k][key]=key==='template'?json(value):value;
             }
             if(Object.keys(requests).length)a.requests=requests;
+            if(m.polling)a.polling=serviceClone(m.polling);
             return a;
         });
         return result;
@@ -154,7 +165,7 @@
         const oldModels=new Map((previous?.models||[]).map(m=>[m.id,m]));
         const models=source.models.map((m,i)=>{
             const label='Model '+(i+1);
-            fields(m,['id','name','kind','model','capabilities','voice','format','template','responseType','responsePath','audioMime','sampleRate','channels','prompts','limits','supportsReasoning','reasoning','requests'],label);
+            fields(m,['id','name','kind','model','capabilities','voice','format','template','responseType','responsePath','audioMime','sampleRate','channels','prompts','limits','supportsReasoning','reasoning','requests','polling'],label);
             if(m.id!==undefined&&(typeof m.id!=='string'||!m.id.trim()))throw Error(label+': id không hợp lệ');
             if(typeof m.name!=='string'||!m.name.trim())throw Error(label+': thiếu name');
             if(!serviceCapabilities.includes(m.kind))throw Error(label+': kind không hợp lệ');
@@ -171,6 +182,7 @@
                 if(!['http','openai','gemini'].includes(type)&&Object.keys(m.requests).length)throw Error(label+': preset này không hỗ trợ request tùy chỉnh');
                 for(const [k,v] of Object.entries(m.requests)){const at=label+'.requests.'+k;fields(v,['path','method','template','responseType','responsePath','timeUnit','bodyType'],at);stringFields(v,['path','method','responseType','responsePath','timeUnit','bodyType'],at);if(v.timeUnit!==undefined&&!['s','ms'].includes(v.timeUnit))throw Error(at+'.timeUnit phải là s hoặc ms');}
             }
+            if(m.polling!==undefined){const at=label+'.polling';fields(m.polling,['jobIdPath','statePath','resultPath','doneValues','errorValues','intervalMs','timeoutMs'],at);stringFields(m.polling,['jobIdPath','statePath','resultPath'],at);range(m.polling,'intervalMs',250,30000,at);range(m.polling,'timeoutMs',1000,1800000,at);}
             if(m.format!==undefined&&!['auto','mp3','wav','opus','pcm','aac','flac'].includes(m.format))throw Error(label+': format không hợp lệ');
             if(m.responseType!==undefined&&!['auto','json','text','binary','base64','url','pcm','srt','vtt'].includes(m.responseType))throw Error(label+': responseType không hợp lệ');
             const caps=[m.kind,...(m.capabilities||[])];

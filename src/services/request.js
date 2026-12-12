@@ -153,4 +153,42 @@
             return result;
         });
     }
+    function serviceJobDelay(ms,signal){
+        return new Promise((resolve,reject)=>{if(signal?.aborted)return reject(serviceAbortError());let timer;
+            const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(serviceAbortError());};
+            timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},ms);signal?.addEventListener('abort',abort,{once:true});
+        });
+    }
+    async function requestAsrResult(p,context,signal,report=()=>{}){
+        const q=p.polling;
+        if(!q){
+            const raw=await requestServiceData(p,'asr',context,signal,{rawResponse:true});
+            if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&raw.job_id!=null)throw Error('ASR đã trả job_id; cần cấu hình requests.status và polling để lấy phụ đề');
+            const path=p.requests?.asr?.responsePath;
+            const data=path?servicePath(raw,path):raw?.segments??raw;
+            if(data===undefined)throw Error('Không tìm thấy dữ liệu ASR theo responsePath');
+            return data;
+        }
+        if(signal?.aborted)throw serviceAbortError();
+        const ctrl=new AbortController(),abort=()=>ctrl.abort();signal?.addEventListener('abort',abort,{once:true});
+        let timedOut=false;const timer=setTimeout(()=>{timedOut=true;ctrl.abort();},q.timeoutMs);
+        try{
+            const raw=await requestServiceData(p,'asr',context,ctrl.signal,{rawResponse:true}),id=servicePath(raw,q.jobIdPath);
+            if(!['string','number'].includes(typeof id)||!String(id).trim()||String(id).length>512)throw Error('ASR không trả job ID hợp lệ');
+            report('ASR đã nhận job; đang lấy phụ đề…');
+            while(true){
+                await serviceJobDelay(q.intervalMs,ctrl.signal);
+                const status=await requestServiceData(p,'status',{jobId:String(id)},ctrl.signal,{rawResponse:true}),state=servicePath(status,q.statePath);
+                if(state===undefined||state===null||typeof state==='object')throw Error('Không tìm thấy trạng thái job theo statePath');
+                if(q.errorValues.includes(String(state)))throw Error('Job ASR thất bại: '+serviceRedact(String(status?.message||status?.error||state),p));
+                if(q.doneValues.includes(String(state))){
+                    const data=servicePath(status,q.resultPath||p.requests.status.responsePath||'');
+                    if(data===undefined||data===null)throw Error('Job hoàn thành nhưng thiếu phụ đề theo resultPath');
+                    return data;
+                }
+                report('ASR đang xử lý · '+serviceRedact(String(state),p).slice(0,80));
+            }
+        }catch(e){if(timedOut)throw Error('Hết thời gian chờ job ASR');throw e;}
+        finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+    }
     function serviceInteractionParts(json){return (json.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]);}
