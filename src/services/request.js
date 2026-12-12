@@ -160,11 +160,11 @@
         });
     }
     async function requestAsrResult(p,context,signal,report=()=>{}){
-        const q=p.polling;
+        const q=p.polling,started=performance.now();
         report('Upload ASR · '+(p.requests?.asr?.bodyType||'multipart'));
         if(!q){
             const raw=await requestServiceData(p,'asr',context,signal,{rawResponse:true});
-            report('Upload ASR: đã nhận phản hồi');
+            report('Upload ASR: đã nhận phản hồi · '+((performance.now()-started)/1000).toFixed(2)+'s');
             if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&raw.job_id!=null){report('Đã nhận job_id · chưa có polling');throw Error('ASR đã trả job_id; cần cấu hình requests.status và polling để lấy phụ đề');}
             const path=p.requests?.asr?.responsePath;
             const data=path?servicePath(raw,path):raw?.segments??raw;
@@ -177,18 +177,18 @@
         try{
             const raw=await requestServiceData(p,'asr',context,ctrl.signal,{rawResponse:true}),id=servicePath(raw,q.jobIdPath);
             if(!['string','number'].includes(typeof id)||!String(id).trim()||String(id).length>512)throw Error('ASR không trả job ID hợp lệ');
-            report('Upload ASR: đã nhận job_id · polling '+q.intervalMs+' ms');
+            const accepted=performance.now();report('Upload ASR: đã nhận job_id · POST '+((accepted-started)/1000).toFixed(2)+'s · polling '+q.intervalMs+' ms');
             while(true){
                 await serviceJobDelay(q.intervalMs,ctrl.signal);
-                const status=await requestServiceData(p,'status',{jobId:String(id)},ctrl.signal,{rawResponse:true}),state=servicePath(status,q.statePath);
+                let status;const pollStart=performance.now();try{status=await requestServiceData(p,'status',{jobId:String(id)},ctrl.signal,{rawResponse:true});}catch(e){if(e.code!=='SERVICE_COOLDOWN'||e.blocked)throw e;await serviceJobDelay(Math.max(250,Math.min(30000,(e.retryAt||Date.now())-Date.now())),ctrl.signal);continue;}const state=servicePath(status,q.statePath);
                 if(state===undefined||state===null||typeof state==='object')throw Error('Không tìm thấy trạng thái job theo statePath');
                 if(q.errorValues.includes(String(state)))throw Error('Job ASR thất bại: '+serviceRedact(String(status?.message||status?.error||state),p));
                 if(q.doneValues.includes(String(state))){
                     const data=servicePath(status,q.resultPath||p.requests.status.responsePath||'');
                     if(data===undefined||data===null)throw Error('Job hoàn thành nhưng thiếu phụ đề theo resultPath');
-                    report('Job ASR hoàn thành · đã nhận dữ liệu phụ đề');return data;
+                    report('Job ASR hoàn thành · polling '+((performance.now()-accepted)/1000).toFixed(2)+'s · tổng '+((performance.now()-started)/1000).toFixed(2)+'s');return data;
                 }
-                report('ASR đang xử lý · '+serviceRedact(String(state),p).slice(0,80));
+                report('ASR đang xử lý · '+serviceRedact(String(state),p).slice(0,80)+' · GET '+((performance.now()-pollStart)/1000).toFixed(2)+'s');
             }
         }catch(e){if(timedOut)throw Error('Hết thời gian chờ job ASR');throw e;}
         finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}

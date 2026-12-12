@@ -74,3 +74,10 @@ test('ASR checkpoint migrates old prefix including silent chunks and sorts spars
  const result=JSON.parse(JSON.stringify(vm.runInContext("(()=>{const plan=asrPlanChunks(16000*90,30),parts=asrRestoreParts(plan,{next:2,cues:[{start:31,end:32,text:'b'}]});parts.set(2,[{start:61,end:62,text:'c'}]);return {size:parts.size,cues:asrPartCues(parts)}})()",ctx)));
  assert.equal(result.size,3);assert.deepEqual(result.cues.map(x=>x.id),['1:0','2:0']);
 });
+
+test('ASR preserves cooldown metadata rather than counting it as transport failure',async()=>{
+ const sandbox=vm.createContext({Blob,ArrayBuffer,DataView,Uint8Array,asrCheck:()=>{},serviceRedact:s=>s,asrRequestResult:()=>{}});
+ const engine=await readFile(new URL('../src/asr/engine.js',import.meta.url),'utf8');vm.runInContext(engine,sandbox);
+ vm.runInContext("asrRequestSegment=async()=>{throw Object.assign(Error('cooldown'),{code:'SERVICE_COOLDOWN',retryAt:12345})}",sandbox);
+ await assert.rejects(vm.runInContext("asrProcessPart(new Float32Array(16),[{from:0,to:16}],0,[{displayName:'test',model:'2b'}],null,()=>{})",sandbox),e=>e.code==='SERVICE_COOLDOWN'&&e.retryAt===12345);
+});

@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.64, dựa trên `61781b2f81b6c1d94fb1a5baf037692dccbadb30` (v0.1.63); ASR Live look-ahead.
+- Nguồn đã kiểm kê: v0.1.65, dựa trên `f10b68332486dc3d275f437de34a27f9b37c4215` (v0.1.64); ASR cooldown/retry.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.64. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.65. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -489,3 +489,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `47a9d6b5d1a5a10316dd55b611ba2947c1b63b5c` | v0.1.62: preset Index Echo 9B từ request/response người dùng xác minh, polling echo.segs, cueFields start/st end/et text/zh, parser dùng chung ASR/subtitle, test config và offset/clamp. Không đổi 57 module. v0.1.61 CI/public đã pass, người dùng xác nhận tải DASH và upload. |
 | 12/12/2026 | `2a16cdc7808154ae27e01a01200ee5c92687989b` | v0.1.63: publish ASR từng đoạn/checkpoint, append track cùng signature không invalidate cache hoặc dừng TTS, không merge qua ranh giới append; Buffer hiển thị giây đã nhận dạng và cue, preview signature theo track revision. ASR vẫn tuần tự toàn file tối đa 600s; chưa có scheduler theo playhead. 57 module không đổi. |
 | 12/12/2026 | `61781b2f81b6c1d94fb1a5baf037692dccbadb30` | v0.1.64: ASR look-ahead 180s, 4 job mục tiêu giới hạn model; dispatcher dùng watchdog hiện có, checkpoint theo part, migrate checkpoint tuần tự, giữ remote job khi tua, retry giới hạn. Prefix append giữ cache; chèn trước prefix dùng loadTrack hiện có (có thể dừng TTS và thay translation key theo context index). Decode toàn file vẫn giới hạn 600s. 57 module không đổi. v0.1.63 CI/publish pass. |
+| 12/12/2026 | `f10b68332486dc3d275f437de34a27f9b37c4215` | v0.1.65: ASR giữ metadata SERVICE_COOLDOWN, không tiêu retry khi circuit đóng, giảm concurrency sau lỗi và tăng sau 3 thành công, polling chờ cooldown nếu đã có job ID, log model ID và thời gian POST/GET/polling. Chưa có Network Waterfall, chưa kiểm thử API thực. |

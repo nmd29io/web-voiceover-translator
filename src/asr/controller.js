@@ -49,7 +49,7 @@
             const primary=serviceProviderFor($('wvAsrPrimary').value),fallback=serviceProviderFor($('wvAsrFallback').value);
             if(primary?.kind!=='asr'||!primary.requests?.asr)throw Error('Chọn model ASR chính');
             const providers=[primary,...(fallback?.kind==='asr'&&fallback.requests?.asr&&fallback.id!==primary.id?[fallback]:[])],chunk=asrChunkSeconds(),vad=asrVadMode();
-            report('Model '+primary.displayName+' · VAD '+vad+' · '+chunk+' giây/đoạn');
+            report('Model '+primary.displayName+' · model '+primary.model+' · VAD '+vad+' · '+chunk+' giây/đoạn');
             report('Đang xác định video…');const info=mediaInfo?.key===key?mediaInfo:await siteAdapter.getMedia(valid);check();
             if(mediaInfo?.key!==key)mediaInfo={...info,key};
             report('Video '+Math.round(info.duration)+' giây');
@@ -70,7 +70,7 @@
             }
             const parts=asrRestoreParts(plan,checkpoint),pending=new Map(),failed=new Map();
             Object.assign(job,{plan,parts,pending});
-            let revision=0,write=Promise.resolve(),idle=false;
+            let revision=0,write=Promise.resolve(),idle=false,adaptiveLimit=asrParallel(),successes=0;
             const publish=()=>{
                 check();const items=asrPartCues(parts);
                 asrGeneratedTrack={uid:'api-asr:'+primary.id,revision:signature+':live:'+Array.from(parts.keys()).sort((a,b)=>a-b).join(',')+':'+(++revision),asrSignature:signature,identity:key,generatedAsr:true,lan:'und',lan_doc:primary.displayName,source:'ASR API',cues:items,plan,done:[...parts.keys()],complete:parts.size===plan.length};
@@ -88,16 +88,20 @@
                 job.pump=()=>{
                     if(settled)return;if(!valid()){onAbort();return;}
                     if(parts.size===plan.length&&!pending.size){finish();return;}
-                    const wanted=asrWindowIndices(plan,video?.currentTime||0,asrAheadSeconds()),limit=Math.min(asrParallel(),...providers.map(p=>Math.max(1,p.limits?.concurrency||2)));
+                    const wanted=asrWindowIndices(plan,video?.currentTime||0,asrAheadSeconds()),health=providers.map(serviceHealthStatus),available=health.some(h=>h.available),limit=Math.min(asrParallel(),adaptiveLimit,...providers.map(p=>Math.max(1,p.limits?.concurrency||2)));
+                    if(!available){if(!idle){idle=true;report('ASR chờ dịch vụ · '+health.map(h=>h.label).join(' / '));}return;}
                     // Keep accepted remote jobs alive when seeking: cancelling HTTP does not cancel server compute.
                     for(const index of wanted){
                         if(pending.size>=limit)break;
                         if(parts.has(index)||pending.has(index)||(failed.get(index)?.until||0)>Date.now())continue;
                         if((failed.get(index)?.count||0)>=3)continue;
                         idle=false;
-                        const task=asrProcessPart(pcm,plan,index,providers,signal,report).then(async cues=>{check();parts.set(index,cues);failed.delete(index);publish();await save();}).catch(error=>{
+                        const task=asrProcessPart(pcm,plan,index,providers,signal,report).then(async cues=>{check();parts.set(index,cues);failed.delete(index);if(++successes>=3){successes=0;adaptiveLimit=Math.min(asrParallel(),adaptiveLimit+1);}publish();await save();}).catch(error=>{
                             if(!valid())return;
-                            const count=(failed.get(index)?.count||0)+1;failed.set(index,{count,until:Date.now()+Math.min(60000,5000*count)});
+                            const previous=failed.get(index)?.count||0;
+                            if(error.code==='SERVICE_COOLDOWN'){failed.set(index,{count:previous,until:Math.max(Date.now()+1000,error.retryAt??Date.now()+1000)});report('Đoạn '+(index+1)+' chờ dịch vụ; giữ retry '+previous+'/3');return;}
+                            successes=0;adaptiveLimit=Math.max(1,Math.floor(adaptiveLimit/2));report('ASR giảm song song còn '+adaptiveLimit);
+                            const count=previous+1;failed.set(index,{count,until:Date.now()+Math.min(60000,5000*count)});
                             report('Đoạn '+(index+1)+' lỗi '+count+'/3: '+serviceRedact(error.message||String(error),primary));
                         }).finally(()=>{pending.delete(index);if(valid())asrDispatch(job);});
                         pending.set(index,task);

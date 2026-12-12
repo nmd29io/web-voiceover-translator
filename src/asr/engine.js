@@ -96,9 +96,9 @@
         return [...parts].sort((a,b)=>a[0]-b[0]).flatMap(([index,cues])=>cues.map((c,i)=>({...c,id:index+':'+i})));
     }
     async function asrProcessPart(pcm,plan,index,providers,signal,report){
-        const {from,to}=plan[index],blob=asrWav(pcm.subarray(from,to));let error;
-        for(const p of providers){asrCheck(signal);try{report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName);return await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text));}catch(e){asrCheck(signal);error=Error(serviceRedact(e.message||String(e),p));report('Lỗi đoạn '+(index+1)+' · '+error.message);}}
-        throw error||Error('Chưa chọn model ASR');
+        const {from,to}=plan[index],blob=asrWav(pcm.subarray(from,to));let error,deferred;
+        for(const p of providers){asrCheck(signal);try{report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName+' · model '+p.model);return await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text));}catch(e){asrCheck(signal);const safe=Object.assign(Error(serviceRedact(e.message||String(e),p)),{code:e.code,retryAt:e.retryAt,blocked:e.blocked,status:e.status});if(e.code==='SERVICE_COOLDOWN'){if(!deferred||(safe.retryAt??Infinity)<(deferred.retryAt??Infinity))deferred=safe;report('Hoãn đoạn '+(index+1)+' · '+safe.message);}else{error=safe;report('Lỗi đoạn '+(index+1)+' · '+error.message);}}}
+        throw error||deferred||Error('Chưa chọn model ASR');
     }
     // One dispatcher, woken by the existing runtime and request completions.
     function asrDispatch(job){
