@@ -15,14 +15,14 @@
     }
     function serviceUrl(value){const u=new URL(String(value).trim());if(u.username||u.password||u.hash)throw Error('URL không được chứa tài khoản hoặc fragment');if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))throw Error('Dùng HTTPS hoặc HTTP localhost');return u;}
     function serviceTemplate(value,vars){
-        if(typeof value==='string'){const token=value.match(/^\{\{([A-Za-z]+)\}\}$/);if(token&&Object.hasOwn(vars,token[1]))return vars[token[1]];return value.replace(/\{\{([A-Za-z]+)\}\}/g,(all,key)=>Object.hasOwn(vars,key)?String(vars[key]):all);}
+        if(typeof value==='string'){const token=value.match(/^\{\{([A-Za-z][A-Za-z0-9]*)\}\}$/);if(token&&Object.hasOwn(vars,token[1]))return vars[token[1]];return value.replace(/\{\{([A-Za-z][A-Za-z0-9]*)\}\}/g,(all,key)=>Object.hasOwn(vars,key)?String(vars[key]):all);}
         if(Array.isArray(value))return value.map(x=>serviceTemplate(x,vars));
         if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,serviceTemplate(v,vars)]));return value;
     }
     function serviceJson(value,label){if(typeof value==='string'){try{return JSON.parse(value);}catch{throw Error(label+' không phải JSON hợp lệ');}}return value;}
     function serviceEndpoint(p,kind,vars={}){
         const raw=String(p.endpoint||'').trim();if(!raw)throw Error('Chưa nhập API endpoint');
-        const interpolated=raw.replace(/\{\{([A-Za-z]+)\}\}/g,(all,k)=>Object.hasOwn(vars,k)?encodeURIComponent(String(vars[k]??'')):all);
+        const interpolated=raw.replace(/\{\{([A-Za-z][A-Za-z0-9]*)\}\}/g,(all,k)=>Object.hasOwn(vars,k)?encodeURIComponent(String(vars[k]??'')):all);
         const u=serviceUrl(interpolated),type=p.type||'openai';
         let path=u.pathname.replace(/\/+$/,'');
         if(type==='openai'){

@@ -226,3 +226,17 @@ test('manual status test can return complete JSON without changing configured re
     assert.equal(await r.api.requestServiceData(p,'status',{jobId:'abc'}),'hello');
     assert.equal((await r.api.requestServiceData(p,'status',{jobId:'abc'},undefined,{rawResponse:true})).state,'done');
 });
+
+test('ASR JSON templates substitute numeric suffixes in nested and embedded audio variables',()=>{
+    const r=runtime(),context={audioFile:new Blob(['test'],{type:'audio/mpeg'}),audioBase64:'dGVzdA=='};
+    const p=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr',bodyType:'json',template:'{"nested":[{"data":"{{audioBase64}}","url":"data:audio/mpeg;base64,{{audioBase64}}","model":"{{model}}","unknown":"{{unknown2}}"}]}'}}});
+    const req=r.api.serviceBuildRequest(p,'asr','','key',context),body=JSON.parse(req.data);
+    assert.equal(body.nested[0].data,context.audioBase64);
+    assert.equal(body.nested[0].url,'data:audio/mpeg;base64,'+context.audioBase64);
+    assert.equal(body.nested[0].model,p.model);
+    assert.equal(body.nested[0].unknown,'{{unknown2}}');
+    const preview=r.api.serviceRequestPreview(p,'asr','',context);
+    assert.equal(preview.body.nested[0].data,'[audio base64]');
+    assert.equal(preview.body.nested[0].url,'data:audio/mpeg;base64,[audio base64]');
+    assert.ok(!JSON.stringify(preview).includes(context.audioBase64));
+});
