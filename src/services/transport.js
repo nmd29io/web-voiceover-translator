@@ -23,7 +23,7 @@
     function serviceJson(value,label){if(typeof value==='string'){try{return JSON.parse(value);}catch{throw Error(label+' không phải JSON hợp lệ');}}return value;}
     function serviceEndpoint(p,kind,vars={}){
         const raw=String(p.endpoint||'').trim();if(!raw)throw Error('Chưa nhập API endpoint');
-        const interpolated=raw.replace(/\{\{(model|apiKey|language|text|voice|speed|format|prompt)\}\}/g,(_,k)=>encodeURIComponent(String(vars[k]??p[k]??'')));
+        const interpolated=raw.replace(/\{\{([A-Za-z]+)\}\}/g,(all,k)=>Object.hasOwn(vars,k)?encodeURIComponent(String(vars[k]??'')):all);
         const u=serviceUrl(interpolated),type=p.type||'openai';
         let path=u.pathname.replace(/\/+$/,'');
         if(type==='openai'){
@@ -40,19 +40,39 @@
     }
     function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
     function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
-    function serviceBuildRequest(p,kind,text,key=''){
-        if(p.type==='android'){
-            if(kind!=='tts'||! /^[a-f0-9]{64}$/.test(key))throw Error('Android TTS Bridge cần token hợp lệ');
-            const url='http://127.0.0.1:8765/tts',body={text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p)};
-            return {url,endpoint:url,method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},data:JSON.stringify(body),body,kind,responseType:'binary',responsePath:''};
-        }
+    function serviceBuildRequest(p,kind,text,key='',context={}){
+        const android=p.type==='android',aux=['voices','models','status'].includes(kind),extra=!['translation','tts'].includes(kind),spec=p.requests?.[kind];
+        if(android){
+            if(!['tts','voices'].includes(kind)||! /^[a-f0-9]{64}$/.test(key))throw Error('Android TTS Bridge cần token hợp lệ');
+            p={...p,endpoint:'http://127.0.0.1:8765/'+(kind==='voices'?'voices':'tts'),method:kind==='voices'?'GET':'POST',headers:'',proxy:'',template:'',responseType:kind==='voices'?'json':'binary',responsePath:kind==='voices'?'voices':''};
+        }else if(extra&&!['openai','gemini','http'].includes(p.type||'openai'))throw Error('Preset không hỗ trợ request này');
+        if(extra&&!android&&!spec&&kind!=='image')throw Error('Chưa cấu hình request '+kind);
+        if(spec&&!android){
+            const base=serviceUrl(p.endpoint);
+            if(spec.path){
+                if(!/^\/(?!\/)/.test(spec.path)||/[\\#\r\n]/.test(spec.path))throw Error('Request path không hợp lệ');
+                const endpoint=new URL(spec.path,base);if(endpoint.origin!==base.origin)throw Error('Request phải cùng máy chủ');
+                // Preserve templates until after safe variable interpolation.
+                p={...p,endpoint:base.origin+spec.path};
+            }
+            p={...p,method:spec.method||p.method,template:spec.template||(extra?'':p.template),responseType:spec.responseType||(extra?'auto':p.responseType),responsePath:spec.responsePath||(extra?'':p.responsePath)};
+        }else if(extra&&!android)p={...p,template:'',responseType:'auto',responsePath:''};
+        if(['asr','ocr'].includes(kind))throw Error('Runtime '+kind.toUpperCase()+' chưa được triển khai');
         if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
         const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
-        vars.prompt=String(serviceTemplate(p.prompts?.tts||'',vars));
-        const endpoint=serviceEndpoint(p,kind,vars),interactions=/\/interactions(?:\?|$)/.test(endpoint);
+        Object.assign(vars,{videoUrl:String(context.videoUrl||''),videoId:String(context.videoId||''),cid:String(context.cid||''),sourceLanguage:String(context.sourceLanguage||''),targetLanguage:String(context.targetLanguage||vars.language),imageUrl:String(context.imageUrl||''),jobId:String(context.jobId||'')});
+        vars.prompt=String(serviceTemplate(kind==='tts'?p.prompts?.tts||'':context.prompt||'',vars));
+        const endpoint=serviceEndpoint(spec?.path&&!android?{...p,type:'http'}:p,kind,vars),interactions=/\/interactions(?:\?|$)/.test(endpoint);
         let body,headers={'Content-Type':'application/json'};
         if(key)headers[type==='gemini'?'x-goog-api-key':'Authorization']=type==='gemini'?key:'Bearer '+key;
-        if(type==='stv'){
+        if(android){body=kind==='voices'?{}:{text:String(text),voice:p.voice||'',language:vars.language};}
+        else if(kind==='subtitle'){body={url:vars.videoUrl,...(vars.videoId?{videoId:vars.videoId}:{}),...(vars.cid?{cid:vars.cid}:{})};}
+        else if(aux){body=kind==='status'?{jobId:vars.jobId}:{};}
+        else if(kind==='image'){
+            if(!vars.imageUrl)throw Error('Thiếu URL hoặc data URL ảnh');
+            if(type==='openai')body={model:p.model,messages:[{role:'user',content:[{type:'text',text:String(text)},{type:'image_url',image_url:{url:vars.imageUrl}}]}],stream:false};
+            else if(!p.template)throw Error('Dịch ảnh với preset này cần JSON Body riêng');
+        }else if(type==='stv'){
             headers['Content-Type']='application/x-www-form-urlencoded';body=new URLSearchParams({ajax:'trans',content:String(text)}).toString();
         }else if(type==='gemini'){
             if(interactions){
@@ -84,7 +104,7 @@
         const data=method==='GET'?undefined:typeof body==='string'?body:JSON.stringify(body);
         return {url:serviceProxyUrl(p,endpoint),endpoint,method,headers,data,body,kind,responseType:p.responseType||'auto',responsePath:p.responsePath||''};
     }
-    function serviceRequestPreview(p,kind,text){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'');return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
+    function serviceRequestPreview(p,kind,text){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',arguments[3]||{});return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
     function serviceAbortError(){const e=Error('Aborted');e.name='AbortError';return e;}
     // Health belongs to a model/configuration and its credentials, not to a cue.
     // Transient outages share a model circuit so rotating keys cannot multiply retries.
@@ -146,7 +166,7 @@
     function serviceWithSlot(p,text,signal,run){
         if(signal?.aborted)return Promise.reject(serviceAbortError());
         if(!serviceHealthStatus(p).available)return Promise.reject(serviceUnavailableError(p));
-        const id=(p.serviceId||'')+'|'+p.id,limits=p.limits||{},rpm=Math.max(0,Number(limits.rpm)||0),tpm=Math.max(0,Number(limits.tpm)||0),concurrency=Math.max(1,Number(limits.concurrency)||4),tokens=Math.max(1,Math.ceil(String(text).length/4));
+        const id=(p.serviceId||'')+'|'+(p.modelId||p.id),limits=p.limits||{},rpm=Math.max(0,Number(limits.rpm)||0),tpm=Math.max(0,Number(limits.tpm)||0),concurrency=Math.max(1,Number(limits.concurrency)||4),tokens=Math.max(1,Math.ceil(String(text).length/4));
         if(tpm&&tokens>tpm)return Promise.reject(Error('Nội dung vượt TPM đã đặt (ước lượng token); tăng giới hạn hoặc giảm batch'));
         let queue=serviceQueues.get(id);if(!queue){queue={active:0,jobs:[],history:[],timer:null};serviceQueues.set(id,queue);}
         return new Promise((resolve,reject)=>{
@@ -187,7 +207,8 @@
     });}
     async function androidBridgeVoices(p,signal){
         const key=serviceKeys(p)[0]||'';if(!/^[a-f0-9]{64}$/.test(key))throw Error('Nhập token từ Android TTS Bridge');
-        const r=await serviceHttp({...p,limits:{timeoutMs:8000}},{url:'http://127.0.0.1:8765/voices',method:'GET',headers:{Authorization:'Bearer '+key}},signal);
+        const request=serviceBuildRequest({...p,type:'android'},'voices','',key);
+        const r=await serviceHttp({...p,limits:{timeoutMs:8000}},request,signal);
         const {json}=serviceParseJson(r,p);if(!Array.isArray(json.voices))throw Error('Bridge trả danh sách giọng không hợp lệ');
         return json.voices.filter(v=>v&&typeof v.id==='string'&&typeof v.lang==='string').slice(0,2000);
     }
@@ -197,6 +218,40 @@
         let value=object;for(const part of normalized.split('.')){if(['__proto__','constructor','prototype'].includes(part))throw Error('Response path không hợp lệ');if(value==null||!Object.hasOwn(value,part))return undefined;value=value[part];}return value;
     }
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
+    // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
+    async function requestServiceData(p,kind,context,signal){
+        return serviceWithSlot(p,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
+            const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
+            if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
+            const {json}=serviceParseJson(r,p);
+            const result=request.responsePath?servicePath(json,request.responsePath):json;
+            if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
+            return result;
+        });
+    }
+    function serviceSubtitleCues(data,timeUnit='s'){
+        let list=data;
+        if(typeof list==='string'){
+            const raw=list.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
+            if(/X-TIMESTAMP-MAP|xywh=/i.test(raw))throw Error('Timeline phụ đề không được hỗ trợ');
+            const stamp=v=>v.replace(',','.').split(':').reduce((n,x)=>n*60+Number(x),0);
+            list=[];
+            for(const block of raw.split(/\n[ \t]*\n/)){
+                const lines=block.split('\n');if(/^(NOTE|STYLE|REGION)(?:\s|$)/.test(lines[0]))continue;
+                const i=lines.findIndex(l=>/^\s*(?:\d+:)?\d{2}:\d{2}[.,]\d{3}\s*-->/.test(l));if(i<0)continue;
+                const m=lines[i].match(/^\s*((?:\d+:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d+:)?\d{2}:\d{2}[.,]\d{3})(?:\s|$)/);if(m)list.push({start:stamp(m[1]),end:stamp(m[2]),text:lines.slice(i+1).join('\n')});
+            }
+            timeUnit='s';
+        }else if(list&&typeof list==='object'&&!Array.isArray(list))list=list.cues||list.subtitles||list.body;
+        if(!Array.isArray(list)||list.length>100000)throw Error('Phụ đề API cần mảng cue hợp lệ');
+        const divisor=timeUnit==='ms'?1000:1;
+        const cues=list.map((c,id)=>{
+            const a=c?.start??c?.from,b=c?.end??c?.to,t=c?.text??c?.content;
+            return {id,start:a==null||a===''?NaN:Number(a)/divisor,end:b==null||b===''?NaN:Number(b)/divisor,text:typeof t==='string'?t.replace(/<[^>]*>/g,'').trim():''};
+        }).filter(c=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.start>=0&&c.end>c.start&&c.text);
+        if(!cues.length)throw Error('API không trả cue phụ đề hợp lệ');
+        return cues.sort((a,b)=>a.start-b.start);
+    }
     function serviceInteractionParts(json){return (json.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]);}
     async function requestServiceText(p,input,signal,options={}){return serviceWithSlot(p,input,signal,async(key,charge)=>{
         const started=performance.now(),request=serviceBuildRequest(p,'translation',input,key),r=await serviceHttp(p,request,signal);let text,raw=serviceResponseText(r),usage;

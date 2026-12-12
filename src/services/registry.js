@@ -18,18 +18,48 @@
         if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error('Dùng HTTPS hoặc HTTP localhost');
         return url;
     }
+    const servicePresetTransport={openai:'http',gemini:'http',http:'http',stv:'http',android:'http',edge:'websocket',speech:'local'};
+    const serviceCapabilities=['translation','tts','subtitle','image','asr','ocr'];
+    const serviceAuxiliary=['voices','models','status'];
+    const serviceCapabilityLabel={translation:'Dịch văn bản',tts:'TTS',subtitle:'Lấy phụ đề',image:'Dịch ảnh',asr:'ASR',ocr:'OCR',voices:'Lấy giọng',models:'Lấy model',status:'Trạng thái tác vụ'};
+    function serviceAllowedCapabilities(type){return ['edge','speech','android'].includes(type)?['tts']:type==='stv'?['translation']:serviceCapabilities;}
+    function normalizeServiceRequests(source,type){
+        if(source==null||source==='')return {};
+        const raw=typeof source==='string'?JSON.parse(source):source;
+        if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Request phải là JSON object');
+        if(['edge','speech','android','stv'].includes(type))return {};
+        const requests={};
+        for(const [kind,entry] of Object.entries(raw)){
+            if(![...serviceCapabilities,...serviceAuxiliary].includes(kind)||!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('Request không hợp lệ: '+kind);
+            const path=String(entry.path||'').trim(),method=String(entry.method||'').toUpperCase(),responseType=String(entry.responseType||'').trim(),timeUnit=entry.timeUnit==='ms'?'ms':'s';
+            if(path&&(!/^\/(?!\/)/.test(path)||/[\\#\r\n]/.test(path)))throw Error('Request path phải bắt đầu bằng / và cùng máy chủ');
+            if(method&&!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
+            if(responseType&&!['auto','json','text','binary','base64','url','pcm','srt','vtt'].includes(responseType))throw Error('Kiểu phản hồi không hợp lệ');
+            requests[kind]={path,method,template:serviceRegistryJson(entry.template,'JSON Body'),responseType,responsePath:String(entry.responsePath||'').trim(),timeUnit};
+        }
+        return requests;
+    }
     function normalizeServiceModel(source,type){
-        const kind=source.kind==='tts'?'tts':'translation',limits=source.limits||{},prompts=source.prompts||{};
+        const kind=serviceCapabilities.includes(source.kind)?source.kind:'translation',limits=source.limits||{},prompts=source.prompts||{};
         if(['edge','speech','android'].includes(type)&&kind!=='tts')throw Error('Dịch vụ này chỉ hỗ trợ TTS');
         if(type==='stv'&&kind!=='translation')throw Error('Sáng Tác Việt chỉ hỗ trợ dịch thuật');
         const model={id:String(source.id||serviceId(kind==='tts'?'tts':'custom')),name:String(source.name||source.model||'Model').trim().slice(0,100),kind,model:String(source.model||'').trim().slice(0,250),voice:String(source.voice||'').trim().slice(0,200),format:['auto','mp3','wav','opus','pcm','aac','flac'].includes(source.format)?source.format:'auto',template:serviceRegistryJson(source.template,'JSON Body'),responseType:String(source.responseType||'auto'),responsePath:String(source.responsePath||'').trim(),audioMime:String(source.audioMime||''),sampleRate:serviceNumber(source.sampleRate,24000,8000,192000),channels:serviceNumber(source.channels,1,1,8),prompts:{single:String(prompts.single||''),batch:String(prompts.batch||''),tts:String(prompts.tts||'')},limits:{rpm:serviceNumber(limits.rpm,0,0,1000000),tpm:serviceNumber(limits.tpm,0,0,1000000000),concurrency:serviceNumber(limits.concurrency,2,1,32),timeoutMs:serviceNumber(limits.timeoutMs,30000,1000,300000)},supportsReasoning:!!source.supportsReasoning,reasoning:source.supportsReasoning?String(source.reasoning||'').trim():'',revision:source.revision||nextServiceRevision()};
         if(!model.name)throw Error('Nhập tên model');
+        model.capabilities=[...new Set([kind,...(Array.isArray(source.capabilities)?source.capabilities:[])])];
+        if(model.capabilities.some(c=>!serviceAllowedCapabilities(type).includes(c)))throw Error('Khả năng không tương thích với preset');
+        model.requests=normalizeServiceRequests(source.requests,type);
         return model;
     }
     function normalizeServiceRecord(source){
-        const type=['openai','gemini','http','stv','edge','speech','android'].includes(source.type)?source.type:'openai';
+        const requested=source.type||source.preset,type=Object.hasOwn(servicePresetTransport,requested)?requested:'openai';
         const keys=Array.isArray(source.apiKeys)?source.apiKeys:source.apiKey?[source.apiKey]:[];
         const record={id:String(source.id||serviceId('service')),name:String(source.name||'').trim().slice(0,100),type,endpoint:String(source.endpoint||'').trim(),apiKeys:[...new Set(keys.map(x=>String(x).trim()).filter(Boolean))],keyRequired:!!source.keyRequired,proxy:String(source.proxy||'').trim(),headers:serviceRegistryJson(source.headers,'Headers'),method:String(source.method||'POST').toUpperCase(),models:(source.models||[]).map(m=>normalizeServiceModel(m,type)),revision:source.revision||nextServiceRevision()};
+        record.transport=servicePresetTransport[type];record.preset=type;
+        if(record.id==='builtin:index'&&type==='openai'&&record.endpoint==='https://index-translate.bilibili.com/v1/chat/completions'){
+            for(const m of record.models)if(m.kind==='translation'&&['Index-Translate-35B-A3B','Index-Translate-9B'].includes(m.model)){
+                const original=(source.models||[]).find(x=>x.id===m.id);if(!Array.isArray(original?.capabilities))m.capabilities.push('image');
+            }
+        }
         if(!record.name)throw Error('Nhập tên dịch vụ');
         if(['edge','speech'].includes(type)){record.endpoint=record.proxy=record.headers='';record.apiKeys=[];record.keyRequired=false;return record;}
         if(type==='android'){
@@ -76,8 +106,10 @@
         if(!Array.isArray(records))throw Error('Danh sách dịch vụ không hợp lệ');
         const next=records.map(normalizeServiceRecord),services=new Set(),models=new Set();
         for(const service of next){if(services.has(service.id))throw Error('ID dịch vụ bị trùng');services.add(service.id);for(const model of service.models){if(models.has(model.id))throw Error('ID model bị trùng');models.add(model.id);}}
+        const routes=new Set();for(const service of next)for(const model of service.models)for(const kind of model.capabilities){const id=serviceRouteId(model,kind);if(routes.has(id))throw Error('ID tác vụ bị trùng');routes.add(id);}
         return next;
     }
+    function serviceRouteId(model,kind){return kind===model.kind?model.id:model.id+'::'+kind;}
     let services=[];
     try{
         const saved=GM_getValue(serviceStorageKey,null);
@@ -91,9 +123,13 @@
     }catch(e){serviceRegistryIssue=e.message;}
     function serviceRecords(){return serviceClone(services);}
     function serviceModelLabel(service,model){return service.models?.length===1?service.name:model.name;}
-    function flattenServiceModel(service,model){return {...service,...model,id:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:serviceModelLabel(service,model),name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};}
-    function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||model.kind===kind).map(model=>flattenServiceModel(service,model)));}
-    function serviceProviderFor(id){return serviceProviders().find(model=>model.id===id);}
+    function flattenServiceModel(service,model,kind=model.kind){
+        const label=serviceModelLabel(service,model);
+        const collision=services.some(s=>s.models.some(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label));
+        return {...service,...model,kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:collision?label+' · '+service.name:label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
+    }
+    function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||(model.capabilities||[model.kind]).includes(kind)).map(model=>flattenServiceModel(service,model,kind||model.kind)));}
+    function serviceProviderFor(id){for(const kind of serviceCapabilities){const p=serviceProviders(kind).find(model=>model.id===id);if(p)return p;}return undefined;}
     function onServiceRegistryChange(listener){serviceListeners.add(listener);return ()=>serviceListeners.delete(listener);}
     function saveServiceRecords(records){
         const next=validateServiceRecords(records);

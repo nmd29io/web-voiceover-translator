@@ -128,3 +128,39 @@ test('native TTS providers migrate once without resurrecting deleted services',(
     const reloaded=registry(Object.fromEntries(app.storage));
     assert.deepEqual(reloaded.json('serviceRecords()'),[]);
 });
+
+
+test('old presets expose execution method and preserve existing route IDs',()=>{
+    const app=registry();
+    assert.equal(app.json('serviceProviderFor("index")').transport,'http');
+    assert.equal(app.json('serviceProviderFor("edge")').transport,'websocket');
+    assert.equal(app.json('serviceProviderFor("system")').transport,'local');
+    assert.equal(app.json('serviceProviderFor("index::image")').modelId,'index');
+    assert.deepEqual(app.json('serviceProviders("image").map(p=>p.id)'),['index::image','index9::image']);
+});
+
+test('multiple capabilities share model and credentials with stable distinct routes',()=>{
+    const app=registry({},true);
+    app.evaluate('saveServiceRecords([{id:"s",name:"API",type:"http",endpoint:"https://example.org/v1",apiKeys:["secret-token"],models:[{id:"m",name:"Mixed",kind:"translation",model:"ai",capabilities:["translation","tts","subtitle"],requests:{subtitle:{path:"/subtitles",method:"GET",responsePath:"data.cues"}}}]}])');
+    assert.equal(app.json('serviceProviderFor("m::tts")').model,'ai');
+    const req=app.json('serviceBuildRequest(serviceProviderFor("m::subtitle"),"subtitle","","secret-token",{videoUrl:"https://video.example/watch"})');
+    assert.equal(req.url,'https://example.org/subtitles');assert.equal(req.method,'GET');
+    assert.equal(req.headers.Authorization,'Bearer secret-token');assert.equal(req.responsePath,'data.cues');
+    assert.throws(()=>app.evaluate('normalizeServiceRequests({subtitle:{path:"//evil.example"}},"http")'),/path/);
+    assert.throws(()=>app.evaluate('normalizeServiceModel({kind:"tts",capabilities:["subtitle"]},"android")'),/tương thích/);
+});
+
+test('subtitle JSON, SRT and VTT normalize to the same seconds-based cues',()=>{
+    const app=registry({},true);
+    assert.deepEqual(app.json('serviceSubtitleCues([{start:1000,end:2200,text:"Hello"}],"ms")'),[{id:0,start:1,end:2.2,text:'Hello'}]);
+    app.context.vtt='WEBVTT\n\n00:01.000 --> 00:02.200\nHello';
+    assert.deepEqual(app.json('serviceSubtitleCues(vtt)'),[{id:0,start:1,end:2.2,text:'Hello'}]);
+    assert.throws(()=>app.evaluate('serviceSubtitleCues([{start:null,end:2,text:"Bad"}])'),/cue/);
+});
+
+test('image preset builds image_url content without changing translation request',()=>{
+    const app=registry({},true);
+    const req=app.json('serviceBuildRequest(serviceProviderFor("index::image"),"image","Translate","",{imageUrl:"https://example.org/image.png"})');
+    assert.equal(req.body.messages[0].content[1].image_url.url,'https://example.org/image.png');
+    assert.equal(app.json('serviceBuildRequest(serviceProviderFor("index"),"translation","Hello").body.messages[0].content'),'Hello');
+});
