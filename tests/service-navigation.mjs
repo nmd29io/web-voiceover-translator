@@ -16,3 +16,12 @@ test('service form back returns to list before navigating to parent',()=>{
 test('service manager hidden fields override important flex styling',()=>{
     assert.ok(manager.includes('.wvServiceManager [hidden]{display:none!important}'));
 });
+
+
+test('service settings use one config editor instead of a field for every setting',()=>{
+    assert.ok(manager.includes('JSON config'));
+    assert.ok(manager.includes('serviceConfigDraft(editor.value'));
+    assert.ok(manager.includes('Lưu config'));
+    assert.ok(!manager.includes('modelFields'));
+    assert.ok(!manager.includes('serviceFields'));
+});

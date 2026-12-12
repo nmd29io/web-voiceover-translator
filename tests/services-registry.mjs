@@ -194,3 +194,31 @@ test('Gemini 3.8 opt-in template groups both models under one HTTP service',()=>
     assert.ok(preset.models.every(m=>m.kind==='tts'&&m.voice==='Kore'&&m.format==='auto'));
     assert.ok(app.json('serviceRecords()').every(s=>s.name!=='Gemini 3.8 TTS'),'template is opt-in');
 });
+
+
+test('compact config JSON round trips existing models, IDs, prompts and request templates without exposing keys',()=>{
+    const app=registry();
+    app.evaluate('saveServiceRecords([{id:"s",name:"API",type:"http",endpoint:"https://example.org/v1",apiKeys:["SECRET"],headers:{Authorization:"Bearer {{apiKey}}"},models:[{id:"m",name:"Mixed",kind:"translation",model:"model",capabilities:["translation","tts","subtitle"],voice:"saved",template:{text:"{{text}}"},prompts:{tts:"calm"},limits:{concurrency:5},requests:{subtitle:{path:"/subtitles",method:"POST",template:{url:"{{videoUrl}}"},responsePath:"data",timeUnit:"ms"}}}]}])');
+    const text=app.evaluate('serviceConfigText(serviceRecords()[0])');
+    assert.ok(!text.includes('SECRET'));assert.ok(!text.includes('apiKeys'));assert.ok(!text.includes('revision'));
+    assert.equal(JSON.parse(text).models[0].requests.subtitle.template.url,'{{videoUrl}}');
+    app.context.edited=text;
+    app.evaluate('const prev=serviceRecords()[0];const draft=serviceConfigDraft(edited,prev,prev.apiKeys);saveServiceRecords([draft])');
+    const saved=app.json('serviceRecords()[0]');
+    assert.equal(saved.id,'s');assert.equal(saved.models[0].id,'m');assert.equal(saved.apiKeys[0],'SECRET');
+    assert.equal(saved.models[0].voice,'saved');assert.equal(saved.models[0].limits.concurrency,5);
+    assert.equal(saved.models[0].prompts.tts,'calm');assert.equal(saved.models[0].requests.subtitle.timeUnit,'ms');
+    assert.deepEqual(JSON.parse(saved.models[0].template),{text:'{{text}}'});
+    assert.equal(app.json('serviceProviderFor("m::tts")').kind,'tts');
+});
+
+test('config editor accepts presets and rejects invalid JSON, unknown fields and changed primary route',()=>{
+    const app=registry();
+    const draft=app.json('serviceConfigDraft(serviceConfigText(serviceConfigTemplate("gemini")),null,["KEY"])');
+    assert.equal(draft.models.length,2);assert.equal(draft.apiKeys[0],'KEY');
+    assert.throws(()=>app.evaluate('serviceConfigDraft("{",null,[])'),/JSON/);
+    assert.throws(()=>app.evaluate('serviceConfigDraft(JSON.stringify({name:"X",preset:"bad",models:[]}),null,[])'),/Preset/);
+    assert.throws(()=>app.evaluate('serviceConfigDraft(JSON.stringify({...serviceConfigObject(serviceRecords()[0]),apiKeys:["SECRET"]}),null,[])'),/apiKeys/);
+    assert.throws(()=>app.evaluate('const previous=serviceRecords()[0];const config=serviceConfigObject(previous);config.models[0].kind="tts";serviceConfigDraft(JSON.stringify(config),previous,[])'),/không đổi kind/);
+    assert.equal(app.json('serviceConfigDraft(serviceConfigText(serviceConfigTemplate("subtitle")),null,[]).models[0].requests.subtitle').responsePath,'data.cues');
+});
