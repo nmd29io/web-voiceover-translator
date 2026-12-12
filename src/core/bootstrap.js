@@ -1,7 +1,7 @@
 
 (function () {
     'use strict';
-    const VERSION = '0.1.32';
+    const VERSION = '0.1.33';
 
     // With @grant, the script runs in an isolated sandbox.
     // Use unsafeWindow to access page data and hook fetch/XHR.

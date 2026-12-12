@@ -1,0 +1,67 @@
+package io.nmd29.wvttsbridge;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.security.SecureRandom;
+
+public final class MainActivity extends Activity {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView status;
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() { status.setText(BridgeService.status); handler.postDelayed(this, 800); }
+    };
+    static synchronized String token(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("bridge", MODE_PRIVATE);
+        String value = prefs.getString("token", "");
+        if (value.matches("[a-f0-9]{64}")) return value;
+        byte[] random = new byte[32]; new SecureRandom().nextBytes(random);
+        StringBuilder out = new StringBuilder();
+        for (byte b : random) out.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        value = out.toString(); prefs.edit().putString("token", value).apply(); return value;
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int)(20 * getResources().getDisplayMetrics().density); body.setPadding(pad,pad,pad,pad);
+        ScrollView scroll = new ScrollView(this); scroll.addView(body); setContentView(scroll);
+        TextView title = new TextView(this); title.setText("Android TTS Bridge"); title.setTextSize(24); body.addView(title);
+        TextView info = new TextView(this);
+        info.setText("Đọc bằng engine TTS mặc định của Android.\nEndpoint: http://127.0.0.1:8765/tts\nChỉ kết nối cục bộ; cần token riêng.\n\n1. Bật Bridge.\n2. Sao chép token vào Dịch vụ và model > Android Native TTS.\n3. Tải giọng trong model, chọn giọng và nghe thử.");
+        info.setTextSize(16); body.addView(info);
+        status = new TextView(this); status.setTextSize(16); body.addView(status);
+        button(body,"Bật Bridge",v->{
+            if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);
+            try { startForegroundService(new Intent(this,BridgeService.class)); } catch(Exception e) { Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show(); }
+        });
+        button(body,"Dừng Bridge",v->stopService(new Intent(this,BridgeService.class)));
+        button(body,"Sao chép token",v->{
+            ClipData clip=ClipData.newPlainText("TTS Bridge token",token(this));
+            if(Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extra=new android.os.PersistableBundle();extra.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extra);}
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
+            Toast.makeText(this,"Đã sao chép token",Toast.LENGTH_SHORT).show();
+        });
+        button(body,"Cài đặt TTS Android",v->{
+            try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); }
+            catch(Exception e) { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+        });
+    }
+    private void button(LinearLayout body,String label,View.OnClickListener click) { Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(click);body.addView(b); }
+    @Override protected void onResume(){super.onResume();handler.post(refresh);}
+    @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
+}

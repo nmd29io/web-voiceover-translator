@@ -41,6 +41,11 @@
     function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
     function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
     function serviceBuildRequest(p,kind,text,key=''){
+        if(p.type==='android'){
+            if(kind!=='tts'||! /^[a-f0-9]{64}$/.test(key))throw Error('Android TTS Bridge cần token hợp lệ');
+            const url='http://127.0.0.1:8765/tts',body={text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p)};
+            return {url,endpoint:url,method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},data:JSON.stringify(body),body,kind,responseType:'binary',responsePath:''};
+        }
         if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
         const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
         vars.prompt=String(serviceTemplate(p.prompts?.tts||'',vars));
@@ -180,6 +185,12 @@
             onerror:()=>finish(Error('Network error: kiểm tra endpoint, proxy và quyền kết nối của userscript')),ontimeout:expire,onabort:()=>finish(serviceAbortError())});}
         catch(e){finish(Error(serviceRedact(e.message||String(e),p)));}
     });}
+    async function androidBridgeVoices(p,signal){
+        const key=serviceKeys(p)[0]||'';if(!/^[a-f0-9]{64}$/.test(key))throw Error('Nhập token từ Android TTS Bridge');
+        const r=await serviceHttp({...p,limits:{timeoutMs:8000}},{url:'http://127.0.0.1:8765/voices',method:'GET',headers:{Authorization:'Bearer '+key}},signal);
+        const {json}=serviceParseJson(r,p);if(!Array.isArray(json.voices))throw Error('Bridge trả danh sách giọng không hợp lệ');
+        return json.voices.filter(v=>v&&typeof v.id==='string'&&typeof v.lang==='string').slice(0,2000);
+    }
     function servicePath(object,path){
         if(!path)return object;const normalized=String(path).replace(/^\$\.?/,'').replace(/\[(\d+)\]/g,'.$1');
         if(!/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(normalized))throw Error('Response path dùng dạng data.audio hoặc candidates[0].content.parts[0].inlineData.data');
