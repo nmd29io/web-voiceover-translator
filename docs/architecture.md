@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.47, dựa trên `7ba416483bd0862a5839b9239c0a358a6b2c8cd1` (v0.1.46); danh mục cập nhật cùng refactor TTS.
+- Nguồn đã kiểm kê: v0.1.48, dựa trên `e12a99ed778a64660785ac18a885f99b5f08cff7` (v0.1.47); cập nhật cùng refactor playback.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,13 +32,13 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.47. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.48. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
 ### 3.1. Build và thứ tự nạp thực tế
 
-`scripts/build.mjs` ghép **46 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+`scripts/build.mjs` ghép **50 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
 
 | Thứ tự | File đầu vào |
 |---|---|
@@ -72,22 +72,26 @@ Danh mục này đối chiếu mã nguồn v0.1.47. Các đường dẫn và tê
 | 28 | `src/tts/engine.js` |
 | 29 | `src/services/transport/websocket.js` |
 | 30 | `src/ui/voices.js` |
-| 31 | `src/core/sync.js` |
-| 32 | `src/tts/cache.js` |
-| 33 | `src/tts/player.js` |
-| 34 | `src/ui/diagnostics.js` |
-| 35 | `src/subtitles/cues.js` |
-| 36 | `src/core/session.js` |
-| 37 | `src/subtitles/external.js` |
-| 38 | `src/subtitles/tracks.js` |
-| 39 | `src/subtitles/discovery.js` |
-| 40 | `src/ui/captions.js` |
-| 41 | `src/core/background.js` |
-| 42 | `src/core/scheduler.js` |
-| 43 | `src/ui/service-manager.js` |
-| 44 | `src/ui/control-layout.js` |
-| 45 | `src/media/video.js` |
-| 46 | `src/ui/interface.js` |
+| 31 | `src/playback/timeline.js` |
+| 32 | `src/playback/speed.js` |
+| 33 | `src/playback/ducking.js` |
+| 34 | `src/playback/sync.js` |
+| 35 | `src/ui/playback-controls.js` |
+| 36 | `src/tts/cache.js` |
+| 37 | `src/tts/player.js` |
+| 38 | `src/ui/diagnostics.js` |
+| 39 | `src/subtitles/cues.js` |
+| 40 | `src/core/session.js` |
+| 41 | `src/subtitles/external.js` |
+| 42 | `src/subtitles/tracks.js` |
+| 43 | `src/subtitles/discovery.js` |
+| 44 | `src/ui/captions.js` |
+| 45 | `src/core/background.js` |
+| 46 | `src/core/scheduler.js` |
+| 47 | `src/ui/service-manager.js` |
+| 48 | `src/ui/control-layout.js` |
+| 49 | `src/media/video.js` |
+| 50 | `src/ui/interface.js` |
 
 `src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
 
@@ -168,13 +172,15 @@ Các khóa của `scheduler.js/events`: `volumechange` (tham chiếu `onVideoVol
 
 ### 3.7. Đồng bộ phát và ducking
 
-| File / nhóm | Trách nhiệm | Hàm dùng chung |
+| File | Trách nhiệm | Hàm dùng chung |
 |---|---|---|
-| `src/core/sync.js` — cấu hình/timeline | Đọc cấu hình đồng bộ, theo dõi timeline và seek, xác định cửa sổ cue. | `syncControl`, `preferredSpeechRate`, `syncOffsetSeconds`, `videoFloor`, `baseVideoRate`, `syncEnsureTimeline`, `syncObserveTimeline`, `syncStartSeek`, `syncRepositionCursor`, `syncEndSeek`, `syncCueIndex`, `syncCueWindow`. |
-| Cùng file — lập kế hoạch/tốc độ | Ước lượng thời lượng, kế hoạch thích nghi và tốc độ video. | `syncCachedDuration`, `syncPlan`, `syncWriteVideoRate`, `applyAdaptiveVideoRate`, `adaptVideo`, `restoreVideoRate`, `saveVideoRate`, `onUserVideoRate`, `onVideoRateChange`. |
-| Cùng file — vòng đời lời đọc | Theo dõi lời đọc đang phát, phục hồi và reset. | `syncBeginSpeech`, `syncPauseSpeech`, `syncResumeSpeech`, `syncRemainingSpeech`, `syncUpdateActive`, `syncFinishSpeech`, `syncIdle`, `syncAwaitCue`, `syncClearRecovery`, `resetSyncPlayback`, `onSyncSettingsChange`. |
-| Cùng file — ducking/volume | Giữ âm lượng nền của người dùng, fade và giảm âm khi đọc. | `duckConfig`, `syncWriteVideoVolume`, `duckCancelTimers`, `duckFadeTo`, `beginSpeechDucking`, `finishSpeechDucking`, `restoreDucking`, `refreshDucking`, `setVideoBaselineVolume`, `onVideoVolumeChange`. `step` là helper trong `duckFadeTo`. |
-| Cùng file — trình bày | Render âm lượng và điều khiển video. | `renderVolumes`, `formatVideoTime`, `renderVideoControls`. |
+| `src/playback/timeline.js` | Timeline, seek, cửa sổ cue. | `syncOffsetSeconds`, `syncEnsureTimeline`, `syncObserveTimeline`, `syncStartSeek`, `syncRepositionCursor`, `syncEndSeek`, `syncCueIndex`, `syncCueWindow`. |
+| `src/playback/speed.js` | Tốc độ nền và ghi/khôi phục rate. | `preferredSpeechRate`, `videoFloor`, `baseVideoRate`, `syncWriteVideoRate`, `applyAdaptiveVideoRate`, `adaptVideo`, `restoreVideoRate`, `saveVideoRate`, `onUserVideoRate`, `onVideoRateChange`. |
+| `src/playback/sync.js` | Chính sách adaptive sync, vòng đời lời đọc, recovery và khởi tạo cấu hình rate/volume sau khi các state owner đã nạp. | `syncControl`, `syncCachedDuration`, `syncPlan`, `syncBeginSpeech`, `syncPauseSpeech`, `syncResumeSpeech`, `syncRemainingSpeech`, `syncUpdateActive`, `syncFinishSpeech`, `syncIdle`, `syncAwaitCue`, `syncClearRecovery`, `resetSyncPlayback`, `onSyncSettingsChange`. |
+| `src/playback/ducking.js` | Âm lượng nền, fade và timer. | `duckConfig`, `syncWriteVideoVolume`, `duckCancelTimers`, `duckFadeTo`, `beginSpeechDucking`, `finishSpeechDucking`, `restoreDucking`, `refreshDucking`, `setVideoBaselineVolume`, `onVideoVolumeChange`. Helper `step` nằm trong `duckFadeTo`. |
+| `src/ui/playback-controls.js` | Render điều khiển playback. | `renderVolumes`, `formatVideoTime`, `renderVideoControls`. |
+
+Các file vẫn dùng chung IIFE; `reposition` còn ở cues.js, `releaseHold` còn ở tts/player.js. Không thay đổi thuật toán hoặc timer.
 
 ### 3.8. TTS, audio cache và nghe thử
 
@@ -211,7 +217,7 @@ CSS/HTML hiện còn nằm trong `interface.js`, `control-layout.js`, `service-m
 
 ### 3.10. Android TTS Bridge
 
-Android là dự án đồng hành riêng, không tham gia 46 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+Android là dự án đồng hành riêng, không tham gia 50 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
 
 | File / lớp | Trách nhiệm | Phương thức hiện có |
 |---|---|---|
@@ -388,7 +394,7 @@ Trong source hiện tại nhiều phần vẫn trao đổi qua phạm vi IIFE v�
 ### 5.4. Đồng bộ và lifecycle
 
 - Một thuật toán adaptive sync: ưu tiên tốc độ nói tự nhiên, dùng khoảng lặng có giới hạn, chỉ giảm tốc độ video khi cần trong giới hạn tương đối với tốc độ nền người dùng.
-- Mốc hiện tại trong `core/sync.js`: `SYNC_LOOKAHEAD = 6`, `SYNC_MAX_GAP = 2` giây, `SYNC_RECOVERY_MS = 1500` ms. Giữ nguyên các tham số/hành vi trong bước tách file; thay chính sách cần ghi lý do và kiểm thử riêng.
+- Mốc hiện tại trong `playback/timeline.js` và `playback/sync.js`: `SYNC_LOOKAHEAD = 6`, `SYNC_MAX_GAP = 2` giây, `SYNC_RECOVERY_MS = 1500` ms. Giữ nguyên các tham số/hành vi trong bước tách file; thay chính sách cần ghi lý do và kiểm thử riêng.
 - Seek tiến giữ quyền sở hữu cue đã tiêu thụ; seek lùi có thể cho phép đọc lại theo chính sách hiện tại. Pause, stop, đổi track, thaw và kết thúc audio không được vô tình đọc lặp hoặc giữ ducking/rate nội bộ.
 - Video rate/volume do người dùng thay đổi phải được phân biệt với ghi nội bộ. Khi kết thúc/dừng phải khôi phục nền phù hợp, không lấy mức volume đã duck làm baseline mới.
 - Runtime sở hữu một watchdog; callback media/request đánh thức nó. Khi trang ẩn, giữ tác vụ cần cho video đang phát và dừng render/scan thừa. Khi paused/hidden, dùng nhịp kiểm tra thưa theo logic hiện tại.
@@ -413,7 +419,7 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 | P1 | Tách registry/config/preset/request/health/queue/HTTP. | Đã tách v0.1.45, CI và public đã xác minh. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
 | P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Đã chuyển adapter, parser, tracks, discovery, external, language và caption; CI/public v0.1.46 đã xác minh. loadTrack/analyze còn dùng token session/DOM. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
 | P2 | Tách TTS engine/voices/decoder/cache/player. | Đã tách engine, voices, request/catalog, decoder, cache, player, UI giọng và Edge transport v0.1.47. Chờ CI; preview audio editor giữ closure, stop ở session. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
-| P2 | Tách timeline/sync/speed/ducking. | Chưa chuyển. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
+| P2 | Tách timeline/sync/speed/ducking. | Đã tách 4 file playback và UI playback-controls v0.1.48; chờ CI. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
 | P2 | Tách UI theo trang và trách nhiệm. | Chưa chuyển. | Giữ control ID, lưu cấu hình, cuộn/kéo mobile và đóng/mở menu; phần lõi không tăng phụ thuộc vào DOM. |
 | P3 | Tách đầy đủ state/config khỏi DOM; cân nhắc ES modules/bundler. | Chưa quyết định triển khai. | Có nhu cầu và thiết kế build/migration riêng; không gộp tự động vào refactor cơ học. |
 
@@ -444,3 +450,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `08d07dc876693dd56913ac5646cf804d931d8f00` | v0.1.43: sửa fixture `tests/services-resilience.mjs` bổ sung `translationNeeded` và `translationIdleLabel` cho `translationProviderStatus`; giữ nguyên runtime và cấu trúc 25 file, cập nhật version và bundle. CI chưa xác minh tại lúc commit. |
 | 12/12/2026 | `198262e5a71abca37adb09632767e3915e032e06` | Dọn tài liệu hiện hành/lịch sử: thêm mục lục `docs/README.md`, chuyển ba review vào `docs/archive/reviews/` và giữ nguyên phần thân; gộp hướng dẫn preview vào `build-release.md`, bỏ file preview trùng, cập nhật README và quy tắc ưu tiên tài liệu trong `AGENTS.md`. Cấu trúc mã, hàm, build và runtime không đổi; chỉ đối chiếu tài liệu, liên kết và workflow hiện có. |
 | 12/12/2026 | `3b6d6795dffc0e5490280f5188636d4537f344ff` | Lưu đề xuất kiến trúc và kiểm kê 25 đầu vào build, Android bridge, scripts; phân biệt hiện trạng/đích và chốt chủ sở hữu buffer, adapter, text policy, TTS player. Bổ sung quy định duy trì trong `AGENTS.md` và liên kết README. Chỉ sửa tài liệu; chưa refactor nguồn, chưa triển khai các hàm mới. |
+| 12/12/2026 | `e12a99ed778a64660785ac18a885f99b5f08cff7` | v0.1.48: tách timeline, speed, ducking, sync và UI playback-controls; giữ chính sách, cập nhật manifest 50 file và fixture adaptive-sync; chờ CI/public. |
