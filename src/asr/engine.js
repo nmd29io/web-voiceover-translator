@@ -20,10 +20,66 @@
         const context=await asrAudioContext(p,blob,signal);
         const result=await requestServiceData(p,'asr',context,signal);asrCheck(signal);return asrTimestampCues(result,from,to,p.requests?.asr?.timeUnit);
     }
-    async function asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save){
-        const size=chunk*16000,total=Math.ceil(pcm.length/size),cues=checkpoint?.cues?.slice()||[];
+    // VAD only selects boundaries: never discard audio or compress its timeline.
+    const asrVadVersion='silero-v5-ort-1.20.1-boundary-v1';
+    let asrOrtPromise=null;
+    async function asrLoadOrt(){
+        if(!asrOrtPromise)asrOrtPromise=(async()=>{
+            const runtime=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.mjs');
+            runtime.env.wasm.numThreads=1;runtime.env.wasm.proxy=false;
+            runtime.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+            return runtime;
+        })().catch(e=>{asrOrtPromise=null;throw e;});
+        return asrOrtPromise;
+    }
+    function asrRmsScores(pcm){
+        const scores=new Float32Array(Math.ceil(pcm.length/512));
+        for(let i=0;i<scores.length;i++){const from=i*512,to=Math.min(pcm.length,from+512);let energy=0;for(let j=from;j<to;j++)energy+=pcm[j]*pcm[j];scores[i]=Math.sqrt(energy/(to-from))>=0.012?1:0;}
+        return scores;
+    }
+    async function asrSileroScores(pcm,signal,report,load=asrLoadOrt){
+        asrCheck(signal);report('Đang tải Silero VAD / WASM…');
+        const ort=await load();asrCheck(signal);
+        const session=await ort.InferenceSession.create('https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.24/dist/silero_vad_v5.onnx',{executionProviders:['wasm']});
+        try{
+            asrCheck(signal);const scores=new Float32Array(Math.ceil(pcm.length/512));let state=new ort.Tensor('float32',new Float32Array(256),[2,1,128]);
+            const sr=new ort.Tensor('int64',BigInt64Array.of(16000n),[]);
+            try{
+                for(let i=0;i<scores.length;i++){
+                    asrCheck(signal);const frame=new Float32Array(512);frame.set(pcm.subarray(i*512,(i+1)*512));
+                    const input=new ort.Tensor('float32',frame,[1,512]);let output;
+                    try{output=await session.run({input,state,sr});asrCheck(signal);scores[i]=output.output.data[0];if(!Number.isFinite(scores[i]))throw Error('Silero trả xác suất không hợp lệ');state.dispose?.();state=output.stateN;output.stateN=null;}
+                    finally{input.dispose?.();output?.output?.dispose?.();output?.stateN?.dispose?.();}
+                    if(i%64===0){report('Silero VAD '+Math.floor(100*i/Math.max(1,scores.length))+'%');await new Promise(resolve=>setTimeout(resolve,0));}
+                }
+                return scores;
+            }finally{state.dispose?.();sr.dispose?.();}
+        }finally{await session.release();}
+    }
+    function asrPlanChunks(samples,seconds,scores=null){
+        const size=Math.max(1,Math.round(seconds*16000)),chunks=[];
+        let from=0;while(from<samples){
+            let to=Math.min(samples,from+size);
+            if(scores&&to<samples){
+                // Prefer a >= 320 ms quiet run in the final 20% of each chunk.
+                const min=Math.ceil((from+size*0.8)/512),max=Math.floor(to/512);
+                let best=0,run=0;
+                for(let i=min;i<max;i++){if(scores[i]<0.35){run++;if(run>=10)best=(i-4)*512;}else run=0;}
+                if(best>from&&best<=to)to=best;
+            }
+            chunks.push({from,to});from=to;
+        }return chunks;
+    }
+    async function asrVadPlan(pcm,chunk,mode,signal,report){
+        if(mode==='off')return asrPlanChunks(pcm.length,chunk);
+        if(mode==='rms'){asrCheck(signal);return asrPlanChunks(pcm.length,chunk,asrRmsScores(pcm));}
+        try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report));}
+        catch(e){asrCheck(signal);throw Error('Silero VAD không chạy được: '+String(e.message||e)+' · Chọn RMS hoặc Tắt trong Buffer');}
+    }
+    async function asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save,plan=null){
+        const chunks=plan||asrPlanChunks(pcm.length,chunk),total=chunks.length,cues=checkpoint?.cues?.slice()||[];
         for(let i=checkpoint?.next||0;i<total;i++){
-            asrCheck(signal);const from=i*size,to=Math.min(pcm.length,from+size),blob=asrWav(pcm.subarray(from,to));let result,lastError;
+            asrCheck(signal);const {from,to}=chunks[i],blob=asrWav(pcm.subarray(from,to));let result,lastError;
             for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));}}
             if(!result)throw lastError||Error('Chưa chọn model ASR');cues.push(...result);await save({next:i+1,cues});
         }return cues;

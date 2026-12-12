@@ -13,3 +13,20 @@ test('API cue offsets and millisecond timestamps remain absolute',()=>{
  const cues=JSON.parse(JSON.stringify(vm.runInContext('asrTimestampCues(data,160000,240000,"ms")',ctx)));
  assert.deepEqual(cues,[{id:0,start:11,end:12,text:'Hello'},{id:1,start:14,end:15,text:'Last'}]);
 });
+
+test('VAD chunk plan covers the full original timeline and cuts at quiet frames',()=>{
+ const result=vm.runInContext(`(()=>{const n=16000*65,scores=new Float32Array(Math.ceil(n/512)).fill(1);scores.fill(0,800,830);return asrPlanChunks(n,30,scores)})()`,ctx);
+ assert.equal(result[0].from,0);assert.ok(result[0].to<480000);assert.ok(result[0].to>=384000);assert.equal(result.at(-1).to,1040000);
+ for(let i=1;i<result.length;i++)assert.equal(result[i].from,result[i-1].to);
+ assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('asrPlanChunks(500000,30)',ctx))),[{from:0,to:480000},{from:480000,to:500000}]);
+});
+test('RMS distinguishes quiet and loud frames',()=>{
+ const scores=vm.runInContext('asrRmsScores(new Float32Array(1024).fill(0.2,512))',ctx);assert.deepEqual(Array.from(scores),[0,1]);
+});
+test('Silero WASM inference uses 512 samples, retains recurrent state and releases session',async()=>{
+ ctx.setTimeout=setTimeout;ctx.asrCheck=signal=>{if(signal?.aborted)throw Error('abort');};
+ let calls=0,released=false;
+ class Tensor{constructor(type,data,dims){Object.assign(this,{type,data,dims});}dispose(){}}
+ ctx.loader=async()=>({Tensor,InferenceSession:{create:async(url,options)=>{assert.equal(options.executionProviders[0],'wasm');return {run:async feeds=>{assert.equal(feeds.input.data.length,512);assert.equal(feeds.sr.data[0],16000n);assert.equal(feeds.state.data[0],calls);calls++;return {output:new Tensor('float32',new Float32Array([0.25]),[1,1]),stateN:new Tensor('float32',new Float32Array(256).fill(calls),[2,1,128])};},release:async()=>{released=true;}};}}});
+ const scores=await vm.runInContext('asrSileroScores(new Float32Array(700),null,()=>{},loader)',ctx);assert.deepEqual(Array.from(scores),[0.25,0.25]);assert.equal(calls,2);assert.equal(released,true);
+});

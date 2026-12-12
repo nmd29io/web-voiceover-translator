@@ -3,6 +3,7 @@
     function cancelAsr(clear=false){asrJob?.controller.abort();if(clear)asrGeneratedTrack=null;}
     function asrReport(text){for(const id of ['wvAsrStatus','wvAsrBufferStatus']){const out=$?.(id);if(out)out.textContent=text;}}
     function asrChunkSeconds(){try{return Math.max(15,Math.min(120,Number(localStorage.getItem('wv-asr-chunk'))||30));}catch{return 30;}}
+    function asrVadMode(){try{const mode=localStorage.getItem('wv-asr-vad');return ['off','rms','silero'].includes(mode)?mode:'off';}catch{return 'off';}}
     function refreshAsrOptions(change){
         const models=serviceProviders('asr').filter(p=>p.requests?.asr);
         for(const [id,key] of [['wvAsrPrimary','wv-asr-primary'],['wvAsrFallback','wv-asr-fallback']]){
@@ -21,10 +22,10 @@
         try{
             const primary=serviceProviderFor($('wvAsrPrimary').value),fallback=serviceProviderFor($('wvAsrFallback').value);
             if(primary?.kind!=='asr'||!primary.requests?.asr)throw Error('Chọn model ASR chính');
-            const providers=[primary,...(fallback?.kind==='asr'&&fallback.requests?.asr&&fallback.id!==primary.id?[fallback]:[])],chunk=asrChunkSeconds();
+            const providers=[primary,...(fallback?.kind==='asr'&&fallback.requests?.asr&&fallback.id!==primary.id?[fallback]:[])],chunk=asrChunkSeconds(),vad=asrVadMode();
             const info=mediaInfo?.key===key?mediaInfo:await siteAdapter.getMedia(valid);check();
             if(!Number.isFinite(info.duration)||info.duration<=0||info.duration>ASR_MAX_SECONDS)throw Error('ASR thử nghiệm: tối đa 10 phút');
-            const sourceKey=asrSourceKey(info),signature=JSON.stringify([sourceKey,'api-v1',providers.map(p=>[p.id,p.revision]),chunk,info.duration]);
+            const sourceKey=asrSourceKey(info),signature=JSON.stringify([sourceKey,'api-v1',providers.map(p=>[p.id,p.revision]),chunk,info.duration,...(vad==='off'?[]:[vad,asrVadVersion])]);
             let checkpoint=await asrCacheAccess('progress');check();if(checkpoint?.signature!==signature)checkpoint=null;
             let cues=checkpoint?.complete?checkpoint.cues:null;
             if(!cues){
@@ -33,8 +34,13 @@
                 if(!blob){report('Đang tìm audio nguồn…');const source=await asrResolveAudio(info,signal);check();blob=await asrDownloadAudio(source,signal,(n,total)=>report('Tải audio '+(n/1048576).toFixed(1)+' MiB'));check();await asrCacheAccess('audio',{key:sourceKey,blob});}
                 check();report('Đang giải mã PCM 16 kHz…');const pcm=await asrDecodeAudio(blob,signal);check();
                 if(checkpoint?.samples!==pcm.length)checkpoint=null;
-                const save=async data=>{check();await asrCacheAccess('progress',{signature,samples:pcm.length,...data});};
-                cues=await asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save);check();
+                let plan=checkpoint?.plan;
+                if(!Array.isArray(plan)||!plan.length||plan[0].from!==0||plan.at(-1).to!==pcm.length||plan.some((x,i)=>!Number.isInteger(x.from)||!Number.isInteger(x.to)||x.to<=x.from||x.from!==(i?plan[i-1].to:0))){
+                    if(vad!=='off')checkpoint=null;
+                    plan=await asrVadPlan(pcm,chunk,vad,signal,report);check();
+                }
+                const save=async data=>{check();await asrCacheAccess('progress',{signature,samples:pcm.length,plan,...data});};
+                cues=await asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save,plan);check();
                 await asrCacheAccess('progress',{signature,samples:pcm.length,cues,complete:true});
             }
             check();if(!cues.length)throw Error('Không có lời nói có timestamp hợp lệ');
