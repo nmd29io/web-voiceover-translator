@@ -1,3 +1,6 @@
+> **Tài liệu lịch sử — v0.1.27.** Nội dung bên dưới được giữ theo phiên bản cũ để tra cứu; không phải hướng dẫn hiện hành hoặc xác nhận kiểm thử cho phiên bản mới.
+> Khi sửa mã, đọc [mục lục tài liệu hiện hành](../../README.md), [kiến trúc mã nguồn](../../architecture.md) và [quy trình build/phát hành](../../build-release.md).
+
 # Review implementation v0.1.27
 
 | Review item | Implemented behavior | Verification |

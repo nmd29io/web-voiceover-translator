@@ -24,6 +24,12 @@
 
 Đây là quy định làm việc dành cho người sửa và agent. Hiện chưa có CI tự động buộc thay đổi `docs/architecture.md`; không coi việc lưu quy định là đã bổ sung một kiểm tra CI.
 
+### 2.1. Tài liệu hiện hành và lịch sử
+
+[Mục lục tài liệu](README.md) hướng dẫn chọn tài liệu theo tác vụ. `AGENTS.md` quy định cách làm việc; file kiến trúc này mô tả hiện trạng và cấu trúc đích; [adapter-contract.md](adapter-contract.md), [build-release.md](build-release.md) và [README Android](../android-tts-bridge/README.md) mô tả hợp đồng/quy trình chuyên biệt.
+
+Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên nội dung lịch sử và có banner phân biệt. Chỉ đọc khi tra cứu thay đổi cũ hoặc điều tra lỗi; không dùng checklist cũ làm bằng chứng source hiện tại đã qua kiểm thử. Khi sửa mã, cập nhật tài liệu hiện hành và lịch sử đối chiếu ở đây, không viết lại các review đã lưu. Kiến trúc cũ được lưu qua Git, không tạo nhiều bản kiến trúc hiện hành theo số phiên bản.
+
 ## 3. Danh mục nguồn hiện tại
 
 Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d4537f344ff` (v0.1.42). Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
@@ -404,4 +410,5 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 
 | Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
 |---|---|---|
+| 12/12/2026 | `198262e5a71abca37adb09632767e3915e032e06` | Dọn tài liệu hiện hành/lịch sử: thêm mục lục `docs/README.md`, chuyển ba review vào `docs/archive/reviews/` và giữ nguyên phần thân; gộp hướng dẫn preview vào `build-release.md`, bỏ file preview trùng, cập nhật README và quy tắc ưu tiên tài liệu trong `AGENTS.md`. Cấu trúc mã, hàm, build và runtime không đổi; chỉ đối chiếu tài liệu, liên kết và workflow hiện có. |
 | 12/12/2026 | `3b6d6795dffc0e5490280f5188636d4537f344ff` | Lưu đề xuất kiến trúc và kiểm kê 25 đầu vào build, Android bridge, scripts; phân biệt hiện trạng/đích và chốt chủ sở hữu buffer, adapter, text policy, TTS player. Bổ sung quy định duy trì trong `AGENTS.md` và liên kết README. Chỉ sửa tài liệu; chưa refactor nguồn, chưa triển khai các hàm mới. |

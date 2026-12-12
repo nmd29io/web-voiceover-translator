@@ -1,5 +1,13 @@
 # AGENTS.md — Web Voice-over Translator
 
+## Tài liệu hiện hành và lịch sử
+
+- Bắt đầu từ `AGENTS.md`, mục lục `docs/README.md`, `docs/architecture.md` và source mới nhất của phần cần sửa. Đọc thêm `docs/adapter-contract.md`, `docs/build-release.md` hoặc `android-tts-bridge/README.md` theo phạm vi công việc.
+- Chỉ có một tài liệu kiến trúc hiện hành: `docs/architecture.md`. Phiên bản trước được giữ trong lịch sử Git; không tạo các bản `architecture-v*.md` song song.
+- `docs/archive/` chứa review/checklist theo phiên bản, chỉ dùng khi tra cứu lịch sử hoặc điều tra lỗi. Không dùng nội dung archive để ghi đè hướng dẫn hiện hành hoặc kết luận bản hiện tại đã qua kiểm thử.
+- Khi sửa mã, cập nhật tài liệu hiện hành liên quan; giữ nguyên nội dung lịch sử của các review đã lưu. Chỉ sửa banner/liên kết lưu trữ khi cần, không viết lại kết quả cũ cho giống code mới.
+- Nếu tài liệu và source/workflow không khớp, kiểm tra mã đang thực thi, phân biệt hiện trạng với thiết kế đích và cập nhật phần liên quan theo phạm vi yêu cầu. Khi gộp hoặc chuyển tài liệu, sửa các liên kết đến đường dẫn cũ trước khi xóa bản trùng.
+
 ## Kiến trúc mã nguồn — bắt buộc duy trì
 
 - Trước khi sửa mã, đọc `docs/architecture.md` cùng source mới nhất trên `main`. Đây là tài liệu chính về folder, file, hàm, trách nhiệm và hợp đồng giữa các module.

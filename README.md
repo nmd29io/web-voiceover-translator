@@ -4,7 +4,7 @@ Userscript dịch phụ đề và thuyết minh đồng bộ cho video HTML5 và
 
 **Cài đặt/cập nhật:** [web-voiceover-translator.user.js](https://raw.githubusercontent.com/nmd29io/web-voiceover-translator-release/main/web-voiceover-translator.user.js).
 
-## v0.1.28
+## Đồng bộ, âm lượng và chạy nền
 
 - **Một chế độ đồng bộ tự động:** dùng thời lượng audio đã tải và khoảng lặng trước câu kế, làm mượt tốc độ đọc/video, hỗ trợ độ lệch TTS ±2 giây. Dữ liệu đến chậm được chờ tối đa 1,5 giây trong lúc video tiếp tục chạy; nếu không thể đọc kịp thì fallback/bỏ cue theo cấu hình.
 - **Fallback có thời gian nghỉ:** hai lỗi tạm thời liên tiếp cho model nghỉ 30 giây; mỗi lần thử lại thất bại tăng thời gian nghỉ, tối đa 5 phút. Tôn trọng `Retry-After`; khóa key bị 401/403 đến khi sửa cấu hình hoặc bấm thử lại. Mỗi model chỉ có một lần thử phục hồi tại một thời điểm.
@@ -12,7 +12,7 @@ Userscript dịch phụ đề và thuyết minh đồng bộ cho video HTML5 và
 - **Menu mobile cuộn độc lập:** header/nút lưu luôn truy cập được, giữ vị trí cuộn khi quay lại, cập nhật theo vùng nhìn khi bàn phím hoặc hướng màn hình thay đổi.
 - **Xử lý nền tách khỏi UI:** video còn chạy thì dịch/TTS/đồng bộ tiếp tục. Khi trang ẩn, dừng cập nhật caption, giao diện và các vòng dò không cần thiết; khi video pause, giảm tần suất kiểm tra. Debug chi tiết tắt mặc định và có giới hạn bộ nhớ khi bật.
 
-Xem [checklist và giới hạn kiểm thử v0.1.28](docs/review-v0.1.28.md). Browser/hệ điều hành vẫn có thể tạm ngưng toàn bộ trang khi khóa màn hình; userscript không ép tiếp tục chạy hoặc tự phát lại video đã bị pause.
+Browser/hệ điều hành vẫn có thể tạm ngưng toàn bộ trang khi khóa màn hình; userscript không ép tiếp tục chạy hoặc tự phát lại video đã bị pause.
 
 ## Phụ đề, dịch thuật và API
 
@@ -39,19 +39,26 @@ Native TextTrack có thể được tải ở chế độ ẩn mà không bật 
 
 ## Phát triển và kiểm thử
 
-Đọc [kiến trúc mã nguồn](docs/architecture.md) trước khi sửa: tài liệu liệt kê folder/file/hàm hiện tại, cấu trúc đích, hợp đồng giữa các module và tiến độ chuyển đổi. Theo [AGENTS.md](AGENTS.md), mỗi commit sửa mã phải cập nhật tài liệu kiến trúc cùng commit; nếu cấu trúc không đổi, ghi nhận đã đối chiếu trong lịch sử của tài liệu.
+Bắt đầu từ [AGENTS.md](AGENTS.md) và [mục lục tài liệu hiện hành](docs/README.md). [Kiến trúc mã nguồn](docs/architecture.md) liệt kê folder/file/hàm hiện tại, cấu trúc đích, hợp đồng giữa các module và tiến độ chuyển đổi. Mỗi commit sửa mã phải cập nhật tài liệu kiến trúc cùng commit; nếu cấu trúc không đổi, ghi nhận đã đối chiếu trong lịch sử của tài liệu.
+
+### Build và unit test mặc định
 
 ```sh
 npm ci
 npm run build
+node --check dist/web-voiceover-translator-preview.user.js
 npm run check
 npm test
-npx playwright install --with-deps chromium --only-shell
-npm run test:browser
 ```
 
-Các bài kiểm tra API dùng phản hồi giả lập, không cần key thật hoặc gọi dịch vụ có phí. Browser fixture kiểm tra toàn bộ bundle, migration, nhập liệu, phát hiện nguồn đến muộn, dịch khi TTS tắt, phục hồi caption, CRUD model, nghe thử và bố cục hẹp. CI chỉ phát hành từ `main` sau khi build và các bài kiểm tra thành công.
+Các bài kiểm tra API dùng phản hồi giả lập, không cần key thật hoặc gọi dịch vụ có phí. CI kiểm tra build, cú pháp, metadata, unit test và tính đồng nhất của bundle; luồng publish tự động chạy sau build thành công trên `main`. Xem [quy trình build, kiểm thử và phát hành](docs/build-release.md) để chuẩn bị bundle, kiểm tra version và xác minh bản public.
+
+### Kiểm thử trình duyệt thủ công
+
+Browser fixture là công cụ tùy chọn cho tác vụ kiểm thử riêng, không thuộc CI hoặc quy trình release mặc định. Hướng dẫn Playwright, kiểm tra bằng userscript manager và giới hạn của fixture nằm trong [build-release.md](docs/build-release.md).
 
 `src/` là mã đang phát triển; build tạo `dist/web-voiceover-translator-preview.user.js`. `legacy/`, `src/core/runtime.js` và `dist/web-voiceover-translator.user.js` là các bản nền lịch sử, không nằm trong bản build hiện tại.
 
+## Tài liệu và lịch sử
 
+[Mục lục tài liệu](docs/README.md) chỉ rõ tài liệu cần đọc theo từng tác vụ và liên kết tới các review v0.1.27–v0.1.29 trong `docs/archive/reviews/`. Các review ghi nhận hành vi và giới hạn kiểm thử của phiên bản cũ; không dùng làm hướng dẫn hiện hành hoặc bằng chứng kiểm thử cho source mới.
