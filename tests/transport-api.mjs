@@ -23,7 +23,7 @@ test('OpenAI speech creates the documented payload and honors required key',asyn
     assert.equal(result.type,'audio/wav');assert.equal(r.calls[0].url,'https://api.example.com/v1/audio/speech');
     const body=JSON.parse(r.calls[0].data);assert.equal(body.input,'Quoted "text"\nnext');assert.equal(body.voice,'test-voice');assert.equal(body.instructions,'Warm narration in vi');
     assert.equal(r.calls[0].headers.Authorization,'Bearer secret-first');assert.equal(r.calls[0].anonymous,true);assert.equal(r.calls[0].redirect,'error');
-    await assert.rejects(r.api.requestServiceAudio(provider({id:'tts:missing',apiKeys:[],keyRequired:true}),'Hi'),/API key/);
+    await assert.rejects(r.api.requestServiceAudio(provider({id:'tts:missing',apiKeys:[],keyRequired:true}),'Hi'),e=>/API key/.test(e.message)&&e.code==='CONFIG_ERROR'&&e.retryable===false&&e.requestSent===false);
     assert.equal(r.calls.length,1);
 });
 
@@ -68,7 +68,7 @@ test('JSON audio URL retrieval does not forward service credentials',async()=>{
 test('Malformed base64, missing path and JSON pretending to be audio fail',async()=>{
     const r=runtime(o=>o.onload(jsonResponse({data:'bad@@@'})));
     await assert.rejects(r.api.requestServiceAudio(provider({type:'http',responseType:'base64',responsePath:'data'}),'Hi'),/Base64/);
-    await assert.rejects(r.api.requestServiceAudio(provider({type:'http',responseType:'base64',responsePath:'missing.data'}),'Hi'),/Base64/);
+    await assert.rejects(r.api.requestServiceAudio(provider({id:'missing-path',type:'http',responseType:'base64',responsePath:'missing.data'}),'Hi'),/Base64/);
     const wrong=runtime(o=>o.onload(audioResponse(Buffer.from('{"error":"no audio"}'),'application/octet-stream')));
     await assert.rejects(wrong.api.requestServiceAudio(provider({responseType:'binary'}),'Hi'),/JSON/);
 });

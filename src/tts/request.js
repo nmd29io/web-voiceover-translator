@@ -1,5 +1,6 @@
-    async function requestServiceAudio(p,text,signal){return serviceWithSlot(p,text,signal,async(key)=>{
-        const request=serviceBuildRequest(p,'tts',text,key),r=await serviceHttp(p,request,signal,true);let mode=request.responseType,parsed;
+    async function requestServiceAudio(p,text,signal){return serviceWithSlot(p,text,signal,async(key,charge)=>{
+        const request=serviceBuildRequest(p,'tts',text,key);request.traceId=charge?.traceId;
+        const r=await serviceHttp(p,request,signal,true);let mode=request.responseType,parsed;
         if(mode==='auto'){
             const mime=serviceContentType(r),bytes=serviceArrayBuffer(r.response),prefix=bytes?new TextDecoder().decode(bytes.slice(0,40)).trim():'';
             if(p.type==='gemini'||/json/i.test(mime)||/^[{\[]\s*"/.test(prefix)){
@@ -15,7 +16,7 @@
             if(mode==='url'){
                 if(typeof value!=='string'||!value)throw Error('Response path không chứa URL audio');const url=serviceUrl(value).href;
                 // A returned CDN URL receives no provider credentials, even on a different origin.
-                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined,credentialError:false},signal,true),bytes=serviceArrayBuffer(audio.response);
+                const audio=await serviceHttp(p,{url:serviceProxyUrl(p,url),method:'GET',headers:{},data:undefined,credentialError:false,traceId:charge?.traceId,kind:'tts'},signal,true),bytes=serviceArrayBuffer(audio.response);
                 return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,serviceContentType(audio)||p.audioMime||'');
             }
             const decoded=serviceBase64(value);mime=decoded.mime||mime||p.audioMime||'';
@@ -24,4 +25,4 @@
         const bytes=serviceArrayBuffer(r.response),mime=serviceContentType(r)||p.audioMime||'';
         if(/json/.test(mime)){const {json}=serviceParseJson(r,p);throw Error(serviceRedact(json.message||'API trả JSON; chọn parser Base64 hoặc URL audio',p));}
         return serviceAudioBlob(bytes&&new Uint8Array(bytes),p,mime,mode==='pcm'||p.format==='pcm');
-    });}
+    },{kind:'tts',name:'Tạo audio '+(p.model||p.name||'')});}

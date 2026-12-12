@@ -20,51 +20,33 @@
         stopSystemVoicePreview();
         if(!systemSpeechAvailable()){report('Web Speech không khả dụng');return;}
         const available=Array.from(synth?.getVoices?.()||voices),selected=provider?ttsSystemVoice(provider):available.find(v=>v.voiceURI===$('voices').value);
-        const lang=selected?.lang||speechLocale(testLanguage),base=lang.toLowerCase().split('-')[0],candidates=[],seen=new Set(),failures=[];
-        function add(voice,locale){const key=JSON.stringify([voice?.voiceURI||'',locale]);if(seen.has(key))return;seen.add(key);candidates.push({voice,locale});}
-        add(selected,lang);
-        if(!strict)add(undefined,lang);
-        const local=available.find(v=>v.localService&&v.lang?.toLowerCase().split('-')[0]===base&&v.voiceURI!==selected?.voiceURI);
-        if(!strict&&local)add(local,local.lang);
-        if(!strict)add(undefined,'');
-        const describe=c=>c.voice?c.voice.name+' · '+c.voice.lang+' · '+(c.voice.localService?'Local':'Online'):(c.locale?'Mặc định · '+c.locale:'Mặc định trình duyệt · không ép ngôn ngữ');
-        const recoverable=new Set(['synthesis-failed','synthesis-unavailable','voice-unavailable','language-unavailable','audio-busy','network']);
-        function attempt(index){
-            if(active||utterance||enabled&&!allowPaused){stopSystemVoicePreview();return;}
-            const c=candidates[index],u=new pageWindow.SpeechSynthesisUtterance(text);let started=false;
-            if(c.voice)u.voice=c.voice;if(c.locale)u.lang=c.locale;u.volume=ttsVolume;if(typeof preferredSpeechRate==='function')u.rate=preferredSpeechRate();
-            systemVoicePreview=u;
-            function finish(message){if(systemVoicePreview!==u)return;systemVoicePreview=null;u.onstart=u.onend=u.onerror=null;report(message);}
-            function fail(error){
-                if(systemVoicePreview!==u)return;
-                failures.push(describe(c)+': '+error);
-                if(!started&&recoverable.has(error)&&index+1<candidates.length){
-                    u.onstart=u.onend=u.onerror=null;
-                    report('Đang thử lại '+(index+2)+'/'+candidates.length+' · '+describe(candidates[index+1])+' · '+error);
-                    try{synth.cancel();}catch{}
-                    systemVoiceRetry=setTimeout(()=>{systemVoiceRetry=null;if(systemVoicePreview!==u)return;attempt(index+1);},220);
-                    return;
-                }
-                finish('System TTS lỗi: '+failures.join(' | ')+' · '+available.length+' giọng khả dụng');
-            }
-            u.onstart=()=>{if(systemVoicePreview===u){started=true;report('Đang đọc thử · '+describe(c));}};
-            u.onend=()=>{if(systemVoicePreview!==u)return;if(started&&provider&&!provider.voice&&c.voice&&testLanguage===voiceLanguage()&&c.voice.lang?.toLowerCase().split('-')[0]===speechLocale(voiceLanguage()).toLowerCase().split('-')[0])speechWorkingVoices.set(voiceLanguage(),c.voice.voiceURI);finish(index===0?'Nghe thử hoàn tất':'Nghe thử hoàn tất · '+describe(c)+(c.locale?'':' (chưa xác nhận đúng ngôn ngữ)'));};
-            u.onerror=e=>fail(e.error);
-            try{synth.resume();synth.speak(u);}catch(e){finish(e.message||String(e));}
-        }
-        attempt(0);
+        const lang=selected?.lang||speechLocale(testLanguage),u=new pageWindow.SpeechSynthesisUtterance(text);
+        if(selected)u.voice=selected;if(lang)u.lang=lang;u.volume=ttsVolume;if(typeof preferredSpeechRate==='function')u.rate=preferredSpeechRate();
+        const describe=selected?selected.name+' · '+selected.lang:'Mặc định · '+lang;
+        systemVoicePreview=u;
+        const finish=message=>{if(systemVoicePreview!==u)return;systemVoicePreview=null;u.onstart=u.onend=u.onerror=null;report(message);};
+        u.onstart=()=>{if(systemVoicePreview===u)report('Đang đọc thử · '+describe);};
+        u.onend=()=>finish('Nghe thử hoàn tất');
+        u.onerror=e=>{
+            if(systemVoicePreview!==u)return;
+            const error=Object.assign(Error(String(e.error||'Không đọc được giọng đã chọn')),{code:'SPEECH_ERROR',retryable:false});
+            if(typeof serviceProblem==='function'&&provider)serviceProblem('tts',provider,error);
+            else if(typeof traceEvent==='function')traceEvent({kind:'tts',level:'error',message:'Nghe thử · '+error.message,provider});
+            finish('System TTS lỗi: '+describe+': '+error.message+' · Chọn giọng khác hoặc thử lại');
+        };
+        try{synth.resume();synth.speak(u);}catch(e){finish(e.message||String(e));}
     }
     function systemSpeechAvailable(){return !!synth && typeof pageWindow.SpeechSynthesisUtterance==='function';}
     function clearAudioPlayer(){if(audioPlayer){audioPlayer.onended=audioPlayer.onerror=audioPlayer.onplaying=null;audioPlayer.pause();audioPlayer.removeAttribute('src');audioPlayer.load();audioPlayer=null;}if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null;}}
     function playCached(c,a,t){
         cursor++;active=c;if(a.played)audioHits++;a.played=true;audioUrl=URL.createObjectURL(a.blob);const p=new Audio(audioUrl);audioPlayer=p;p.volume=ttsVolume;p.preservesPitch=true;
         const plan=adaptVideo(c,t,a.duration);p.playbackRate=plan.targetSpeech;syncBeginSpeech(c,t,a.duration,p.playbackRate);lastAudioProvider=a.provider||currentTts()?.name||'Edge TTS';
-        const finish=err=>{if(audioPlayer!==p)return;clearAudioPlayer();active=null;if(err)errors++;else completed++;syncFinishSpeech();wake();};
+        const finish=err=>{if(audioPlayer!==p)return;clearAudioPlayer();active=null;if(err){errors++;c.audioFailed=true;const error=Object.assign(Error('Không phát được audio TTS đã nhận'),{code:'AUDIO_PLAYBACK',retryable:false});if(typeof serviceProblem==='function')serviceProblem('tts',ttsPrimary(),error);else if(typeof traceEvent==='function')traceEvent({kind:'tts',level:'error',message:error.message,provider:ttsPrimary()});}else completed++;syncFinishSpeech();wake();};
         let heard=false;p.onplaying=()=>{if(audioPlayer!==p||heard)return;heard=true;if(syncSpeech){syncSpeech.startedAt=performance.now();syncSpeech.startDrift=(video?.currentTime??t)-syncCueWindow(c).start;syncSpeech.pausedMs=0;}if(video?.paused||buffering)p.pause();};
         p.onended=()=>finish(false);p.onerror=()=>finish(true);beginSpeechDucking();p.play().then(()=>{if(audioPlayer===p&&(video?.paused||buffering))p.pause();}).catch(e=>{if(e?.name==='AbortError'&&(video?.paused||buffering))return;finish(true);});updateSync(t,p.playbackRate);
     }
     function releaseHold(){hold=null;restoreVideoRate();restoreDucking();}
-    function playSystemSpeech(c,speechText,provider,primary,backup,t,now){
+    function playSystemSpeech(c,speechText,provider,t,now){
         const v=ttsSystemVoice(provider);
         if(translationNeeded()){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}
         cursor++;active=c;const u=new pageWindow.SpeechSynthesisUtterance(speechText);utterance=u;
@@ -83,7 +65,7 @@
             if(utterance!==u)return;const elapsed=(performance.now()-started-pausedTotal)/1000;
             if(!error&&started&&elapsed>.2&&!pausedAt){const measured=n/elapsed/u.rate;speedByVoice.set(key,.8*cps+.2*clamp(measured,1,40));if(speedByVoice.size>100)speedByVoice.delete(speedByVoice.keys().next().value);}
             if(error)errors++;else completed++;utterance=null;active=null;speechDeadline=0;syncFinishSpeech();
-            if(error&&!started&&['synthesis-failed','synthesis-unavailable','voice-unavailable','language-unavailable','audio-busy','network','not-allowed'].includes(error)&&provider.id===primary?.id&&backup&&!ttsCueFallbacks.has(c)&&sentences[cursor-1]===c&&video.currentTime<syncCueWindow(c,cursor-1).deadline-.05){ttsCueFallbacks.add(c);cursor--;}
+            if(error){const failure=Object.assign(Error(String(error)),{code:'SPEECH_ERROR',retryable:false});recordAudioFailure(c,speechText,provider,failure);}else{audioFailures.delete(audioKey(c,speechText,provider));c.audioFailed=false;if(![...audioFailures.values()].some(f=>f.providerId===provider.id&&f.revision===(provider.revision||'')&&f.count>0)&&typeof serviceProblemClear==='function')serviceProblemClear('tts',provider);}
             if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();
         }
         u.onend=()=>finish();u.onerror=e=>finish(e.error);try{beginSpeechDucking();synth.resume();synth.speak(u);}catch(e){finish(e.message);}

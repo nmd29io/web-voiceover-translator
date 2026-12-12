@@ -17,7 +17,8 @@
 | Sửa nhận diện video, thu thập hoặc tải phụ đề | [adapter-contract.md](adapter-contract.md) | Interface adapter, media identity, track revision và định dạng cue. |
 | Build, kiểm thử, preview hoặc phát hành userscript | [build-release.md](build-release.md) | Lệnh và quy trình hiện hành; phân biệt kiểm tra mặc định với kiểm thử trình duyệt thủ công. |
 | Sửa ứng dụng hoặc giao thức Android TTS Bridge | [Android bridge README](../android-tts-bridge/README.md) | Thiết lập, API localhost, build Android và giới hạn kiểm thử thiết bị. |
-| Tìm cách cài đặt và sử dụng | [README của dự án](../README.md) | Cài userscript, tính năng và cấu hình dịch vụ. |
+| Tìm cách cài đặt và sử dụng | [README của dự án](../README.md) | Cài userscript, một model cho mỗi tác vụ, Buffer, Log dịch vụ V3 và cấu hình API. |
+| Điều tra độ trễ, retry và ASR job | [Kiến trúc](architecture.md#313-log-dịch-vụ-hiệu-năng-và-báo-lỗi-v3) và [hướng dẫn sử dụng](../README.md#buffer-và-log-dịch-vụ-v3) | Phase queue/request/polling, giới hạn phép đo, lỗi cần thao tác và checkpoint job đã nhận. |
 
 `architecture.md` có một bản chính được cập nhật theo source; phiên bản cũ nằm trong lịch sử Git. Khi tài liệu hiện hành lệch với mã, kiểm tra nguyên nhân và cập nhật phần liên quan cùng lần sửa, không lấy một bản review cũ để thay cho quy trình đang áp dụng.
 

@@ -99,52 +99,77 @@ test('queued requests stop after the circuit opens and stale successes cannot cl
     assert.equal(concurrent.api.serviceHealthStatus(m).state,'cooldown');
 });
 
-test('invalid semantic output counts as a provider failure while successful validation recovers',async()=>{
-    const r=runtime({respond:o=>o.onload(ok('invalid output'))}),model=p();const options={validate:()=>{throw Error('No valid IDs');}};
-    await assert.rejects(r.api.requestServiceText(model,'one',undefined,options),/No valid IDs/);await assert.rejects(r.api.requestServiceText(model,'two',undefined,options));
-    assert.equal(r.api.serviceHealthStatus(model).retryAfterMs,30000);
-    r.advance(30001);await r.api.requestServiceText(model,'probe',undefined,{validate:text=>assert.equal(text,'invalid output')});assert.equal(r.api.serviceHealthStatus(model).available,true);
+test('invalid semantic output blocks the model until explicit retry',async()=>{
+    const r=runtime({respond:o=>o.onload(ok('invalid output'))}),model=p();const options={validate:()=>{throw Object.assign(Error('No valid IDs'),{code:'RESPONSE_SCHEMA',retryable:false});}};
+    await assert.rejects(r.api.requestServiceText(model,'one',undefined,options),/No valid IDs/);await assert.rejects(r.api.requestServiceText(model,'two',undefined,options),e=>e.blocked);
+    assert.equal(r.api.serviceHealthStatus(model).blocked,true);assert.equal(r.calls.length,1);
+    r.advance(30001);r.api.resetServiceHealth(model);await r.api.requestServiceText(model,'manual',undefined,{validate:text=>assert.equal(text,'invalid output')});assert.equal(r.api.serviceHealthStatus(model).available,true);
 });
 
-test('translation uses fallback throughout cooldown and restores the preferred model after recovery',async()=>{
-    let primaryFailures=0;
-    const r=runtime({app:true});
-    // Read current configured names; the default model can change without changing this regression.
-    const mainModel=r.evaluate("customFor('index').model");r.respond(o=>{const primary=JSON.parse(o.data).model===mainModel;o.onload(primary&&primaryFailures++<2?fail():ok(primary?'Bản chính':'Bản dự phòng'));});
-    for(let i=0;i<3;i++){r.evaluate(`translate(sentences[${i}],1)`);await turn();}
-    assert.equal(r.calls.length,5);assert.equal(r.evaluate('translationActualProvider'),'index9');assert.equal(r.controls.primaryProvider.value,'index');
-    assert.equal(r.evaluate('translations.size'),3);assert.equal(r.evaluate('pending.size'),0);assert.equal(r.evaluate('inspector.length'),0);
-    assert.ok(r.evaluate('translationProviderStatus()').includes('Nghỉ'));
-    r.advance(30001);r.evaluate('translate(sentences[3],1)');await turn();
-    assert.equal(r.calls.length,6);assert.equal(r.evaluate('translationActualProvider'),'index');assert.equal(r.evaluate('translations.size'),4);
+test('translation uses only the selected model even when legacy fallback is enabled',async()=>{
+    const r=runtime({app:true,respond:o=>o.onload(fail())}),mainModel=r.evaluate("customFor('index').model");
+    r.evaluate('translate(sentences[0],1)');await turn();
+    assert.equal(r.calls.length,1);assert.equal(r.evaluate('translations.size'),0);assert.equal(r.evaluate('pending.size'),0);
+    assert.equal(JSON.parse(r.calls[0].data).model,mainModel);assert.equal(r.controls.primaryProvider.value,'index');
+    r.advance(2001);r.respond(o=>o.onload(ok('Đã phục hồi')));r.evaluate('translate(sentences[0],1)');await turn();
+    assert.equal(r.calls.length,2);assert.ok(r.calls.every(o=>JSON.parse(o.data).model===mainModel));
+    assert.equal(r.evaluate('translations.get(translationKey(sentences[0]))'),'Đã phục hồi');
 });
 
-test('all unavailable translation services wait without repeated jobs and manual reset wakes retries',async()=>{
+test('translation respects cooldown without spending attempts and manual retry wakes selected model',async()=>{
     const r=runtime({app:true,respond:o=>o.onload(fail(429,'Retry-After: 90'))});
-    r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,2);assert.equal(r.evaluate('pending.size'),0);
-    for(let i=0;i<100;i++)r.evaluate('translate(sentences[1],1)');await turn();assert.equal(r.calls.length,2);
-    assert.equal(r.evaluate('translationRetryUntil'),r.now+90000);
-    r.api.resetServiceHealth();r.respond(o=>o.onload(ok()));r.evaluate('translate(sentences[0],1)');await turn();
-    assert.equal(r.calls.length,3);assert.equal(r.evaluate('translations.size'),1);
+    r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,1);assert.equal(r.evaluate('pending.size'),0);
+    for(let i=0;i<100;i++)r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,1);
+    assert.equal(r.evaluate('translationRetryUntil'),r.now+90000);assert.equal(r.evaluate('retryCues.get(translationKey(sentences[0])).count'),1);
+    r.respond(o=>o.onload(ok()));r.evaluate('retryTranslation();translate(sentences[0],1)');await turn();
+    assert.equal(r.calls.length,2);assert.equal(r.evaluate('translations.size'),1);
 });
 
-test('translation partial results survive fallback and invalid IDs open the same transport circuit',async()=>{
-    const r=runtime({app:true}),mainModel=r.evaluate("customFor('index').model");
-    r.respond(o=>o.onload(ok(JSON.parse(o.data).model===mainModel?'[0] Một':'Hai')));
-    r.evaluate('translate(sentences[0],2)');await turn();assert.equal(r.calls.length,2);
-    assert.equal(r.evaluate('translations.get(translationKey(sentences[0]))'),'Một');assert.equal(r.evaluate('translations.get(translationKey(sentences[1]))'),'Hai');
-    r.respond(o=>o.onload(ok(JSON.parse(o.data).model===mainModel?'```json\n{"wrong":true}\n```':'Dự phòng')));
-    r.evaluate('translate(sentences[2],1)');await turn();r.evaluate('translate(sentences[3],1)');await turn();
-    assert.equal(r.evaluate("serviceHealthStatus(customFor('index')).state"),'cooldown');assert.equal(r.evaluate('translations.size'),4);
+test('three failed translation attempts require manual retry and preserve successful cues',async()=>{
+    const r=runtime({app:true,respond:o=>o.onload(ok('Giữ nguyên'))});
+    r.evaluate('translate(sentences[1],1)');await turn();assert.equal(r.evaluate('translations.size'),1);
+    r.respond(o=>o.onload(fail()));
+    r.evaluate('translate(sentences[0],1)');await turn();r.advance(2001);
+    r.evaluate('translate(sentences[0],1)');await turn();r.advance(30001);
+    r.evaluate('translate(sentences[0],1)');await turn();
+    assert.equal(r.calls.length,4);assert.equal(r.evaluate('retryCues.get(translationKey(sentences[0])).count'),3);
+    assert.equal(r.evaluate('retryCues.get(translationKey(sentences[0])).until'),Infinity);
+    r.advance(3600000);for(let i=0;i<50;i++)r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,4);
+    r.respond(o=>o.onload(ok('Thử lại thành công')));r.evaluate('retryTranslation();translate(sentences[0],1)');await turn();
+    assert.equal(r.calls.length,5);assert.equal(r.evaluate('translations.get(translationKey(sentences[1]))'),'Giữ nguyên');assert.equal(r.evaluate('translations.size'),2);
 });
 
-test('debug capture is opt-in, redacted, bounded, and clears all detailed records when disabled',async()=>{
-    const r=runtime({app:true,respond:o=>o.onload(ok())});
-    r.evaluate("inspect({provider:'index',response:'secret'});sample('index',100)");assert.equal(r.evaluate('inspector.length'),0);assert.equal(r.evaluate('Object.keys(providerSamples).length'),0);
-    let result;await new Promise(resolve=>r.api.requestServiceTextCallback(p(),'hello',(error,text,raw,diagnostics)=>{result={error,text,raw,diagnostics};resolve();}));
-    assert.equal(result.raw,'');assert.equal(result.diagnostics.requestPayload,undefined);
-    r.evaluate("setDebugCapture(true);const records=serviceRecords();records[0].apiKeys=['secret-credential'];saveServiceRecords(records);for(let i=0;i<100;i++)inspect({provider:'index',status:'OK',response:'secret-credential '+('x'.repeat(20000)),targets:[{id:i,text:'hello'}]});sample('index',10)");
-    assert.ok(r.evaluate('inspector.length')>0);assert.ok(r.evaluate('inspector.length')<=40);assert.ok(r.evaluate('inspectorBytes')<=262144);assert.ok(!r.evaluate('JSON.stringify(inspector)').includes('secret-credential'));
-    r.evaluate('inspector.length=0;inspect({provider:"index",status:"OK"})');assert.equal(r.evaluate('inspector.length'),1);assert.ok(r.evaluate('inspectorBytes')<200);
-    r.evaluate('setDebugCapture(false)');assert.equal(r.evaluate('inspector.length'),0);assert.equal(r.evaluate('inspectorBytes'),0);assert.equal(r.evaluate('Object.keys(providerSamples).length'),0);
+test('partial translation stores valid cues and retries only missing cues after user action',async()=>{
+    const r=runtime({app:true,respond:o=>o.onload(ok('[0] Một'))});
+    r.evaluate('translate(sentences[0],2)');await turn();assert.equal(r.calls.length,1);
+    assert.equal(r.evaluate('translations.get(translationKey(sentences[0]))'),'Một');assert.equal(r.evaluate('translations.has(translationKey(sentences[1]))'),false);
+    assert.equal(r.evaluate('retryCues.get(translationKey(sentences[1])).until'),Infinity);
+    r.advance(3600000);r.evaluate('translate(sentences[1],1)');await turn();assert.equal(r.calls.length,1);
+    r.respond(o=>o.onload(ok('Hai')));r.evaluate('retryTranslation();translate(sentences[1],1)');await turn();
+    assert.equal(r.calls.length,2);assert.equal(r.evaluate('translations.get(translationKey(sentences[0]))'),'Một');assert.equal(r.evaluate('translations.get(translationKey(sentences[1]))'),'Hai');
+});
+
+test('translation schema errors stop the selected work item without automatic alternatives',async()=>{
+    const r=runtime({app:true,respond:o=>o.onload(ok('{"wrong":true}'))});
+    r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,1);
+    assert.match(r.evaluate('translationError'),/không có câu hoặc ID hợp lệ/);
+    r.advance(3600000);r.evaluate('translate(sentences[0],1)');await turn();assert.equal(r.calls.length,1);
+    assert.equal(r.evaluate('retryCues.get(translationKey(sentences[0])).count'),1);
+});
+
+test('normal translation callbacks and lifecycle events never retain text payloads',async()=>{
+    const r=runtime({app:true,respond:o=>o.onload(ok('Private subtitle content'))}),events=[];r.context.traceEvent=e=>events.push(e);
+    let result;await new Promise(resolve=>r.api.requestServiceTextCallback(p(),'Private input',(error,text,raw,diagnostics)=>{result={error,text,raw,diagnostics};resolve();}));
+    assert.equal(result.text,'Private subtitle content');assert.equal(result.raw,'');assert.equal(result.diagnostics.requestPayload,undefined);
+    r.evaluate('translate(sentences[0],1)');await turn();
+    assert.ok(!JSON.stringify(events).includes('Private subtitle content'));assert.ok(!JSON.stringify(events).includes('Hello 0'));
+    assert.equal(r.evaluate('typeof inspector'),'undefined');assert.equal(r.evaluate('typeof detailedDebug'),'undefined');
+});
+
+
+test('a late parallel success cannot hide a permanent error on another translation cue',async()=>{
+    const r=runtime({app:true});r.evaluate('translate(sentences[0],1);translate(sentences[1],1)');await turn();assert.equal(r.calls.length,2);
+    r.calls[0].onload(fail(400));await turn();r.calls[1].onload(ok('Thành công song song'));await turn();
+    assert.match(r.evaluate('translationError'),/HTTP 400/);assert.equal(r.evaluate('serviceProblemSnapshot().length'),1);
+    assert.equal(r.evaluate('serviceProblemSnapshot()[0].classification'),'permanent');assert.equal(r.evaluate('translations.size'),1);
 });

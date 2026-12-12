@@ -16,9 +16,12 @@
         if(p.requests?.asr?.bodyType==='json'){const bytes=new Uint8Array(await blob.arrayBuffer());let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));context.audioBase64=btoa(str);}
         asrCheck(signal);return context;
     }
-    async function asrRequestSegment(p,blob,from,to,signal,report){
+    async function asrRequestSegment(p,blob,from,to,signal,report,state={}){
         const context=await asrAudioContext(p,blob,signal);
-        const result=await requestAsrResult(p,context,signal,report);asrCheck(signal);const spec=p.polling?p.requests?.status:p.requests?.asr;return asrTimestampCues(result,from,to,spec?.timeUnit,spec?.cueFields);
+        context.traceId=state.traceId;
+        const result=await requestAsrResult(p,context,signal,report,state);asrCheck(signal);const spec=p.polling?p.requests?.status:p.requests?.asr;
+        try{return asrTimestampCues(result,from,to,spec?.timeUnit,spec?.cueFields);}
+        catch(error){error.code='ASR_RESULT_INVALID';error.retryable=false;throw error;}
     }
     // VAD only selects boundaries: never discard audio or compress its timeline.
     const asrVadVersion='silero-v5-ort-1.20.1-boundary-v1';
@@ -56,13 +59,14 @@
             }finally{state.dispose?.();sr.dispose?.();}
         }finally{await session.release();}
     }
-    function asrPlanChunks(samples,seconds,scores=null){
+    function asrPlanChunks(samples,seconds,scores=null,startupSeconds=0){
         const size=Math.max(1,Math.round(seconds*16000)),chunks=[];
         let from=0;while(from<samples){
-            let to=Math.min(samples,from+size);
+            const length=from===0&&startupSeconds>0?Math.min(size,Math.round(startupSeconds*16000)):size;
+            let to=Math.min(samples,from+length);
             if(scores&&to<samples){
                 // Prefer a >= 320 ms quiet run in the final 20% of each chunk.
-                const min=Math.ceil((from+size*0.8)/512),max=Math.floor(to/512);
+                const min=Math.ceil((from+length*0.8)/512),max=Math.floor(to/512);
                 let best=0,run=0;
                 for(let i=min;i<max;i++){if(scores[i]<0.35){run++;if(run>=10)best=(i-4)*512;}else run=0;}
                 if(best>from&&best<=to)to=best;
@@ -70,10 +74,10 @@
             chunks.push({from,to});from=to;
         }return chunks;
     }
-    async function asrVadPlan(pcm,chunk,mode,signal,report){
-        if(mode==='off')return asrPlanChunks(pcm.length,chunk);
-        if(mode==='rms'){asrCheck(signal);return asrPlanChunks(pcm.length,chunk,asrRmsScores(pcm));}
-        try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report));}
+    async function asrVadPlan(pcm,chunk,mode,signal,report,startupSeconds=0){
+        if(mode==='off')return asrPlanChunks(pcm.length,chunk,null,startupSeconds);
+        if(mode==='rms'){asrCheck(signal);return asrPlanChunks(pcm.length,chunk,asrRmsScores(pcm),startupSeconds);}
+        try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report),startupSeconds);}
         catch(e){asrCheck(signal);throw Error('Silero VAD không chạy được: '+String(e.message||e)+' · Chọn RMS hoặc Tắt trong Buffer');}
     }
     function asrWindowIndices(plan,position,ahead){
@@ -95,10 +99,36 @@
     function asrPartCues(parts){
         return [...parts].sort((a,b)=>a[0]-b[0]).flatMap(([index,cues])=>cues.map((c,i)=>({...c,id:index+':'+i})));
     }
-    async function asrProcessPart(pcm,plan,index,providers,signal,report){
-        const {from,to}=plan[index],blob=asrWav(pcm.subarray(from,to));let error,deferred;
-        for(const p of providers){asrCheck(signal);try{report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName+' · model '+p.model);return await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text));}catch(e){asrCheck(signal);const safe=Object.assign(Error(serviceRedact(e.message||String(e),p)),{code:e.code,retryAt:e.retryAt,blocked:e.blocked,status:e.status});if(e.code==='SERVICE_COOLDOWN'){if(!deferred||(safe.retryAt??Infinity)<(deferred.retryAt??Infinity))deferred=safe;report('Hoãn đoạn '+(index+1)+' · '+safe.message);}else{error=safe;report('Lỗi đoạn '+(index+1)+' · '+error.message);}}}
-        throw error||deferred||Error('Chưa chọn model ASR');
+    function asrRestoreJobs(plan,checkpoint,parts=new Map()){
+        const jobs=new Map();
+        for(const item of checkpoint?.jobs||[]){
+            if(!Number.isInteger(item.index)||!plan[item.index]||parts.has(item.index))continue;
+            const jobId=['string','number'].includes(typeof item.jobId)?String(item.jobId):'';
+            if(jobId.length>512||!jobId&&!item.ambiguous&&!item.submittedAt)continue;
+            jobs.set(item.index,{jobId,acceptedAt:Number(item.acceptedAt)||0,submittedAt:Number(item.submittedAt)||0,deadlineAt:Number(item.deadlineAt)||0,ambiguous:!!item.ambiguous||!jobId&&!!item.submittedAt,terminal:!!item.terminal,terminalMessage:String(item.terminalMessage||'').slice(0,500),expired:!!item.expired});
+        }return jobs;
+    }
+    function asrFailureState(previous,error,kind,now=Date.now()){
+        const count=previous?.count||0;
+        if(kind==='abort')return previous||null;
+        if(kind==='cooldown')return {count,until:error.retryAt??now+1000,blocked:!!error.blocked,error};
+        const next=count+1,blocked=kind==='permanent'||error.retryable===false||next>=3;
+        return {count:next,until:blocked?Infinity:now+Math.min(60000,5000*next),blocked,error};
+    }
+    async function asrProcessPart(pcm,plan,index,p,signal,report,state={}){
+        asrCheck(signal);if(!p)throw Error('Chưa chọn model ASR');
+        const {from,to}=plan[index],name='Đoạn '+(index+1)+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s';
+        const traceId=typeof traceBegin==='function'?traceBegin({kind:'asr',scope:'job',name,provider:p,phase:'local',audioSeconds:state.jobId?undefined:(to-from)/16000}):null;
+        state.traceId=traceId;
+        try{
+            report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName+' · model '+p.model);
+            const blob=asrWav(pcm.subarray(from,to)),cues=await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text),state);
+            if(typeof traceEnd==='function')traceEnd(traceId,'success');return cues;
+        }catch(error){
+            if(typeof traceEnd==='function')traceEnd(traceId,error.name==='AbortError'?'abort':error.code==='SERVICE_COOLDOWN'?'deferred':'error',{error:serviceRedact(error.message||String(error),p),status:error.status});
+            // Preserve error classification and the accepted remote job handle.
+            error.message=serviceRedact(error.message||String(error),p);throw error;
+        }finally{delete state.traceId;}
     }
     // One dispatcher, woken by the existing runtime and request completions.
     function asrDispatch(job){

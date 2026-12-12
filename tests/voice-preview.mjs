@@ -65,16 +65,19 @@ test('unified preview cleanup also aborts an API or Edge preview owner',()=>{
     assert.equal(audioStops,1);assert.equal(app.calls.cancel,1);assert.equal(app.run('systemVoicePreview'),null);
 });
 
-test('preview retries system synthesis failure without changing provider and allows native language default',()=>{
+test('a failed preview keeps the chosen voice and language until the user retries',()=>{
     const app=previewHarness();app.run('startSystemVoicePreview({type:"speech",voice:"default"})');
     assert.equal(app.spoken[0].lang,'vi-VN');assert.equal(app.spoken[0].voice,undefined);
-    app.spoken[0].onerror({error:'synthesis-failed'});assert.equal(app.spoken.length,1);assert.equal(app.calls.cancel,1);
-    app.advance();assert.equal(app.spoken.length,2);assert.equal(app.spoken[1].lang,undefined);
-    app.spoken[1].onstart();app.spoken[1].onend();assert.match(app.nodes.voiceStatus.textContent,/chưa xác nhận đúng ngôn ngữ/);
+    app.spoken[0].onerror({error:'synthesis-failed'});app.advance();
+    assert.equal(app.spoken.length,1);assert.equal(app.timers.size,0);assert.equal(app.run('systemVoicePreview'),null);
+    assert.match(app.nodes.voiceStatus.textContent,/Chọn giọng khác hoặc thử lại/);
+    app.run('startSystemVoicePreview({type:"speech",voice:"default"})');
+    assert.equal(app.spoken.length,2);assert.equal(app.spoken[1].lang,'vi-VN');
 });
-test('stopping a failed preview cancels pending retry and stale callbacks',()=>{
-    const app=previewHarness();app.run('startSystemVoicePreview()');app.spoken[0].onerror({error:'synthesis-failed'});
-    assert.equal(app.timers.size,1);app.run('stopSystemVoicePreview()');app.advance();assert.equal(app.spoken.length,1);assert.equal(app.run('systemVoicePreview'),null);
+test('stopping a failed preview never schedules an alternate voice',()=>{
+    const app=previewHarness();app.run('startSystemVoicePreview()');const delayed=app.spoken[0].onerror;
+    delayed({error:'synthesis-failed'});assert.equal(app.timers.size,0);app.run('stopSystemVoicePreview()');app.advance();delayed({error:'network'});
+    assert.equal(app.spoken.length,1);assert.equal(app.run('systemVoicePreview'),null);
 });
 test('preview does not repeat speech after it has started',()=>{
     const app=previewHarness();app.run('startSystemVoicePreview()');app.spoken[0].onstart();app.spoken[0].onerror({error:'synthesis-failed'});

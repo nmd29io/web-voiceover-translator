@@ -23,12 +23,12 @@
         const fmt=t=>{const s=Math.max(0,Math.floor(Number(t)||0));return(s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
         function bar(parent){const shell=make('div','wvCacheBar'),a=make('i','wvCacheAudio'),tr=make('i','wvCacheText');shell.append(a,tr);parent.append(shell);return {a,tr};}
         const homeWrap=make('div','wvCacheHome');homeWrap.tabIndex=0;homeWrap.setAttribute('role','button');homeWrap.setAttribute('aria-label','Mở Buffer');homeWrap.onclick=openBuffer;homeWrap.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openBuffer();}};homeRow.b.after(homeWrap);
-        const homeBar=bar(homeWrap),asrHome=make('small','wvCacheLegend'),summary=make('div','wvCacheSummary'),label=make('div','wvCacheLine'),count=make('strong');label.append(make('span','','Buffer hiện tại'),count);summary.append(label);const mainBar=bar(summary),legend=make('div','wvCacheLegend');summary.append(legend);const asrDetail=make('div','wvCacheLegend');summary.append(asrDetail);homeWrap.append(asrHome);
+        const homeBar=bar(homeWrap),asrHome=make('small','wvCacheLegend'),summary=make('div','wvCacheSummary'),label=make('div','wvCacheLine'),count=make('strong');label.append(make('span','','Buffer hiện tại'),count);summary.append(label);const mainBar=bar(summary),legend=make('div','wvCacheLegend'),readySeconds=make('div','wvCacheLine'),workState=make('small','wvCacheLegend');summary.append(readySeconds,legend,workState);const asrDetail=make('div','wvCacheLegend');summary.append(asrDetail);homeWrap.append(asrHome);
         const timeHeading=make('div','wvCacheLine'),timeNow=make('span'),durationLabel=make('span');timeHeading.append(timeNow,durationLabel);
         const track=make('div','wvTimelineTrack'),canvas=make('canvas'),marker=make('i','wvTimelineCursor'),previewMarker=make('i','wvTimelinePreview');canvas.width=720;canvas.height=12;canvas.setAttribute('aria-label','Bản đồ cache toàn video');track.append(canvas,marker,previewMarker);
         const range=make('input');range.type='range';range.min='0';range.step='0.1';range.setAttribute('aria-label','Vị trí xem cache');
         const rangeLabel=make('div','wvCacheLine'),rangeTime=make('span');rangeLabel.append(make('span','','Vị trí xem cache'),rangeTime);
-        const timeline=make('div','wvCacheSummary'),scope=make('select'),follow=make('button','wvAction','Về vị trí đang phát');scope.add(new Option('Gần vị trí phát','near'));scope.add(new Option('Toàn video','all'));timeline.append(scope,timeHeading,track,make('div','wvCacheLegend','Xanh lá: audio · Xanh dương: bản dịch · Xám: chưa cache · Tối: không có lời thoại'),rangeLabel,range,make('small','','Vạch trắng: đang phát. Chấm vàng: vị trí xem trước. Chỉ xem cache hiện có, không tua hay tải thêm.'),follow);
+        const timeline=make('div','wvCacheSummary'),scope=make('select'),follow=make('button','wvAction','Về vị trí đang phát');scope.add(new Option('Gần vị trí phát','near'));scope.add(new Option('Toàn video','all'));timeline.append(scope,timeHeading,track,make('div','wvCacheLegend','Xanh lá: audio · Xanh dương: bản dịch · Tím: phụ đề gốc · Vàng: đang xử lý · Xám: chưa xử lý · Tối: khoảng lặng đã biết'),rangeLabel,range,make('small','','Vạch trắng: đang phát. Chấm vàng: vị trí xem trước. Chỉ xem cache hiện có, không tua hay tải thêm.'),follow);
         const open=make('button','wvAction','Bản đồ và xem trước cache');open.type='button';open.onclick=openPreview;buffer.prepend(summary,open);
         const view=make('div'),mode=make('select'),filter=make('select'),previewTitle=make('small'),notice=make('small'),list=make('div'),nav=make('div','wvPreviewNav'),prev=make('button','','‹ Trước'),next=make('button','','Sau ›'),pageLabel=make('small');
         mode.setAttribute('aria-label','Loại preview');filter.setAttribute('aria-label','Trạng thái cache');
@@ -65,8 +65,11 @@
             const [start,end]=bounds(),d=end-start;sig+='|'+scope.value+'|'+start+'|'+end;if(!(d>0&&Number.isFinite(d))||sig===timelineSignature)return;
             const now=performance.now();if(timelineSignature&&now-lastDraw<1000)return;timelineSignature=sig;lastDraw=now;
             const ctx=canvas.getContext('2d');if(!ctx)return;const w=canvas.width,h=canvas.height,cached=new Uint8Array(w);
-            for(const c of sentences){const a=Math.max(0,Math.floor((c.start-start)/d*w)),b=Math.min(w,Math.ceil((c.end-start)/d*w));if(a>=w||b<=a)continue;const s=cacheCueState(c),level=s.audio?3:s.translated?2:1;for(let x=a;x<b;x++)if(level>cached[x])cached[x]=level;}
-            const colors=['#252525','#484848','#6299db','#66bb8a'];for(let a=0;a<w;){let b=a+1;while(b<w&&cached[b]===cached[a])b++;ctx.fillStyle=colors[cached[a]];ctx.fillRect(a,0,b-a,h);a=b;}
+            const fill=(from,to,level)=>{const a=Math.max(0,Math.floor((from-start)/d*w)),b=Math.min(w,Math.ceil((to-start)/d*w));if(b>a)cached.fill(level,a,b);};
+            if(subtitleSourceMode==='asr'){const asr=asrBufferSnapshot(),done=new Set(asr.done),inflight=new Set(asr.inflight);for(let i=0;i<asr.plan.length;i++){const part=asr.plan[i];if(done.has(i))fill(part.from/16000,part.to/16000,1);else if(inflight.has(i))fill(part.from/16000,part.to/16000,5);}}
+            else if(verified&&sentences.length)fill(0,sentences.at(-1).end,1);
+            for(const c of sentences){const a=Math.max(0,Math.floor((c.start-start)/d*w)),b=Math.min(w,Math.ceil((c.end-start)/d*w));if(a>=w||b<=a)continue;const s=cacheCueState(c),waiting=pending.has(translationKey(c))||s.text&&audioJobs.has(audioKey(c,s.text)),level=s.audio?4:s.translated?3:waiting?5:2;for(let x=a;x<b;x++)cached[x]=level;}
+            const colors=['#484848','#252525','#a18acb','#6299db','#66bb8a','#d1ae61'];for(let a=0;a<w;){let b=a+1;while(b<w&&cached[b]===cached[a])b++;ctx.fillStyle=colors[cached[a]];ctx.fillRect(a,0,b-a,h);a=b;}
         }
         function drawPreview(signature){
             const [a,b]=bounds(),t=clamp(previewAt??video?.currentTime??0,a,b),start=cueStart(t),end=Math.min(sentences.length,start+bufferConfig.bufferMax);
@@ -85,7 +88,7 @@
             if(!data.length)list.append(make('small','','Không có cue phù hợp tại vị trí này.'));
             prev.disabled=previewPage===0;next.disabled=previewPage+1>=pages;write(pageLabel,(previewPage+1)+' / '+pages);
         }
-        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,bufferConfig.bufferMax,translationNeeded(),ttsPrimary()?.id,ttsPrimary()?.voice,ttsPrimary()?.prompts?.tts,ttsFallback()?.id,ttsFallback()?.voice,ttsFallback()?.prompts?.tts,video?.duration,verified?.key,loadedTrackRevision,sentences.length].join('|');}
+        function signature(){return [translationCacheRevision,translationEpoch,translations.size,audioGenerated,audioCache.size,audioEpoch,audioJobs.size,pending.size,typeof asrJob!=='undefined'?asrJob?.parts?.size:0,typeof asrJob!=='undefined'?asrJob?.pending?.size:0,bufferConfig.bufferMax,translationNeeded(),ttsPrimary()?.id,ttsPrimary()?.voice,ttsPrimary()?.prompts?.tts,video?.duration,verified?.key,loadedTrackRevision,sentences.length].join('|');}
         mode.onchange=filter.onchange=()=>{previewPage=0;previewSignature='';stopPreview();drawPreview(signature());};
         prev.onclick=()=>{previewPage=Math.max(0,previewPage-1);previewSignature='';stopPreview();drawPreview(signature());};
         next.onclick=()=>{previewPage++;previewSignature='';stopPreview();drawPreview(signature());};
@@ -97,7 +100,7 @@
                 asrHome.hidden=asrDetail.hidden=!asr;
                 if(asr){const label='ASR trước: '+Math.floor(asr.ahead)+'/'+asr.target+'s · '+asr.pending+' job · '+asr.cues+' cue';write(asrHome,label);write(asrDetail,label+' · Tổng '+fmt(asr.covered)+'/'+fmt(asr.duration)+(asr.complete?' · Hoàn thành':asr.running?' · Đang nhận dạng':' · Đã dừng'));}
                 const s=bufferSnapshot(),text=bufferReadyLabel(s);
-                write(homeRow.value,text);homeWrap.title='Số cue sẵn sàng liên tục / mục tiêu';updateBar(homeBar,s);updateBar(mainBar,s);write(count,text);
+                const ahead=readyAheadSnapshot(),seconds=Math.floor(ahead.playable);write(homeRow.value,seconds+'s · '+text);homeWrap.title='Thời gian video sẵn sàng liên tục từ vị trí đang phát';write(readySeconds,(ahead.mode==='speech'?'Văn bản sẵn sàng: ':ahead.mode==='audio'?'Audio sẵn sàng trước: ':'Phụ đề sẵn sàng trước: ')+seconds+' giây');write(workState,'Đang chạy: ASR '+(asr?.pending||0)+' · Dịch '+new Set(pending.values()).size+' · TTS '+audioJobs.size);updateBar(homeBar,s);updateBar(mainBar,s);write(count,text);
                 write(legend,(s.useTranslation?'Bản dịch: '+s.tr+'/'+s.total:'Dịch thuật tắt')+' · '+(s.hasAudio?'Audio: '+s.au+'/'+s.total:enabled?'Web Speech / không có audio cache':'TTS tắt'));
             }else if(page==='buffer-preview'){if(previewAt===null)previewAt=video?.currentTime||0;renderPosition();drawTimeline(signature());drawPreview(signature());}
         }};

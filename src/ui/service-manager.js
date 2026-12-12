@@ -1,12 +1,12 @@
     function refreshTranslationServiceOptions(initial=false){
         const models=serviceProviders('translation');
-        for(const id of ['primaryProvider','fallbackProvider']){
+        for(const id of ['primaryProvider']){
             const select=$(id);if(!select)continue;let selected=select.value;
-            if(initial)try{selected=localStorage.getItem('bili-ai-'+id)||selected;}catch{}
+            if(initial)try{selected=localStorage.getItem('bili-ai-'+id)||select.dataset.saved||selected;}catch{}
             if(selected==='vp')selected='stv';
-            select.replaceChildren(...(id==='fallbackProvider'?[new Option('Không dùng','')]:[]),...models.map(p=>new Option(p.displayName||p.modelName||p.name,p.id)));
+            select.replaceChildren(new Option('Chưa chọn',''),...models.map(p=>new Option(p.displayName||p.modelName||p.name,p.id)));
             if(!models.length)select.add(new Option('Chưa có model dịch',''));
-            select.value=id==='fallbackProvider'&&!$('fallbackEnabled').checked?'':models.some(p=>p.id===selected)?selected:id==='fallbackProvider'?'':models[0]?.id||'';
+            select.value=models.some(p=>p.id===selected)?selected:'';
             select.disabled=!models.length;
             try{localStorage.setItem('bili-ai-'+id,select.value);}catch{}
         }
@@ -16,7 +16,7 @@
         const make=(tag,text='',cls='')=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el;};
         const wrap=make('div','','group wvServiceManager'),list=make('div'),form=make('div','','wvConfigForm'),statusLine=make('small','','wvServiceStatus');
         wrap.id='wvServiceManager';statusLine.id='serviceManagerStatus';statusLine.setAttribute('role','status');form.hidden=true;
-        wrap.append(list,form,statusLine);$('fallbackProvider').closest('label').after(wrap);
+        wrap.append(list,form,statusLine);$('primaryProvider').closest('label').after(wrap);
         const style=make('style');style.textContent='.wvServiceManager{min-width:0}.wvServiceManager [hidden]{display:none!important}.wvConfigRow{display:flex;align-items:center;gap:6px;margin:4px 0}.wvConfigRow select{flex:1;min-width:0;width:0!important}.wvConfigRow>button:first-child{flex:1;text-align:left;min-width:0;white-space:normal;overflow-wrap:anywhere}.wvConfigRow small{display:block;font-weight:normal;color:#aab1bc}.wvConfigForm label{display:block!important;margin:6px 0}.wvConfigForm textarea,.wvConfigForm select,.wvConfigForm input:not([type=checkbox]){box-sizing:border-box;max-width:none!important;width:100%!important}.wvConfigText{font:12px/1.45 monospace!important;min-height:180px!important;height:40vh;max-height:52vh!important;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;tab-size:2;overscroll-behavior:auto;touch-action:pan-y}@media(pointer:coarse){.wvConfigText{font-size:16px!important;resize:none}}.wvConfigKeys{min-height:38px!important;max-height:90px!important;resize:vertical}.wvServiceStatus,.wvConfigResult{white-space:pre-wrap;overflow-wrap:anywhere}.wvConfigResult{font:11px/1.4 monospace;max-height:160px;overflow:auto}.wvServiceActions{display:flex;flex-wrap:wrap;gap:4px}.wvConfigForm details{margin:6px 0}';root.append(style);
         const add=make('button','+ Thêm dịch vụ'),preset=make('select');preset.setAttribute('aria-label','Mẫu config');
         const presetNames=[['openai','OpenAI-compatible'],['gemini','Gemini 3.8 TTS'],['http','Custom HTTP'],['subtitle','Subtitle API'],['asr','ASR API'],['index-echo','Index Echo 9B (ASR)'],['android','Android Bridge'],['edge','Edge TTS'],['speech','Web Speech'],['stv','Sáng Tác Việt']];
@@ -162,7 +162,7 @@
         };
         $('ttsToggle').addEventListener('click',stopTests);window.addEventListener('pagehide',stopTests);
         function applyChanges(change){
-            const ids=['primaryProvider','fallbackProvider'],before=ids.map(id=>$(id)?.value);
+            const ids=['primaryProvider'],before=ids.map(id=>$(id)?.value);
             refreshTranslationServiceOptions();
             const affected=!change||ids.some((id,i)=>before[i]!==$(id)?.value||change.changed.has(before[i]));
             if(typeof refreshSubtitleApiOptions==='function')refreshSubtitleApiOptions(change);if(typeof refreshAsrOptions==='function')refreshAsrOptions(change);

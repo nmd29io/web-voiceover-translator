@@ -112,11 +112,20 @@ test('pause/buffering restore volume and preserve one utterance for resume; seek
   assert.equal(h.stats.play,0,'only audio playback resumes; scheduler never starts the video');
 });
 
-test('Web Speech fallback waits for audio once and stays one utterance per cue',()=>{
-  const h=harness({scheduler:true});h.ui.speechFallback.checked=true;h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
-  h.run('tick()');assert.equal(h.stats.tts,0);h.advance(1600);h.v.currentTime=1.6;h.run('tick()');assert.equal(h.stats.tts,1);assert.equal(h.ctx.cursor,1);
-  h.advance(300);h.v.currentTime=1.9;h.run('tick()');assert.equal(h.stats.tts,1);
-  h.v.currentTime=6.1;h.run('tick()');assert.equal(h.ctx.active,null,'stale Web Speech is cancelled at next cue deadline');
+test('an unavailable audio model never switches to Web Speech after the recovery wait',()=>{
+  const h=harness({scheduler:true});h.ui.speechFallback.checked=true;
+  h.ctx.ttsFallback=()=>{throw Error('legacy fallback must not be consulted');};
+  h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
+  h.run('tick()');assert.equal(h.stats.tts,0);h.advance(1600);h.v.currentTime=1.6;h.run('tick()');
+  assert.equal(h.stats.tts,0);assert.equal(h.ctx.cursor,1);assert.equal(h.ctx.active,null);
+});
+
+test('explicit Web Speech selection stays one utterance per cue',()=>{
+  const h=harness({scheduler:true});h.ctx.ttsPrimary=()=>({id:'system',name:'Web Speech',type:'speech'});
+  h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
+  h.run('tick()');assert.equal(h.stats.tts,1);assert.equal(h.ctx.cursor,1);
+  h.advance(300);h.v.currentTime=.3;h.run('tick()');assert.equal(h.stats.tts,1);
+  h.v.currentTime=6.1;h.run('tick()');assert.equal(h.ctx.active.text,'Next','next cue replaces stale Web Speech at its deadline');assert.equal(h.stats.tts,2);
 });
 
 test('hidden playing video continues cached speech without caption or metrics rendering',()=>{
@@ -127,8 +136,8 @@ test('hidden playing video continues cached speech without caption or metrics re
 });
 
 test('long user pause extends the system-speech watchdog before asynchronous resume events',()=>{
-  const h=harness({scheduler:true});h.ui.speechFallback.checked=true;h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
-  h.run('tick()');h.advance(1600);h.v.currentTime=1.6;h.run('tick()');const active=h.ctx.utterance;assert.ok(active);
+  const h=harness({scheduler:true});h.ctx.ttsPrimary=()=>({id:'system',name:'Web Speech',type:'speech'});h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
+  h.run('tick()');const active=h.ctx.utterance;assert.ok(active);
   h.v.paused=true;h.run('events.pause()');h.advance(20000);h.v.paused=false;h.run('events.playing();tick()');
   assert.equal(h.ctx.utterance,active);assert.equal(h.stats.tts,1);assert.equal(h.ctx.errors,0);
 });
@@ -170,11 +179,11 @@ test('cancelled audio job releases its hard timeout even if the provider ignores
   assert.equal(h.run('audioErrors'),0);
 });
 
-test('cooldown skips a blocked audio route without waiting and uses speech fallback',()=>{
+test('cooldown skips a blocked audio route without switching providers',()=>{
   const h=harness({scheduler:true});h.ui.speechFallback.checked=true;
   h.ctx.serviceHealthStatus=()=>({available:false,probing:false});
   h.setCues([{start:0,end:6,text:'A moderately long sentence.'}]);h.run('tick()');
-  assert.equal(h.stats.tts,1);assert.equal(h.ctx.cursor,1);
+  assert.equal(h.stats.tts,0);assert.equal(h.ctx.cursor,1);assert.equal(h.ctx.active,null);
 });
 
 test('expired cue failure does not prevent a fresh audio wait',()=>{
@@ -182,4 +191,33 @@ test('expired cue failure does not prevent a fresh audio wait',()=>{
   h.setCues([{start:0,end:6,text:'A moderately long sentence.'}]);
   h.run('audioFailures.set(audioKey(sentences[0],sentences[0].text),{count:1,until:Date.now()-1});tick()');
   assert.equal(h.stats.tts,0);assert.equal(h.ctx.cursor,0);
+});
+
+
+test('TTS network failures have a three-attempt ceiling; manual retry keeps completed cache',async()=>{
+  const h=harness();h.setCues([{start:0,end:5,text:'A'},{start:5,end:8,text:'B'}]);h.cache(1,2);
+  let requests=0;h.ctx.ttsProviderAudio=async()=>{requests++;throw Object.assign(Error('Network error'),{code:'NETWORK_ERROR'});};
+  for(let i=0;i<3;i++){h.run('requestAudio(sentences[0],sentences[0].text)');await new Promise(resolve=>setImmediate(resolve));h.advance(10000);}
+  assert.equal(requests,3);assert.equal(h.run('audioFailures.get(audioKey(sentences[0],sentences[0].text)).count'),3);
+  assert.equal(h.run('audioFailures.get(audioKey(sentences[0],sentences[0].text)).until'),Infinity);
+  h.advance(3600000);h.run('requestAudio(sentences[0],sentences[0].text)');await new Promise(resolve=>setImmediate(resolve));assert.equal(requests,3);
+  h.run('retryAudio();requestAudio(sentences[0],sentences[0].text)');await new Promise(resolve=>setImmediate(resolve));assert.equal(requests,4);
+  assert.equal(h.run('audioCache.size'),1);assert.ok(h.run('cachedAudioForCue(sentences[1],sentences[1].text)'));
+});
+
+test('TTS cooldown deferrals do not use the attempt budget and cancellation preserves completed audio',async()=>{
+  const h=harness();h.setCues([{start:0,end:5,text:'A'},{start:5,end:8,text:'B'}]);h.cache(1,2);
+  h.ctx.ttsProviderAudio=async()=>{throw Object.assign(Error('cooldown'),{code:'SERVICE_COOLDOWN',retryAt:10000});};
+  h.run('requestAudio(sentences[0],sentences[0].text)');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.run('audioFailures.get(audioKey(sentences[0],sentences[0].text)).count'),0);assert.equal(h.run('audioErrors'),0);
+  h.run('cancelAudioJobs()');assert.equal(h.run('audioCache.size'),1);
+});
+
+test('audio cache is reusable only for the currently selected model and voice',()=>{
+  const h=harness();h.setCues([{start:0,end:5,text:'A'}]);h.cache(0,2);
+  assert.ok(h.run('cachedAudioForCue(sentences[0],sentences[0].text)'));
+  h.ctx.ttsPrimary=()=>({id:'other',name:'Other',type:'http',revision:'1',voice:'new'});
+  assert.equal(h.run('cachedAudioForCue(sentences[0],sentences[0].text)'),null);assert.equal(h.run('audioCache.size'),1);
+  h.ctx.ttsPrimary=()=>({id:'api',name:'Fixture API',type:'http',revision:'1',limits:{}});
+  assert.ok(h.run('cachedAudioForCue(sentences[0],sentences[0].text)'));
 });

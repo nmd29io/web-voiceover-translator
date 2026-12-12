@@ -1,4 +1,4 @@
-    // External subtitle fallback is opt-in, per site, with one cached attempt per media/configuration.
+    // Explicit Subtitle API source: one selected model and one cached attempt per media/configuration.
     let subtitleApiController=null,subtitleApiCache=null,subtitleApiEpoch=0;
     function cancelSubtitleApi(){subtitleApiEpoch++;subtitleApiController?.abort();subtitleApiController=null;subtitleApiCache=null;}
     function subtitleApiContext(info){
@@ -23,7 +23,7 @@
             const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit,p.requests.subtitle.cueFields);
             let hash=2166136261;for(const cue of cues){const value=JSON.stringify([cue.start,cue.end,cue.text]);for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619);}
             const track={uid:'external:'+id,revision:p.revision+':'+(hash>>>0).toString(36),identity:key,externalApi:true,lan:'und',lan_doc:p.displayName,source:'API phụ đề',cues};
-            subtitleApiCache={signature,track};return track;
-        }catch(e){if(current()){const error='API phụ đề: '+serviceRedact(e.message,p);subtitleApiCache={signature,track:null,error};status(error);}return null;}
+            subtitleApiCache={signature,track};if(typeof serviceProblemClear==='function')serviceProblemClear('subtitle',p);return track;
+        }catch(e){if(current()){const error='API phụ đề: '+serviceRedact(e.message,p);subtitleApiCache={signature,track:null,error};if(typeof serviceProblem==='function')serviceProblem('subtitle',p,e);if(typeof traceEvent==='function')traceEvent({kind:'subtitle',level:'error',provider:p,message:error});status(error);}return null;}
         finally{if(subtitleApiController===ctrl)subtitleApiController=null;}
     }

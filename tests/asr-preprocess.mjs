@@ -31,14 +31,14 @@ test('Silero WASM inference uses 512 samples, retains recurrent state and releas
  const scores=await vm.runInContext('asrSileroScores(new Float32Array(700),null,()=>{},loader)',ctx);assert.deepEqual(Array.from(scores),[0.25,0.25]);assert.equal(calls,2);assert.equal(released,true);
 });
 
-test('ASR diagnostic log is bounded and coalesces repetitive progress',async()=>{
+test('ASR status feeds the shared log without a separate diagnostic store',async()=>{
  const controller=await readFile(new URL('../src/asr/controller.js',import.meta.url),'utf8');
- const sandbox=vm.createContext({$:()=>null});vm.runInContext(controller,sandbox);
- vm.runInContext("asrReport('Tải audio 1.0 MiB');asrReport('Tải audio 2.0 MiB');asrReport('Upload ASR');",sandbox);
- assert.equal(vm.runInContext('asrLogEntries.length',sandbox),2);assert.equal(vm.runInContext('asrLogEntries[0].count',sandbox),2);
- vm.runInContext("for(let i=0;i<140;i++)asrReport('Đoạn '+i);asrReport('https://example.test/?token=secret');",sandbox);
- assert.equal(vm.runInContext('asrLogEntries.length',sandbox),120);assert.ok(!vm.runInContext('asrLogText()',sandbox).includes('secret'));
- vm.runInContext('asrClearLog()',sandbox);assert.equal(vm.runInContext('asrLogText()',sandbox),'');
+ const events=[],status={textContent:''},sandbox=vm.createContext({$:()=>status,traceEvent:event=>events.push(event)});vm.runInContext(controller,sandbox);
+ vm.runInContext("asrReport('Tải audio 1.0 MiB');asrReport('Tải audio 1.0 MiB');asrReport('Upload ASR');",sandbox);
+ assert.equal(events.length,2);assert.equal(events[0].kind,'asr');
+ vm.runInContext("asrReport('https://example.test/?token=secret Bearer abc123');",sandbox);
+ assert.ok(!events.at(-1).message.includes('secret'));assert.ok(!events.at(-1).message.includes('abc123'));assert.equal(status.textContent,'[URL] Bearer [redacted]');
+ assert.equal(vm.runInContext('typeof asrLogEntries',sandbox),'undefined');
 });
 
 test('DASH byte range download assembles contiguous ranges and rejects incomplete response',async()=>{
@@ -79,5 +79,11 @@ test('ASR preserves cooldown metadata rather than counting it as transport failu
  const sandbox=vm.createContext({Blob,ArrayBuffer,DataView,Uint8Array,asrCheck:()=>{},serviceRedact:s=>s,asrRequestResult:()=>{}});
  const engine=await readFile(new URL('../src/asr/engine.js',import.meta.url),'utf8');vm.runInContext(engine,sandbox);
  vm.runInContext("asrRequestSegment=async()=>{throw Object.assign(Error('cooldown'),{code:'SERVICE_COOLDOWN',retryAt:12345})}",sandbox);
- await assert.rejects(vm.runInContext("asrProcessPart(new Float32Array(16),[{from:0,to:16}],0,[{displayName:'test',model:'2b'}],null,()=>{})",sandbox),e=>e.code==='SERVICE_COOLDOWN'&&e.retryAt===12345);
+ await assert.rejects(vm.runInContext("asrProcessPart(new Float32Array(16),[{from:0,to:16}],0,{displayName:'test',model:'2b'},null,()=>{})",sandbox),e=>e.code==='SERVICE_COOLDOWN'&&e.retryAt===12345);
+});
+
+test('new ASR plan starts with at most six seconds and retains exact full coverage',()=>{
+ const plan=JSON.parse(JSON.stringify(vm.runInContext('asrPlanChunks(16000*67,30,null,6)',ctx)));
+ assert.equal(plan[0].to,96000);assert.equal(plan[1].to-plan[1].from,480000);assert.equal(plan.at(-1).to,1072000);
+ for(let i=1;i<plan.length;i++)assert.equal(plan[i].from,plan[i-1].to);
 });

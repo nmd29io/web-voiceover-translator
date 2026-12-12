@@ -109,14 +109,14 @@ test('registry and transport coexist in one scope without JSON helper collisions
     assert.equal(new Set(names).size,names.length,'top-level helper names must be unique in concatenated build');
 });
 
-test('translation routing never resurrects removed defaults or uses STV for incompatible languages',()=>{
-    const app=registry();
-    Object.assign(app.context,{localStorage:{getItem:()=>null,setItem:()=>{}},structuredClone,$:()=>({value:'',checked:false}),allowStv:()=>false});
+test('translation does not substitute a removed or language-incompatible selected model',()=>{
+    const app=registry(),requests=[],controls={primaryProvider:{value:'stv'},fallbackProvider:{value:'index9'},fallbackEnabled:{checked:true}};
+    Object.assign(app.context,{localStorage:{getItem:()=>null,setItem:()=>{}},structuredClone,$:id=>controls[id],allowStv:()=>false,bufferConfig:{translationParallel:2,batchMax:15},verified:{key:'media'},video:{currentTime:0},videoKey:()=> 'media',mediaInfo:{key:'media'},sourceLanguage:()=> 'en',targetLanguage:()=> 'vi',sameLanguage:()=>false,sharedEnd:()=>1,cueStart:()=>0,sentences:[{contextIndex:0,start:0,end:1,text:'Hello'}],cancelAudioJobs(){},wake(){},nextTranslation:0,nextAudio:0,nextMetrics:0,requestServiceTextCallback:(p)=>{requests.push(p.id);return {abort(){}};}});
     vm.runInContext(providerSources.join('\n'),app.context);
-    assert.deepEqual(app.json('routeProviders("stv","index9",true)'),['index9']);
-    assert.deepEqual(app.json('routeProviders("stv","index9",false)'),[]);
-    app.evaluate('saveServiceRecords([])');
-    assert.deepEqual(app.json('routeProviders("index","stv",true)'),[]);
+    app.evaluate('translate(sentences[0],1)');assert.equal(requests.length,0);assert.match(app.evaluate('translationError'),/chỉ hỗ trợ Trung → Việt/);
+    assert.equal(app.evaluate('pending.size'),0);assert.equal(app.evaluate('translations.size'),0);
+    app.evaluate('saveServiceRecords([]);invalidateTranslation();translate(sentences[0],1)');
+    assert.equal(requests.length,0);assert.match(app.evaluate('translationError'),/Chưa có model dịch/);
 });
 
 test('native TTS providers migrate once without resurrecting deleted services',()=>{

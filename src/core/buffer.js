@@ -8,3 +8,19 @@
     function sharedEnd(start){bufferEnd=bufferWindow(start,sentences.length,bufferEnd,bufferConfig.bufferMax,bufferConfig.batchMax);return bufferEnd;}
     const cacheLimit=()=>bufferConfig.audioMB*1048576;
     const bufferCapacity=start=>Math.min(bufferConfig.bufferMax,Math.max(0,sentences.length-start));
+    // Coverage is video time, including only silence within a known source range.
+    function continuousReadySeconds(cues,position,knownEnd,ready,maxCues=600){
+        const end=Math.max(position,Number(knownEnd)||position);let count=0;
+        for(const cue of cues){if(cue.end<=position)continue;if(cue.start>=end)break;if(count++>=maxCues||!ready(cue))return Math.max(0,Math.min(end,cue.start)-position);}
+        return Math.max(0,end-position);
+    }
+    function readyAheadSnapshot(){
+        const position=Number(video?.currentTime)||0,useTranslation=translationNeeded(),p=ttsPrimary();
+        if(!verified||verified.key!==videoKey())return {source:0,translation:0,audio:null,playable:0,mode:'unknown'};
+        const asr=subtitleSourceMode==='asr'?asrBufferSnapshot():null,sourceEnd=asr?position+asr.ahead:Math.max(position,...sentences.slice(-1).map(c=>c.end));
+        const knownEnd=Number.isFinite(video?.duration)?Math.min(sourceEnd,video.duration):sourceEnd;
+        const textReady=c=>!useTranslation||!!getSpeechText(c),translation=continuousReadySeconds(sentences,position,knownEnd,textReady,bufferConfig.bufferMax);
+        const audio=enabled&&ttsIsAudio(p)?continuousReadySeconds(sentences,position,knownEnd,c=>{const text=getSpeechText(c);return textReady(c)&&!!text&&!!cachedAudioForCue(c,text);},bufferConfig.bufferMax):null;
+        const mode=!enabled?'text':p?.type==='speech'?'speech':ttsIsAudio(p)?'audio':'unknown';
+        return {source:Math.max(0,knownEnd-position),translation,audio,playable:mode==='audio'?audio:mode==='unknown'?0:translation,mode};
+    }

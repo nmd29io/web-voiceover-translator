@@ -41,6 +41,9 @@
         const before=routeVersions(services),after=routeVersions(next),changed=new Set([...before.keys(),...after.keys()].filter(id=>before.get(id)!==after.get(id)));
         GM_setValue(serviceStorageKey,{version:2,services:next,nativeTts:true,migrationSkipped:serviceMigrationSkipped});
         services=next;serviceRegistryIssue=serviceMigrationNotice();
+        // A saved edit is an explicit repair of these routes; stale permanent errors
+        // must not survive the new configuration or affect untouched models.
+        if(typeof resetServiceHealth==='function')for(const id of changed)resetServiceHealth(id);
         for(const listener of serviceListeners){try{listener({changed});}catch(e){console.warn('[Web Voice-over] Không cập nhật được giao diện dịch vụ:',e?.message||'Error');}}
     }
 

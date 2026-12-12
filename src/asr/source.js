@@ -10,12 +10,13 @@
     function asrGmGet(url,signal,progress,{json=false,referer=false,strict=false,range=null,returnMeta=false}={}){
         return new Promise((resolve,reject)=>{
             asrCheck(signal);let handle,settled=false;
-            const finish=(err,value)=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);err?reject(err):resolve(value);};
+            const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',name:json?'Lấy metadata audio':range?'Tải audio · Range':'Tải audio',method:'GET',phase:'request'}):null;
+            const finish=(err,value)=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);if(typeof traceEnd==='function')traceEnd(traceId,err?err.name==='AbortError'?'abort':'error':'success',{error:err?.message,status:err?.status||value?.status,bytes:value?.blob?.size||value?.size});err?reject(err):resolve(value);};
             const abort=()=>{finish(Object.assign(Error('ASR đã hủy'),{name:'AbortError'}));handle?.abort?.();};
             signal.addEventListener('abort',abort,{once:true});
             try{handle=GM_xmlhttpRequest({method:'GET',url,anonymous:true,...(strict?{redirect:'error'}:{}),responseType:json?'text':'arraybuffer',timeout:120000,headers:{...(referer?{Referer:'https://www.bilibili.com/'}:{}),...(range?{Range:'bytes='+range[0]+'-'+range[1],Accept:'*/*'}:{})},
                 onprogress:e=>{if(!json&&(e.loaded>ASR_MAX_BYTES||e.total>ASR_MAX_BYTES)){finish(Error('Audio vượt giới hạn 64 MiB'));handle?.abort?.();}else if(!json)progress(e.loaded,e.total);},
-                onload:r=>{if(r.status!==200&&!(range&&r.status===206)){finish(Error('Nguồn audio HTTP '+r.status));return;}try{if(json){finish(null,JSON.parse(r.responseText||r.response));return;}if(!r.response?.byteLength||r.response.byteLength>ASR_MAX_BYTES)throw Error('Audio rỗng hoặc vượt 64 MiB');const blob=new Blob([r.response],{type:String(r.responseHeaders||'').match(/^content-type:\s*([^\r\n;]+)/im)?.[1]?.trim()||''});finish(null,returnMeta?{blob,status:r.status,headers:String(r.responseHeaders||'')}:blob);}catch(e){finish(e);}},
+                onload:r=>{if(r.status!==200&&!(range&&r.status===206)){finish(Object.assign(Error('Nguồn audio HTTP '+r.status),{status:r.status}));return;}try{if(json){finish(null,JSON.parse(r.responseText||r.response));return;}if(!r.response?.byteLength||r.response.byteLength>ASR_MAX_BYTES)throw Error('Audio rỗng hoặc vượt 64 MiB');const blob=new Blob([r.response],{type:String(r.responseHeaders||'').match(/^content-type:\s*([^\r\n;]+)/im)?.[1]?.trim()||''});finish(null,returnMeta?{blob,status:r.status,headers:String(r.responseHeaders||'')}:blob);}catch(e){finish(e);}},
                 onerror:()=>finish(Error('Không tải được nguồn audio')),ontimeout:()=>finish(Error('Tải audio quá thời gian')),onabort:abort});}catch(e){finish(e);}
         });
     }
@@ -55,6 +56,8 @@
                 catch(e){asrCheck(signal);lastError=e;report('CDN '+(i+1)+' lỗi: '+String(e.message||e));}}
             throw lastError||Error('Không tải được DASH audio');
         }
+        const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',name:'Tải audio trực tiếp',method:'GET',phase:'request'}):null;
+        try{
         const response=await fetch(source.url,{signal,credentials:'same-origin'});
         if(!response.ok)throw Error('Media HTTP '+response.status);
         const total=Number(response.headers.get('content-length'))||0;
@@ -63,7 +66,8 @@
         const reader=response.body.getReader(),parts=[];let size=0;
         try{while(true){asrCheck(signal);const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>ASR_MAX_BYTES)throw Error('Media vượt giới hạn 64 MiB');parts.push(value);progress(size,total);}}
         finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-        if(!size)throw Error('Media rỗng');return new Blob(parts);
+        if(!size)throw Error('Media rỗng');if(typeof traceEnd==='function')traceEnd(traceId,'success',{status:response.status,bytes:size});return new Blob(parts);
+        }catch(error){if(typeof traceEnd==='function')traceEnd(traceId,error.name==='AbortError'?'abort':'error',{error:error.message});throw error;}
     }
     async function asrDecodeAudio(blob,signal){
         asrCheck(signal);const ctx=new AudioContext({sampleRate:ASR_SAMPLE_RATE});

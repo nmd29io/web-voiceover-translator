@@ -12,7 +12,6 @@
     }
     const ttsProvider=id=>ttsEffectiveProvider(serviceProviderFor(id));
     const ttsPrimary=()=>ttsProvider($?.('engine')?.value);
-    const ttsFallback=()=>{const p=$?.('speechFallback')?.checked?ttsProvider($?.('ttsFallbackProvider')?.value):null;return p&&p.id!==ttsPrimary()?.id?p:null;};
     const ttsIsAudio=p=>!!p&&p.type!=='speech';
     const currentTts=()=>{const p=ttsPrimary();return p&&!['speech','edge'].includes(p.type)?p:null;};
     async function ttsProviderAudio(p,text,signal){

@@ -2,32 +2,16 @@
     let measuredAhead=0, readyCount=0, missingCount=0, bufferCues=0, ramHits=0, apiTranslated=0;
     let translationCacheRevision=0;
     function remember(k,v){translationCacheRevision++;translations.set(k,v);if(translations.size>10000)translations.delete(translations.keys().next().value);}
-    let translationEpoch=0, translationError='',translationActualProvider='',translationRetryUntil=0,translationHealthEpoch=0;
+    let translationEpoch=0, translationError='',translationActualProvider='',translationRetryUntil=0;
     function invalidateTranslation(){translationEpoch++;bufferEnd=-1;retryCues.clear();translationRetryUntil=0;translationActualProvider='';keyMemo=new WeakMap();nextTranslation=nextAudio=nextMetrics=0;cancelAudioJobs();readyCount=missingCount=bufferCues=measuredAhead=0;for(const r of new Set(pending.values()))r.abort();pending.clear();translationError='';}
     const contextDefaults={auto:true,prev:5,next:3,style:'auto',};
     let contextConfig=structuredClone(contextDefaults);
     try{const saved=JSON.parse(localStorage.getItem('bili-ai-context-v042')||localStorage.getItem('bili-ai-context')||'null');if(saved)for(const k of Object.keys(contextDefaults))if(k in saved)contextConfig[k]=saved[k];if(!localStorage.getItem('bili-ai-context-v042'))Object.assign(contextConfig,{prev:5,next:3});}catch{}
-    let batchRequests=0,singleRequests=0,batchFallbacks=0;
+    let batchRequests=0,singleRequests=0;
     function minRate(){return clamp(Number($('minRate').value)||.9,.5,2);}
     function maxRate(){return clamp(Number($('rate').value)||1.5,minRate(),2);}
     const promptDefaults={single:'Translate only target dialogue into natural Vietnamese. Use preferred terms and context.',batch:'Translate each TARGET line into concise, natural Vietnamese for dubbing. Preserve meaning, names, numbers, negation and preferred terminology. Use context only as reference.'};
     let prompts={...promptDefaults};try{const saved=JSON.parse(localStorage.getItem('bili-ai-prompts')||'{}');for(const k of Object.keys(promptDefaults))if(typeof saved[k]==='string')prompts[k]=saved[k];localStorage.setItem('bili-ai-prompts',JSON.stringify(prompts));}catch{}
-    const inspector=[];let detailedDebug=false,inspectorBytes=0;
-    try{detailedDebug=localStorage.getItem('wv-debug-capture')==='true';}catch{}
-    function debugCaptureEnabled(){return detailedDebug;}
-    function setDebugCapture(value){detailedDebug=!!value;try{localStorage.setItem('wv-debug-capture',String(detailedDebug));}catch{}if(!detailedDebug){inspector.length=0;inspectorBytes=0;for(const key of Object.keys(providerSamples))delete providerSamples[key];}renderInspector();}
-    function inspect(entry){
-        if(!detailedDebug)return;
-        const provider=customFor(entry.provider)||{},safe=typeof serviceRedact==='function'?serviceRedact(entry,provider):entry;
-        const bound=(value,depth=0)=>{if(typeof value==='string')return value.length>8192?value.slice(0,8192)+'… [cắt bớt]':value;if(!value||typeof value!=='object')return value;if(depth>=6)return '[giới hạn độ sâu]';if(Array.isArray(value))return value.slice(0,100).map(v=>bound(v,depth+1));return Object.fromEntries(Object.entries(value).slice(0,60).map(([key,v])=>[key,bound(v,depth+1)]));};
-        const record={time:new Date().toISOString(),...bound(safe)};let serialized=JSON.stringify(record);
-        if(serialized.length>32768){for(const key of ['requestPayload','response','prompt','targets','parsed','diagnostics']){if(serialized.length<=32768)break;if(Object.hasOwn(record,key))record[key]='[cắt bớt để giới hạn bộ nhớ]';serialized=JSON.stringify(record);}}
-        if(!inspector.length)inspectorBytes=0;inspector.unshift(record);inspectorBytes+=serialized.length;
-        while(inspector.length>40||inspectorBytes>262144){const removed=inspector.pop();inspectorBytes-=JSON.stringify(removed).length;}renderInspector();
-    }
-    function inspectorVisible(){if(typeof document!=='undefined'&&document.hidden)return false;if(typeof uiVisible==='function'&&!uiVisible())return false;return !!($&&$('inspectList')&&!$('inspectList').closest('[hidden]'));}
-    function renderInspector(){if(!inspectorVisible())return;const sel=$('inspectList'),old=sel.value;sel.replaceChildren();inspector.forEach((e,i)=>{const f=$('inspectFilter').value;if(f==='all'||(f==='error'&&e.status!=='OK')||f===e.type)sel.add(new Option(e.time.slice(11,19)+' | '+e.type+' | '+(e.provider||'')+' | '+e.status,String(i)));});if([...sel.options].some(o=>o.value===old))sel.value=old;else sel.selectedIndex=0;showInspection();}
-    function showInspection(){if(!inspectorVisible())return;const e=$('inspectList').selectedIndex<0?null:inspector[Number($('inspectList').value)],empty=detailedDebug?'Chưa có request':'Ghi debug chi tiết đang tắt';$('inspectDetail').textContent=e?JSON.stringify(e,null,2):empty;const out=$('inspectSummary');out.replaceChildren();if(!e){out.textContent=empty;return;}const add=(parent,tag,text)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;};add(out,'b',e.status+(e.latencyMs!=null?' · '+e.latencyMs+' ms':''));if(Array.isArray(e.targets)){add(out,'small',(Array.isArray(e.parsed)?e.parsed:[]).filter(Boolean).length+'/'+e.targets.length+' câu');e.targets.forEach((t,i)=>{const row=add(out,'div','');row.className='inspectRow';add(row,'small','#'+t.id+' · '+t.text);add(row,'div',Array.isArray(e.parsed)&&e.parsed[i]||'Chưa có bản dịch');});}}
     function cleanTranslation(v){if(typeof v!=='string')return null;v=v.trim();if(!v)return null;try{const x=JSON.parse(v);if(typeof x==='string')v=x.trim();else return null;}catch{}if(!v||/[\[\{]\s*["']?\d+["']?\s*[\]:：]|["']\s*:\s*["']|^\s*[\[\{]|```|^\s*\d+\s*[:：.]\s/.test(v)||/[\]}]\s*,?\s*$/.test(v))return null;return v;}
     const formatCounts={Tagged:0,JSON:0,NDJSON:0,Invalid:0};
     function parseBatch(raw,group,diagnostics={}){
@@ -61,46 +45,82 @@
         return {metadata,previous,next,style:cfg.style};
     }
     let keyMemo=new WeakMap();
-    function translationKey(c){const hit=keyMemo.get(c);if(hit!==undefined)return hit;const key=JSON.stringify([provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked,customFor(provider('primaryProvider'))?.revision,customFor(provider('fallbackProvider'))?.revision,mediaInfo?.key,sourceLanguage(),targetLanguage(),c.contextIndex,c.text,(usesChat(provider('primaryProvider'))||($('fallbackEnabled').checked&&usesChat(provider('fallbackProvider'))))?[contextData([c]),prompts.single,prompts.batch]:null]);keyMemo.set(c,key);return key;}
+    function translationKey(c){
+        const hit=keyMemo.get(c);if(hit!==undefined)return hit;
+        const selected=provider('primaryProvider'),p=customFor(selected);
+        const key=JSON.stringify([selected,p?.revision,mediaInfo?.key,sourceLanguage(),targetLanguage(),c.contextIndex,c.start,c.end,c.text,usesChat(selected)?[contextData([c]),prompts.single,prompts.batch]:null]);
+        keyMemo.set(c,key);return key;
+    }
     function translatedContext(c){return sentences.slice(Math.max(0,c.contextIndex-3),c.contextIndex).map(x=>({source:x.text,target:translations.get(translationKey(x))})).filter(x=>x.target);}
     function applyContext(){
         contextConfig={auto:$('contextAuto').checked,prev:Number($('contextPrev').value),next:Number($('contextNext').value),style:$('contextStyle').value};
         invalidateTranslation();stop();reposition();try{localStorage.setItem('bili-ai-context-v042',JSON.stringify(contextConfig));}catch{}$('contextStatus').textContent='Đã lưu context';
     }
-    const providerSamples={};const retryCues=new Map();
-    function sample(name,ms){if(!detailedDebug)return;const a=providerSamples[name]||(providerSamples[name]=[]);a.push(ms);if(a.length>100)a.shift();if(Object.keys(providerSamples).length>32)delete providerSamples[Object.keys(providerSamples)[0]];}
-    function routeProviders(main,fallback,on){const requested=on&&main!==fallback?[main,fallback]:[main];return requested.filter(id=>{const p=customFor(id);return p&&(p.type!=='stv'||allowStv());});}
-    function translationHealth(p){return typeof serviceHealthStatus==='function'?serviceHealthStatus(customFor(p)):{available:true,retryAt:Date.now(),label:'Sẵn sàng'};}
+    const retryCues=new Map();
+    function translationHealth(id){return typeof serviceHealthStatus==='function'?serviceHealthStatus(customFor(id)):{available:true,retryAt:Date.now(),label:'Sẵn sàng'};}
     function translationProviderStatus(){
         if(!translationNeeded())return translationIdleLabel();
-        const main=provider('primaryProvider'),fallback=provider('fallbackProvider'),used=customFor(translationActualProvider)||customFor(main),selected=routeProviders(main,fallback,$('fallbackEnabled').checked);
-        const waiting=selected.filter(p=>!translationHealth(p).available).map(p=>(customFor(p)?.name||p)+' · '+translationHealth(p).label);
-        return (used?'Dịch vụ: '+used.name:'Chưa chọn dịch vụ dịch')+(waiting.length?' | '+waiting.join(' | '):'');
+        const id=provider('primaryProvider'),p=customFor(id),health=translationHealth(id);
+        return (p?'Dịch vụ: '+p.name:'Chưa chọn dịch vụ dịch')+(p&&!health.available?' · '+health.label:'')+(translationError?' · '+translationError:'');
     }
-    function retryTranslationProviders(){if(typeof resetServiceHealth==='function')for(const id of routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked))resetServiceHealth(id);retryCues.clear();translationRetryUntil=0;translationError='';nextTranslation=0;wake();}
+    function retryTranslation(){
+        const p=customFor(provider('primaryProvider'));
+        if(p&&typeof resetServiceHealth==='function')resetServiceHealth(p);
+        if(typeof serviceProblemClear==='function')serviceProblemClear('translation',p);
+        for(const [key,failure] of retryCues)if(!failure.providerId||failure.providerId===p?.id)retryCues.delete(key);translationRetryUntil=0;translationError='';nextTranslation=nextAudio=0;wake();
+    }
     function activeTranslationPrompt(template){const target=languageName(targetLanguage(),'en'),source=sourceLanguage()==='und'?'auto-detect the source language':languageName(sourceLanguage(),'en');return template.replace(/\{\{targetLanguage\}\}/g,target).replace(/\{\{sourceLanguage\}\}/g,source).replace(/\bVietnamese\b/gi,target)+'\nTranslate from '+source+' into '+target+' ('+targetLanguage()+'). Output in that target language.';}
     function requestProvider(p,input,callback,options={}){
-        const custom=customFor(p);if(!custom){callback('Model dịch đã bị xóa hoặc chưa được chọn',null,'',{provider:p});return {abort(){}};}
-        return requestCustomChat(custom,input,(err,text,raw,diagnostics)=>{if(Number.isFinite(diagnostics.latencyMs))sample(p,diagnostics.latencyMs);callback(err,text,raw,diagnostics);},options);
+        const custom=customFor(p);if(!custom){callback('Model dịch đã bị xóa hoặc chưa được chọn',null,'',{provider:p,code:'CONFIG_ERROR',retryable:false});return {abort(){}};}
+        return requestCustomChat(custom,input,callback,options);
     }
     function providerBatch(p,group,prompt,callback){
         const index=usesChat(p),input=index?prompt:group.map(c=>'['+c.contextIndex+'] '+c.text.replace(/\s+/g,' ')).join('\n');let parsed=false,values=[];
-        const validate=(text,d)=>{d.contextSent=index&&!!prompt?.includes('PREVIOUS CONTEXT (reference only):');values=index&&group.length===1?[cleanTranslation(text)]:parseBatch(text,group,d);parsed=true;if(!values.some(Boolean))throw Error('No valid IDs');};
-        return requestProvider(p,input,(err,text,raw,d)=>{if(!err&&!parsed)try{validate(text,d);}catch(e){err=e.message;}callback(err,values,raw,d);},{validate});
+        const validate=(text,d)=>{d.contextSent=index&&!!prompt?.includes('PREVIOUS CONTEXT (reference only):');values=index&&group.length===1?[cleanTranslation(text)]:parseBatch(text,group,d);parsed=true;if(!values.some(Boolean))throw Object.assign(Error('Phản hồi dịch không có câu hoặc ID hợp lệ'),{code:'RESPONSE_SCHEMA',retryable:false});};
+        return requestProvider(p,input,(err,text,raw,d)=>{if(!err&&!parsed)try{validate(text,d);}catch(e){err=e.message;Object.assign(d,{code:e.code,retryable:e.retryable});}callback(err,values,raw,d);},{validate});
     }
     function translate(c,size=1){
         if(!c||!verified||verified.key!==videoKey()||sameLanguage()||new Set(pending.values()).size>=bufferConfig.translationParallel)return;
-        if(typeof serviceHealthEpoch==='function'&&translationHealthEpoch!==serviceHealthEpoch()){translationHealthEpoch=serviceHealthEpoch();translationRetryUntil=0;retryCues.clear();}
-        const now=Date.now();if(now<translationRetryUntil)return;const eligible=x=>{const k=translationKey(x);return !translations.has(k)&&!pending.has(k)&&(retryCues.get(k)||0)<=now;};if(!eligible(c))return;
+        const now=Date.now();if(now<translationRetryUntil)return;
+        const eligible=x=>{const k=translationKey(x);return !translations.has(k)&&!pending.has(k)&&(retryCues.get(k)?.until||0)<=now;};if(!eligible(c))return;
         const group=sentences.slice(c.contextIndex,Math.max(c.contextIndex+1,sharedEnd(cueStart(video.currentTime)))).filter(eligible).slice(0,Math.min(size,bufferConfig.batchMax));if(!group.length)return;
+        const id=provider('primaryProvider'),p=customFor(id),health=translationHealth(id);
+        if(!p||p.type==='stv'&&!allowStv()){
+            translationError=!p?'Chưa có model dịch. Chọn model trong Dịch vụ và model.':'Model đã chọn chỉ hỗ trợ Trung → Việt. Hãy đổi model.';
+            const error=Object.assign(Error(translationError),{code:'CONFIG_ERROR',retryable:false});
+            for(const x of group)retryCues.set(translationKey(x),{count:0,until:Infinity,providerId:id});
+            if(typeof serviceProblem==='function')serviceProblem('translation',p,error);return;
+        }
+        if(!health.available){translationRetryUntil=health.retryAt;return;}
         const epoch=translationEpoch,route=videoKey(),keys=group.map(translationKey),job={abort:null};keys.forEach(k=>pending.set(k,job));
-        const valid=()=>epoch===translationEpoch&&route===videoKey()&&verified?.key===route;let handles=[],closed=false;job.abort=()=>{closed=true;handles.forEach(h=>h.abort());};
-        const providers=routeProviders(provider('primaryProvider'),provider('fallbackProvider'),$('fallbackEnabled').checked);let remaining=group.slice();
-        const release=()=>{closed=true;handles.forEach(h=>h.abort());const health=providers.map(translationHealth),available=health.some(h=>h.available),retryAt=health.length?(available?Date.now()+3000:Math.min(...health.map(h=>h.retryAt))):Date.now()+30000;if(!available)translationRetryUntil=retryAt;keys.forEach(k=>{if(pending.get(k)===job)pending.delete(k);if(!translations.has(k))retryCues.set(k,retryAt);});nextAudio=nextTranslation=0;wake();};
-        if(!providers.length)translationError=serviceProviders('translation').length?'Không có model phù hợp: Sáng Tác Việt chỉ dịch Trung → Việt. Chọn model khác hoặc bật fallback.':'Chưa có model dịch. Thêm model trong Dịch vụ và model.';
-        const run=(i)=>{if(closed||!valid())return;if(!remaining.length||i>=providers.length){release();return;}const p=providers[i],health=translationHealth(p);if(!health.available){translationError=health.label;run(i+1);return;}const g=remaining.slice(),multi=g.length>1,modelPrompts=customFor(p)?.prompts||{};
-            const prompt=usesChat(p)?(multi?activeTranslationPrompt(modelPrompts.batch||prompts.batch)+'\nReturn one [id] translation per line. No commentary.':activeTranslationPrompt(modelPrompts.single||prompts.single)+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(g),previousTranslated:translatedContext(g[0])})+'\nTARGET:\n'+(multi?g.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):g[0].text):null;
-            if(i>0)batchFallbacks++;else if(multi)batchRequests++;else singleRequests++;
-            const h=providerBatch(p,g,prompt,(err,values,raw,diagnostics)=>{if(closed||!valid())return;if(detailedDebug)inspect({type:multi?'Batch':'Single',status:err|| (values.filter(Boolean).length===g.length?'OK':'Partial'),provider:p,video:route,latencyMs:diagnostics.latencyMs,prompt:usesChat(p)?prompt:null,requestPayload:diagnostics.requestPayload,contextSent:diagnostics.contextSent,response:raw,parsed:values,targets:g.map(x=>({id:x.contextIndex,text:x.text})),diagnostics});g.forEach((x,j)=>{const v=values[j],k=translationKey(x);if(v&&!translations.has(k)){remember(k,v);apiTranslated++;translationActualProvider=p;}});remaining=remaining.filter(x=>!translations.has(translationKey(x)));if(err)translationError=err;else translationError='';run(i+1);});handles.push(h);
-        };run(0);
+        const valid=()=>epoch===translationEpoch&&route===videoKey()&&verified?.key===route;let handle=null,closed=false;
+        job.abort=()=>{closed=true;handle?.abort();};
+        const multi=group.length>1,modelPrompts=p.prompts||{};
+        const prompt=usesChat(id)?(multi?activeTranslationPrompt(modelPrompts.batch||prompts.batch)+'\nReturn one [id] translation per line. No commentary.':activeTranslationPrompt(modelPrompts.single||prompts.single)+'\nReturn only translated dialogue.')+'\n'+plainContext({...contextData(group),previousTranslated:translatedContext(group[0])})+'\nTARGET:\n'+(multi?group.map(x=>'['+x.contextIndex+'] '+x.text).join('\n'):group[0].text):null;
+        if(multi)batchRequests++;else singleRequests++;
+        handle=providerBatch(id,group,prompt,(err,values,raw,diagnostics={})=>{
+            if(closed||!valid())return;closed=true;
+            group.forEach((x,j)=>{const v=values[j],k=keys[j];if(v&&!translations.has(k)){remember(k,v);apiTranslated++;translationActualProvider=id;retryCues.delete(k);}});
+            const missing=keys.filter(k=>!translations.has(k));
+            let error=err?Object.assign(Error(String(err)),diagnostics):missing.length?Object.assign(Error('Phản hồi thiếu '+missing.length+'/'+group.length+' câu; hãy thử lại các câu còn thiếu'),{code:'RESPONSE_SCHEMA',retryable:false}):null;
+            if(error){
+                const kind=typeof serviceErrorKind==='function'?serviceErrorKind(error,p):error.name==='AbortError'?'abort':error.code==='SERVICE_COOLDOWN'?'cooldown':error.retryable===false?'permanent':'transient';
+                const currentHealth=translationHealth(id);
+                if(kind!=='abort'){
+                    translationError=serviceRedact(error.message,p);
+                    for(const k of missing){const prior=retryCues.get(k),count=(prior?.count||0)+(kind==='cooldown'?0:1);
+                        const until=kind==='permanent'||kind==='cooldown'&&error.blocked||count>=3?Infinity:Math.max(Date.now()+1000,(Number(error.retryAt)||0),Number.isFinite(error.retryAfterMs)?Date.now()+error.retryAfterMs:0,!currentHealth.available?currentHealth.retryAt:0,kind==='cooldown'?0:Date.now()+Math.min(30000,2000*2**Math.max(0,count-1)));
+                        retryCues.set(k,{count,until,providerId:id});
+                    }
+                    if(!currentHealth.available)translationRetryUntil=currentHealth.retryAt;
+                    if(typeof serviceProblem==='function')serviceProblem('translation',p,missing.some(k=>(retryCues.get(k)?.count||0)>=3)?Object.assign(Error(translationError+' · Đã thử 3 lần'),error,{exhausted:true,retryable:false,code:'RETRY_EXHAUSTED'}):error);
+                    if((kind==='cooldown'||typeof serviceProblem!=='function')&&typeof traceEvent==='function')traceEvent({kind:'translation',level:kind==='cooldown'?'info':'error',message:translationError,provider:p});
+                }
+            }else{
+                translationRetryUntil=0;
+                if(![...retryCues.values()].some(f=>f.providerId===id&&f.count>0)){translationError='';if(typeof serviceProblemClear==='function')serviceProblemClear('translation',p);}
+                if(typeof traceEvent==='function')traceEvent({kind:'translation',level:'info',message:'Đã dịch '+group.length+' câu',provider:p});
+            }
+            keys.forEach(k=>{if(pending.get(k)===job)pending.delete(k);});nextAudio=nextTranslation=0;wake();
+        });
     }
