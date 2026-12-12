@@ -127,7 +127,7 @@
             const mode=p.requests?.asr?.bodyType||'multipart',audio=context.audioFile,metadata={filename:serviceAudioFilename(context),mime:audio?.type||'application/octet-stream',bytes:context.previewOnly?null:audio?.size};
             if(mode==='binary')body={upload:metadata};
             else if(mode==='multipart')body=Object.fromEntries(Object.entries(body||{}).map(([k,v])=>[k,v==='{{audioFile}}'?metadata:v]));
-            else{const redactAudio=x=>typeof x==='string'&&context.audioBase64?x.split(context.audioBase64).join('[audio base64]'):Array.isArray(x)?x.map(redactAudio):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,redactAudio(v)])):x;body=redactAudio(body);}
+            else{const redactAudio=x=>typeof x==='string'?x.split('{{audioBase64}}').join('[audio base64]').split(context.audioBase64||'{{audioBase64}}').join('[audio base64]'):Array.isArray(x)?x.map(redactAudio):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,redactAudio(v)])):x;body=redactAudio(body);}
         }
         return serviceRedact({url:request.url,method:request.method,headers:request.headers,body,responseType:request.responseType,responsePath:request.responsePath},p);
     }

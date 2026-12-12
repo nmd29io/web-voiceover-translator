@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Web Voice-over Translator (Preview)
 // @namespace    https://github.com/nmd29io/web-voiceover-translator
-// @version      0.1.55
+// @version      0.1.56
 // @author       nmd29io
 // @description  Subtitle translation and synchronized voice-over for web videos.
 // @homepageURL  https://github.com/nmd29io/web-voiceover-translator-release
@@ -34,7 +34,7 @@
 
 (function () {
     'use strict';
-    const VERSION = '0.1.55';
+    const VERSION = '0.1.56';
 
     // With @grant, the script runs in an isolated sandbox.
     // Use unsafeWindow to access page data and hook fetch/XHR.
@@ -947,7 +947,7 @@
             const mode=p.requests?.asr?.bodyType||'multipart',audio=context.audioFile,metadata={filename:serviceAudioFilename(context),mime:audio?.type||'application/octet-stream',bytes:context.previewOnly?null:audio?.size};
             if(mode==='binary')body={upload:metadata};
             else if(mode==='multipart')body=Object.fromEntries(Object.entries(body||{}).map(([k,v])=>[k,v==='{{audioFile}}'?metadata:v]));
-            else{const redactAudio=x=>typeof x==='string'&&context.audioBase64?x.split(context.audioBase64).join('[audio base64]'):Array.isArray(x)?x.map(redactAudio):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,redactAudio(v)])):x;body=redactAudio(body);}
+            else{const redactAudio=x=>typeof x==='string'?x.split('{{audioBase64}}').join('[audio base64]').split(context.audioBase64||'{{audioBase64}}').join('[audio base64]'):Array.isArray(x)?x.map(redactAudio):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,redactAudio(v)])):x;body=redactAudio(body);}
         }
         return serviceRedact({url:request.url,method:request.method,headers:request.headers,body,responseType:request.responseType,responsePath:request.responsePath},p);
     }

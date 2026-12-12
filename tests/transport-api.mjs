@@ -217,6 +217,7 @@ test('ASR binary preserves MIME and JSON preview removes base64 payload',()=>{
     const p=provider({kind:'asr',type:'http',requests:{asr:{path:'/asr',bodyType:'binary'}}});
     assert.equal(r.api.serviceBuildRequest(p,'asr','','key',context).headers['Content-Type'],'audio/mpeg');
     const j={...p,requests:{asr:{path:'/asr',bodyType:'json',template:'{"audio":"{{audioBase64}}","model":"{{model}}"}'}}};
+    const request=r.api.serviceBuildRequest(j,'asr','','key',context);assert.equal(JSON.parse(request.data).audio,context.audioBase64);
     const preview=r.api.serviceRequestPreview(j,'asr','',context);assert.equal(preview.body.audio,'[audio base64]');assert.ok(!JSON.stringify(preview).includes(context.audioBase64));
 });
 test('manual status test can return complete JSON without changing configured response path',async()=>{

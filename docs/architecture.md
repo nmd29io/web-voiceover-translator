@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.55, dựa trên `00aaa19541b8483aafd83e1bc51400f7f1560d96` (v0.1.54); ASR service test URL/file và raw response.
+- Nguồn đã kiểm kê: v0.1.56, dựa trên `40fd495c53ce3bbb8e4ec1e93ad66778921b8bde` (v0.1.55); sửa preview Base64.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.55. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.56. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -480,3 +480,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `ad40a34a45abf619d1cabf817003f3fba07e9607` | v0.1.53: thêm ASR local preprocess thử nghiệm, 4 file, manifest 57 đầu vào, UI chủ động, cue identity/checkpoint và kiểm thử thuần. CI/public v0.1.52 đã xác minh; v0.1.53 chưa kiểm thử WebGPU thực tế. |
 | 12/12/2026 | `113a0a0e4235a5ddca05bd7b4a28d9ce0ae3c75f` | v0.1.54: thay ASR local bằng ASR API, nguồn chọn thủ công, menu compact, lọc dịch vụ, WAV/timestamp tests. Giữ 57 file. v0.1.53 CI/public workflow thành công; v0.1.54 chờ kiểm tra. |
 | 12/12/2026 | `00aaa19541b8483aafd83e1bc51400f7f1560d96` | v0.1.55: cho phép ASR trong tester, URL HTTPS tải anonymous có giới hạn 64 MiB hoặc file, giữ filename/MIME, preview không upload, raw JSON ASR/status không áp responsePath, kiểm thử transport và UI. Không đổi 57 module; polling tự động chưa triển khai. CI/public v0.1.54 đã xác minh. |
+| 12/12/2026 | `40fd495c53ce3bbb8e4ec1e93ad66778921b8bde` | v0.1.56: serviceRequestPreview che cả placeholder và Base64 thực; test kiểm tra payload gửi giữ nguyên Base64. Không đổi module. v0.1.55 build/syntax/check pass, unit test fail ở preview, publish skipped. |
