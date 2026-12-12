@@ -57,7 +57,7 @@
             }
             p={...p,method:spec.method||p.method,template:spec.template||(extra?'':p.template),responseType:spec.responseType||(extra?'auto':p.responseType),responsePath:spec.responsePath||(extra?'':p.responsePath)};
         }else if(extra&&!android)p={...p,template:'',responseType:'auto',responsePath:''};
-        if(['asr','ocr'].includes(kind))throw Error('Runtime '+kind.toUpperCase()+' chưa được triển khai');
+        if(kind==='ocr')throw Error('Runtime '+kind.toUpperCase()+' chưa được triển khai');
         if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
         const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
         const gemini38=kind==='tts'&&isGemini38Tts(p);
@@ -68,6 +68,7 @@
         let body,headers={'Content-Type':'application/json'};
         if(key)headers[type==='gemini'?'x-goog-api-key':'Authorization']=type==='gemini'?key:'Bearer '+key;
         if(android){body=kind==='voices'?{}:{text:String(text),voice:p.voice||'',language:vars.language};}
+        else if(kind==='asr'){body={file:'{{audioFile}}',model:vars.model,response_format:'verbose_json'};}
         else if(kind==='subtitle'){body={url:vars.videoUrl,...(vars.videoId?{videoId:vars.videoId}:{}),...(vars.cid?{cid:vars.cid}:{})};}
         else if(aux){body=kind==='status'?{jobId:vars.jobId}:{};}
         else if(kind==='image'){
@@ -104,10 +105,17 @@
             if(v!==null&&v!=='')headers[k]=String(serviceTemplate(v,vars));
         }
         const method=String(p.method||'POST').toUpperCase();if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
-        const data=method==='GET'?undefined:typeof body==='string'?body:JSON.stringify(body);
+        let data=method==='GET'?undefined:typeof body==='string'?body:JSON.stringify(body);
+        if(kind==='asr'){
+            if(method==='GET')throw Error('ASR yêu cầu upload POST/PUT/PATCH');
+            const audio=context.audioFile,bodyType=spec?.bodyType||'multipart';if(!(audio instanceof Blob)||!audio.size)throw Error('Thiếu audio ASR');
+            if(bodyType==='multipart'){const form=new FormData();for(const [k,v] of Object.entries(body||{})){if(v==='{{audioFile}}')form.append(k,audio,'audio.wav');else if(v!==null&&v!==undefined)form.append(k,String(v));}if(!Object.values(body||{}).includes('{{audioFile}}'))throw Error('Multipart ASR thiếu {{audioFile}}');for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];data=form;}
+            else if(bodyType==='binary'){for(const k of Object.keys(headers))if(k.toLowerCase()==='content-type')delete headers[k];headers['Content-Type']='audio/wav';data=audio;}
+            else{if(!context.audioBase64)throw Error('Thiếu audio base64');body=serviceTemplate(body,{audioBase64:context.audioBase64});data=JSON.stringify(body);}
+        }
         return {url:serviceProxyUrl(p,endpoint),endpoint,method,headers,data,body,kind,responseType:p.responseType||'auto',responsePath:p.responsePath||''};
     }
-    function serviceRequestPreview(p,kind,text,context={}){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',context);return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
+    function serviceRequestPreview(p,kind,text,context={}){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',context);return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:kind==='asr'?'[audio upload]':request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
     function servicePath(object,path){
         if(!path)return object;const normalized=String(path).replace(/^\$\.?/,'').replace(/\[(\d+)\]/g,'.$1');
         if(!/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(normalized))throw Error('Response path dùng dạng data.audio hoặc candidates[0].content.parts[0].inlineData.data');
@@ -116,7 +124,7 @@
     function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
     // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
     async function requestServiceData(p,kind,context,signal){
-        if(!['subtitle','image','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
+        if(!['subtitle','image','asr','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
         const route={...p,id:['voices','models','status'].includes(kind)?(p.modelId||p.id)+'::'+kind:p.id,modelId:p.modelId||p.id};
         return serviceWithSlot(route,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
             const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
@@ -124,6 +132,7 @@
             const {json}=serviceParseJson(r,p);
             const result=request.responsePath?servicePath(json,request.responsePath):json;
             if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
+            if(kind==='asr'&&!request.responsePath&&Array.isArray(json.segments))return json.segments;
             if(kind==='image'&&!request.responsePath){const text=json.choices?.[0]?.message?.content??json.text??json.translation;if(typeof text==='string')return text;}
             return result;
         });

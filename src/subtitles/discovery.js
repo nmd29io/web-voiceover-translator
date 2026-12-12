@@ -1,3 +1,10 @@
+    let subtitleSourceMode='soft';
+    try{const saved=localStorage.getItem('wv-subtitle-source');if(['soft','api','asr'].includes(saved))subtitleSourceMode=saved;}catch{}
+    function applySubtitleSource(mode){
+        if(!['soft','api','asr'].includes(mode))return;
+        subtitleSourceMode=mode;try{localStorage.setItem('wv-subtitle-source',mode);}catch{}
+        reset();scheduleSubtitleDiscovery(0);
+    }
     async function analyze(options={}) {
         if(busy||subtitleLoadToken)return false;
         const automatic=options?.automatic===true, key=videoKey();
@@ -10,14 +17,11 @@
             $('contextMeta').textContent=[info.title,...(info.tags||[])].join(' | ');
             mediaInfo={...info,key};$('media').textContent=siteAdapter.describe(info);
             if(!automatic||!verified)status('Đang tìm phụ đề...');
-            let found=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked,automatic});
+            let found=[];
+            if(subtitleSourceMode==='soft')found=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked,automatic});
+            else if(subtitleSourceMode==='api'){const external=await externalSubtitleTrack(info,key,valid,!automatic);if(external)found=[external];}
+            else if(subtitleSourceMode==='asr'){const generated=typeof asrTrackFor==='function'?asrTrackFor(key):null;if(generated)found=[generated];}
             if(!valid())return false;
-            if(!found.length&&$('wvSubtitleProvider')?.value){
-                const external=await externalSubtitleTrack(info,key,valid,!automatic);
-                if(external)found=[external];
-            }
-            if(!valid())return false;
-            const generated=typeof asrTrackFor==='function'?asrTrackFor(key):null;if(generated)found=[...found,generated];
             const old=new Map(tracks.map(t=>[subtitleTrackKey(t),t]));
             const previous=selectedTrackId||subtitleTrackKey(tracks[Number($('tracks').value)]);
             const unique=new Map();
@@ -26,7 +30,7 @@
             if(!tracks.length){
                 if(verified){restoreNativeCaptions();verified=null;segments=[];sentences=[];selectedTrackId='';loadedTrackRevision='';invalidateTranslation();stop();if(overlay){overlay.textContent='';overlay.style.display='none';}}
                 $('verified').textContent='Đang chờ phụ đề';
-                if(!$('wvSubtitleProvider')?.value)status('Chưa thấy nguồn phụ đề. Đang tự theo dõi; một số trang chỉ tải nguồn sau khi bật CC.');
+                if(subtitleSourceMode==='soft')status('Chưa thấy softsub. Hãy bật CC hoặc chọn nguồn khác thủ công.');else if(subtitleSourceMode==='asr')status('Chọn model và nhấn Bắt đầu ASR.');
                 return false;
             }
             const retained=tracks.findIndex(t=>subtitleTrackKey(t)===previous),index=retained>=0?retained:preferredSubtitleIndex(tracks);

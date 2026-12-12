@@ -5,7 +5,7 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: v0.1.53, dựa trên `ad40a34a45abf619d1cabf817003f3fba07e9607` (v0.1.52); ASR local thử nghiệm (preprocess).
+- Nguồn đã kiểm kê: v0.1.54, dựa trên `113a0a0e4235a5ddca05bd7b4a28d9ce0ae3c75f` (v0.1.53); nguồn thủ công, ASR API và menu compact.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.53. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.54. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -131,7 +131,7 @@ Danh mục này đối chiếu mã nguồn v0.1.53. Các đường dẫn và tê
 | `src/services/presets.js` | Preset, capability và giá trị mặc định. | `serviceAllowedCapabilities`, `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords` |
 | `src/services/config.js` | Chuẩn hóa, migration, kiểm tra và JSON cấu hình. | `serviceClone`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`, `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate` |
 | `src/services/registry.js` | ID/revision, state registry, lưu và listener. | `serviceId`, `nextServiceRevision`, `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords` |
-| `src/services/request.js` | Request, auth/redaction, response path và dữ liệu API. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `isGemini38Tts`, `isGemini38Tts`, `serviceBuildRequest`, `serviceRequestPreview`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceInteractionParts` |
+| `src/services/request.js` | Request, auth/redaction, response path và dữ liệu API. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `isGemini38Tts`, `serviceBuildRequest`, `serviceRequestPreview`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceInteractionParts` |
 | `src/services/health.js` | Cooldown, credential, probe và cursor xoay key. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish` |
 | `src/services/queue.js` | Concurrency/RPM/TPM và hủy tác vụ. | `serviceAbortError`, `serviceWithSlot`, `serviceDrain` |
 | `src/services/transport/http.js` | HTTP, timeout, lỗi và response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp` |
@@ -249,16 +249,16 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 | `legacy/`, `dist/web-voiceover-translator.user.js` | Bản nền lịch sử ngoài manifest. `legacy/runtime-pre-refactor.js` là bản runtime cũ chuyển nguyên blob từ `src/core/runtime.js`; đường dẫn dist cũ giữ lại để không làm hỏng liên kết lịch sử. |
 | `dist/web-voiceover-translator-preview.user.js` | Sản phẩm build của nguồn đang phát triển; không phải nơi sửa logic trực tiếp. |
 
-### 3.12. ASR local (thử nghiệm)
+### 3.12. ASR API (thử nghiệm)
 
 | File | Trách nhiệm | Hàm |
 |---|---|---|
 | `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadAudio`, `asrDecodeAudio`. |
 | `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`. |
-| `src/asr/engine.js` | Silero 5.1.2 WASM, Whisper Base multilingual FP32 WebGPU, timestamp tuyệt đối. | `asrSpeechWindows`, `asrVad`, `asrTimestampCues`, `asrTranscribe`. |
-| `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrReport`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
+| `src/asr/engine.js` | WAV PCM16, request ASR dùng chung registry, fallback và timestamp tuyệt đối. | `asrWav`, `asrTimestampCues`, `asrRequestSegment`, `asrTranscribe`. |
+| `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrTrackFor`, `cancelAsr`, `asrReport`, `asrChunkSeconds`, `refreshAsrOptions`, `startAsr`; helper check/valid/report/save nằm trong startAsr. |
 
-UI Nguồn phụ đề → thông tin nguồn → Tạo phụ đề ASR. Chỉ tải model khi người dùng nhấn. Không capture realtime, không tự gửi audio lên dịch vụ. Discovery thêm track ASR, loadTrack dùng cue sẵn có và kiểm tra identity như external API; reset/hide lifecycle freeze hủy job. Giữ softsub/API hiện hành. Giới hạn thử nghiệm 600 giây, 64 MiB nguồn; decode toàn file, chưa có demux theo range hay worker độc lập. IndexedDB giữ một audio và một checkpoint theo origin; không bảo đảm lưu được nếu quota hết. Hủy inference theo ranh giới bước; WebGPU thực tế, CDN/CSP và độ chính xác chưa xác minh. Không dùng FP16 trong bản đầu.
+Nguồn chọn thủ công qua applySubtitleSource, discovery chỉ dùng loại đã chọn; ASR chỉ upload khi nhấn bắt đầu và xác nhận. Dùng chung serviceWithSlot, requestServiceData, bodyType multipart/binary/json và timestamp parser. Model dự phòng trong cùng nguồn. Decode toàn file tối đa 600 giây/64 MiB, WAV chia đoạn 15–120 giây, tuần tự, checkpoint theo identity/model revision; chỉ công bố track khi hoàn tất. Không còn local Whisper/VAD. Menu chính: thanh playback/CC/speed, một Buffer, Caption; nâng cao gồm dịch vụ, tốc độ/đồng bộ, xử lý lời thoại, chẩn đoán. Chưa có nhận dạng cuốn chiếu, song song ASR, demux video dài hoặc test API thực tế.
 
 ## 4. Cấu trúc đích và vị trí các hàm
 
@@ -320,7 +320,7 @@ Giữ hợp đồng chi tiết trong [adapter-contract.md](adapter-contract.md).
 | `src/services/transport/websocket.js` | Thực thi Edge TTS qua thư viện hiện có. | `executeEdgeTts` đã tách lời gọi `EdgeTTS.generate` từ `ttsProviderAudio`. Không tự thêm thư viện hoặc đường mạng mới. |
 | `src/services/transport/local.js` | Điểm mở rộng dự phòng cho local executor nếu có nhu cầu thực tế. | **Chưa tạo; chưa cần hàm.** Web Speech hiện phát trực tiếp qua player; không tạo một đường phát Web Speech thứ hai chỉ để đủ cây thư mục. |
 
-Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành registry dịch thuật và registry TTS riêng. Capability trong cấu hình không đồng nghĩa đã có runtime tương ứng; ASR/OCR vẫn chưa triển khai.
+Registry tiếp tục theo quan hệ **Service → Models**. Không tách thành registry dịch thuật và registry TTS riêng. Capability trong cấu hình không đồng nghĩa đã có runtime tương ứng; ASR API có runtime thử nghiệm; OCR chưa triển khai.
 
 ### 4.5. Dịch thuật
 
@@ -400,7 +400,7 @@ Trong source hiện tại nhiều phần vẫn trao đổi qua phạm vi IIFE v�
 - Source không xác định (`und`) không được coi là “trùng ngôn ngữ”. Dùng cùng một hàm chuẩn hóa ngôn ngữ để quyết định.
 - Tắt dịch hoặc trùng source/target đã biết: đọc phụ đề gốc; không chờ translation cache và không tạo request dịch chỉ để có cache. Tránh lặp lại phép kiểm tra khác nhau trong scheduler, audio prefetch, thống kê và preview.
 - Trạng thái native caption và thu thập TextTrack tách biệt. Chỉ ẩn renderer đã nhận diện và thuộc video hiện tại; khôi phục giá trị vẫn do script sở hữu. Không xóa nguồn track khi ẩn caption.
-- ASR/OCR và đọc phụ đề cháy trong ảnh chưa được triển khai. Website chưa công khai nguồn trước khi bật CC có thể vẫn cần người dùng bật CC một lần.
+- OCR và đọc phụ đề cháy trong ảnh chưa được triển khai. Website chưa công khai nguồn trước khi bật CC có thể vẫn cần người dùng bật CC một lần.
 
 ### 5.3. Cache, hủy và fallback
 
@@ -478,3 +478,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `8d3a47306b9d69cb27fc3068aad239445ace64f9` | v0.1.51: dọn 7 helper, nextBind và wrapper editor; chuyển nguyên blob runtime cũ sang legacy; kiểm tra manifest đủ/duy nhất, giữ 57 đầu vào. CI và public v0.1.50 đã xác minh; v0.1.51 chờ CI/public. |
 | 12/12/2026 | `bd42eaf32ba3fe6114ab9925b0ec4d2753bba334` | v0.1.52: review runtime/cache/scheduler; watchdog không mất timer khi chu kỳ lỗi, hủy job audio giải phóng hard timeout, xác minh duration, phân biệt cooldown/lỗi cue hết hạn và prefetch fallback audio. Thêm 4 regression tests; manifest và cấu trúc IIFE không đổi. CI/public v0.1.51 đã xác minh; v0.1.52 chờ CI/public. |
 | 12/12/2026 | `ad40a34a45abf619d1cabf817003f3fba07e9607` | v0.1.53: thêm ASR local preprocess thử nghiệm, 4 file, manifest 57 đầu vào, UI chủ động, cue identity/checkpoint và kiểm thử thuần. CI/public v0.1.52 đã xác minh; v0.1.53 chưa kiểm thử WebGPU thực tế. |
+| 12/12/2026 | `113a0a0e4235a5ddca05bd7b4a28d9ce0ae3c75f` | v0.1.54: thay ASR local bằng ASR API, nguồn chọn thủ công, menu compact, lọc dịch vụ, WAV/timestamp tests. Giữ 57 file. v0.1.53 CI/public workflow thành công; v0.1.54 chờ kiểm tra. |

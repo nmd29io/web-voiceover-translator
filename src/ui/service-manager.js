@@ -19,7 +19,7 @@
         wrap.append(list,form,statusLine);$('fallbackProvider').closest('label').after(wrap);
         const style=make('style');style.textContent='.wvServiceManager{min-width:0}.wvServiceManager [hidden]{display:none!important}.wvConfigRow{display:flex;align-items:center;gap:6px;margin:4px 0}.wvConfigRow select{flex:1;min-width:0;width:0!important}.wvConfigRow>button:first-child{flex:1;text-align:left;min-width:0;white-space:normal;overflow-wrap:anywhere}.wvConfigRow small{display:block;font-weight:normal;color:#aab1bc}.wvConfigForm label{display:block!important;margin:6px 0}.wvConfigForm textarea,.wvConfigForm select,.wvConfigForm input:not([type=checkbox]){box-sizing:border-box;max-width:none!important;width:100%!important}.wvConfigText{font:12px/1.45 monospace!important;min-height:180px!important;height:40vh;max-height:52vh!important;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;tab-size:2;overscroll-behavior:auto;touch-action:pan-y}@media(pointer:coarse){.wvConfigText{font-size:16px!important;resize:none}}.wvConfigKeys{min-height:38px!important;max-height:90px!important;resize:vertical}.wvServiceStatus,.wvConfigResult{white-space:pre-wrap;overflow-wrap:anywhere}.wvConfigResult{font:11px/1.4 monospace;max-height:160px;overflow:auto}.wvServiceActions{display:flex;flex-wrap:wrap;gap:4px}.wvConfigForm details{margin:6px 0}';root.append(style);
         const add=make('button','+ Thêm dịch vụ'),preset=make('select');preset.setAttribute('aria-label','Mẫu config');
-        const presetNames=[['openai','OpenAI-compatible'],['gemini','Gemini 3.8 TTS'],['http','Custom HTTP'],['subtitle','Subtitle API'],['android','Android Bridge'],['edge','Edge TTS'],['speech','Web Speech'],['stv','Sáng Tác Việt']];
+        const presetNames=[['openai','OpenAI-compatible'],['gemini','Gemini 3.8 TTS'],['http','Custom HTTP'],['subtitle','Subtitle API'],['asr','ASR API'],['android','Android Bridge'],['edge','Edge TTS'],['speech','Web Speech'],['stv','Sáng Tác Việt']];
         preset.replaceChildren(...presetNames.map(([v,n])=>new Option(n,v)));
         const label=(text,el)=>{const l=make('label',text);l.append(el);return l;};
         const presetRow=make('div','','wvConfigRow');presetRow.append(preset,add);
@@ -28,7 +28,7 @@
         const keysLabel=label('API keys / token',keys),reveal=make('button','Sửa API key / token');reveal.type='button';const revealLabel=make('div');revealLabel.append(reveal);
         keysLabel.hidden=true;reveal.onclick=()=>{keysLabel.hidden=!keysLabel.hidden;keys.style.webkitTextSecurity='none';reveal.textContent=keysLabel.hidden?'Sửa API key / token':'Ẩn API key / token';};
         const tools=make('div','','wvServiceActions'),format=make('button','Định dạng'),copy=make('button','Sao chép config'),validate=make('button','Kiểm tra JSON');tools.append(format,copy,validate);
-        const help=make('details');help.append(make('summary','Hướng dẫn config'),make('small','preset: openai / gemini / http / android / stv / edge / speech. kind: translation / tts / subtitle / image / asr / ocr. Model có thể có capabilities. requests chứa từng tác vụ (translation, tts, subtitle, image, voices, models, status); path cùng host, method, template, responseType, responsePath, timeUnit. limits: rpm, tpm, concurrency, timeoutMs. Giữ id hiện có để giữ lựa chọn và giọng đã lưu; bỏ id khi thêm model mới. ASR/OCR chưa có runtime; status chỉ kiểm tra thủ công. JSON không chứa API keys; header/body tùy chỉnh vẫn có thể chứa bí mật.'));
+        const help=make('details');help.append(make('summary','Hướng dẫn config'),make('small','preset: openai / gemini / http / android / stv / edge / speech. kind: translation / tts / subtitle / image / asr / ocr. Model có thể có capabilities. requests chứa từng tác vụ (translation, tts, subtitle, image, voices, models, status); path cùng host, method, template, responseType, responsePath, timeUnit. limits: rpm, tpm, concurrency, timeoutMs. Giữ id hiện có để giữ lựa chọn và giọng đã lưu; bỏ id khi thêm model mới. ASR: requests.asr hỗ trợ bodyType multipart, binary hoặc json; timestamp bắt buộc. OCR chưa có runtime; status chỉ kiểm tra thủ công. JSON không chứa API keys; header/body tùy chỉnh vẫn có thể chứa bí mật.'));
         const test=make('details');test.append(make('summary','Kiểm tra request / nghe thử'));
         const refresh=make('button','Đọc config'),operation=make('select'),sample=make('textarea');sample.rows=2;sample.placeholder='Văn bản / URL video / URL ảnh / job ID';operation.setAttribute('aria-label','Tác vụ thử');
         const testRun=make('button','Chạy thử'),preview=make('button','Xem request'),stopButton=make('button','Dừng'),testActions=make('div','','wvServiceActions'),result=make('pre','','wvConfigResult');
@@ -59,9 +59,11 @@
             closeForms();serviceEdit=service?.id||'';editor.value=serviceConfigText(service||serviceConfigTemplate(template));keys.value=(service?.apiKeys||[]).join('\n');
             originalText=editor.value;originalKeys=keys.value;keyVisibility();list.hidden=true;form.hidden=false;activeFormActions=actions;statusLine.textContent='';notifyForms(true);
         }
+        let capabilityFilter='all';
         function render(){
-            list.replaceChildren();
+            list.replaceChildren();const filter=make('select');filter.setAttribute('aria-label','Lọc dịch vụ');for(const [id,name] of [['all','Tất cả'],['asr','ASR'],['tts','TTS'],['translation','Dịch'],['subtitle','Subtitle API']])filter.add(new Option(name,id));filter.value=capabilityFilter;filter.onchange=()=>{capabilityFilter=filter.value;render();};list.append(filter);
             for(const service of serviceRecords()){
+                if(capabilityFilter!=='all'&&!service.models.some(m=>(m.capabilities||[m.kind]).includes(capabilityFilter)))continue;
                 const row=make('div','','wvConfigRow'),name=make('button',service.name),del=make('button','Xóa');del.setAttribute('aria-label','Xóa '+service.name);
                 const modelNames=service.models.map(m=>serviceModelLabel(service,m)).join(' · '),caps=[...new Set(service.models.flatMap(m=>m.capabilities||[m.kind]))].map(c=>serviceCapabilityLabel[c]).join(' / ');
                 name.append(make('small',[service.transport,service.models.length>1?modelNames:'',caps].filter(Boolean).join(' · ')));
@@ -139,7 +141,7 @@
             const ids=['primaryProvider','fallbackProvider'],before=ids.map(id=>$(id)?.value);
             refreshTranslationServiceOptions();
             const affected=!change||ids.some((id,i)=>before[i]!==$(id)?.value||change.changed.has(before[i]));
-            if(typeof refreshSubtitleApiOptions==='function')refreshSubtitleApiOptions(change);
+            if(typeof refreshSubtitleApiOptions==='function')refreshSubtitleApiOptions(change);if(typeof refreshAsrOptions==='function')refreshAsrOptions(change);
             if(affected){invalidateTranslation();stop();reposition();if(typeof loadVoices==='function')loadVoices();wake();}
         }
         refreshTranslationServiceOptions(true);render();statusLine.textContent=serviceRegistryIssue;

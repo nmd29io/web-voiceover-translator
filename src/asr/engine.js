@@ -1,46 +1,25 @@
-    const ASR_MODEL='onnx-community/whisper-base',ASR_REVISION='whisper-base-fp32-silero5.1.2-v1';
-    const ASR_TRANSFORMERS='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
-    const ASR_ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-    const ASR_VAD_MODEL='https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx';
-    function asrSpeechWindows(probabilities,samples){
-        const frames=[];let start=-1,last=-1;
-        for(let i=0;i<probabilities.length;i++){
-            if(probabilities[i]>=.5){if(start<0)start=i;last=i;}
-            if(start>=0&&i-last>=11){if(last-start>=7)frames.push([start*512,(last+1)*512]);start=last=-1;}
-        }
-        if(start>=0&&last-start>=7)frames.push([start*512,(last+1)*512]);
-        const result=[];let previousEnd=0;
-        for(const [a,b] of frames){let from=Math.max(previousEnd,0,a-3200),end=Math.min(samples,b+3200);
-            while(from<end){const to=Math.min(end,from+25*16000);if(to>from)result.push([from,to]);from=to;}previousEnd=end;
-        }
-        return result;
+    // API ASR: encode bounded PCM windows and reuse the shared HTTP/health queue.
+    function asrWav(pcm){
+        const bytes=new ArrayBuffer(44+pcm.length*2),d=new DataView(bytes),u=new Uint8Array(bytes);
+        const tag=(at,s)=>{for(let i=0;i<s.length;i++)u[at+i]=s.charCodeAt(i);};
+        tag(0,'RIFF');d.setUint32(4,bytes.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);tag(36,'data');d.setUint32(40,pcm.length*2,true);
+        for(let i=0;i<pcm.length;i++){const x=Math.max(-1,Math.min(1,pcm[i]||0));d.setInt16(44+2*i,x<0?x*32768:x*32767,true);}return new Blob([bytes],{type:'audio/wav'});
     }
-    async function asrVad(pcm,signal,report){
-        const ort=await import(ASR_ORT+'ort.wasm.min.mjs');asrCheck(signal);ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths=ASR_ORT;
-        const session=await ort.InferenceSession.create(ASR_VAD_MODEL,{executionProviders:['wasm']});
-        let state=new Float32Array(256),context=new Float32Array(64);const probabilities=[];
-        try{for(let offset=0;offset<pcm.length;offset+=512){asrCheck(signal);
-            const input=new Float32Array(576);input.set(context);input.set(pcm.subarray(offset,offset+512),64);context=input.slice(512);
-            const feeds={input:new ort.Tensor('float32',input,[1,576]),state:new ort.Tensor('float32',state,[2,1,128]),sr:new ort.Tensor('int64',BigInt64Array.of(16000n),[])};
-            let output;try{output=await session.run(feeds);probabilities.push(Number(output.output.data[0]));state=new Float32Array(output.stateN.data);}finally{for(const t of Object.values(feeds))t.dispose?.();if(output)for(const t of Object.values(output))t.dispose?.();}
-            if(probabilities.length%64===0)report('VAD '+Math.floor(100*offset/pcm.length)+'%');
-        }}finally{await session.release();}
-        return asrSpeechWindows(probabilities,pcm.length);
+    function asrTimestampCues(data,from,to,timeUnit='s'){
+        if(Array.isArray(data)&&!data.length)return [];
+        const duration=(to-from)/16000,offset=from/16000;
+        return serviceSubtitleCues(data,timeUnit).map(c=>({...c,start:offset+Math.min(duration,c.start),end:offset+Math.min(duration,c.end)})).filter(c=>c.end>c.start);
     }
-    function asrTimestampCues(result,from,to){
-        const chunks=Array.isArray(result?.chunks)?result.chunks:[],duration=(to-from)/16000,offset=from/16000;
-        const cues=[];for(const chunk of chunks){const text=typeof chunk.text==='string'?chunk.text.trim():'',stamp=chunk.timestamp;if(!text||!Array.isArray(stamp)||!Number.isFinite(stamp[0]))continue;
-            const start=Math.max(0,Math.min(duration,stamp[0])),end=Math.max(0,Math.min(duration,stamp[1]==null?duration:Number(stamp[1])));if(end>start)cues.push({start:offset+start,end:offset+end,text});}
-        return cues.sort((a,b)=>a.start-b.start);
+    async function asrRequestSegment(p,blob,from,to,signal){
+        asrCheck(signal);const context={audioFile:blob};
+        if(p.requests?.asr?.bodyType==='json'){const bytes=new Uint8Array(await blob.arrayBuffer());let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));context.audioBase64=btoa(str);}
+        asrCheck(signal);const result=await requestServiceData(p,'asr',context,signal);asrCheck(signal);return asrTimestampCues(result,from,to,p.requests?.asr?.timeUnit);
     }
-    async function asrTranscribe(pcm,windows,checkpoint,signal,report,save){
-        if(!navigator.gpu)throw Error('Whisper yêu cầu WebGPU; chưa hỗ trợ thiết bị này');
-        report('Đang tải Whisper Base FP32…');const {pipeline,env}=await import(ASR_TRANSFORMERS);asrCheck(signal);env.allowLocalModels=false;
-        const transcriber=await pipeline('automatic-speech-recognition',ASR_MODEL,{device:'webgpu',dtype:'fp32',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))report('Whisper '+Math.round(p.progress)+'%');}});
-        const cues=checkpoint?.cues?.slice()||[];let i=checkpoint?.next||0;
-        try{for(;i<windows.length;i++){asrCheck(signal);const [from,to]=windows[i];report('Whisper '+(i+1)+'/'+windows.length);
-            const result=await transcriber(pcm.slice(from,to),{return_timestamps:true,task:'transcribe'});asrCheck(signal);
-            cues.push(...asrTimestampCues(result,from,to));await save({next:i+1,cues});}
-        }finally{await transcriber.dispose?.();}
-        return cues;
+    async function asrTranscribe(pcm,chunk,providers,checkpoint,signal,report,save){
+        const size=chunk*16000,total=Math.ceil(pcm.length/size),cues=checkpoint?.cues?.slice()||[];
+        for(let i=checkpoint?.next||0;i<total;i++){
+            asrCheck(signal);const from=i*size,to=Math.min(pcm.length,from+size),blob=asrWav(pcm.subarray(from,to));let result,lastError;
+            for(const p of providers){asrCheck(signal);try{report('ASR '+(i+1)+'/'+total+' · '+p.displayName);result=await asrRequestSegment(p,blob,from,to,signal);break;}catch(e){asrCheck(signal);lastError=Error(serviceRedact(e.message||String(e),p));}}
+            if(!result)throw lastError||Error('Chưa chọn model ASR');cues.push(...result);await save({next:i+1,cues});
+        }return cues;
     }

@@ -24,7 +24,8 @@
             if(path&&(!/^\/(?!\/)/.test(path)||/[\\#\r\n]/.test(path)))throw Error('Request path phải bắt đầu bằng / và cùng máy chủ');
             if(method&&!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
             if(responseType&&!['auto','json','text','binary','base64','url','pcm','srt','vtt'].includes(responseType))throw Error('Kiểu phản hồi không hợp lệ');
-            requests[kind]={path,method,template:serviceRegistryJson(entry.template,'JSON Body'),responseType,responsePath:String(entry.responsePath||'').trim(),timeUnit};
+            const bodyType=entry.bodyType||'';if(bodyType&&!['multipart','binary','json'].includes(bodyType))throw Error('bodyType không hợp lệ');
+            requests[kind]={path,method,...(bodyType?{bodyType}:{}),template:serviceRegistryJson(entry.template,'JSON Body'),responseType,responsePath:String(entry.responsePath||'').trim(),timeUnit};
         }
         return requests;
     }
@@ -168,11 +169,12 @@
             if(m.requests!==undefined){
                 fields(m.requests,[...serviceCapabilities,...serviceAuxiliary],label+' requests');
                 if(!['http','openai','gemini'].includes(type)&&Object.keys(m.requests).length)throw Error(label+': preset này không hỗ trợ request tùy chỉnh');
-                for(const [k,v] of Object.entries(m.requests)){const at=label+'.requests.'+k;fields(v,['path','method','template','responseType','responsePath','timeUnit'],at);stringFields(v,['path','method','responseType','responsePath','timeUnit'],at);if(v.timeUnit!==undefined&&!['s','ms'].includes(v.timeUnit))throw Error(at+'.timeUnit phải là s hoặc ms');}
+                for(const [k,v] of Object.entries(m.requests)){const at=label+'.requests.'+k;fields(v,['path','method','template','responseType','responsePath','timeUnit','bodyType'],at);stringFields(v,['path','method','responseType','responsePath','timeUnit','bodyType'],at);if(v.timeUnit!==undefined&&!['s','ms'].includes(v.timeUnit))throw Error(at+'.timeUnit phải là s hoặc ms');}
             }
             if(m.format!==undefined&&!['auto','mp3','wav','opus','pcm','aac','flac'].includes(m.format))throw Error(label+': format không hợp lệ');
             if(m.responseType!==undefined&&!['auto','json','text','binary','base64','url','pcm','srt','vtt'].includes(m.responseType))throw Error(label+': responseType không hợp lệ');
             const caps=[m.kind,...(m.capabilities||[])];
+            if(caps.includes('asr')&&!m.requests?.asr)throw Error(label+': thiếu requests.asr');
             if(caps.includes('subtitle')&&!m.requests?.subtitle)throw Error(label+': thiếu requests.subtitle');
             if(['openai','gemini'].includes(type)&&caps.some(c=>['translation','tts','image','asr','ocr'].includes(c))&&(typeof m.model!=='string'||!m.model.trim()))throw Error(label+': thiếu Model ID (model)');
             // New services pasted from another config receive fresh model IDs.
@@ -210,6 +212,7 @@
         if(preset==='speech')return {name:'Web Speech',type:'speech',models:[{name:'Mặc định',kind:'tts'}]};
         if(preset==='android')return {name:'Android TTS Bridge',type:'android',models:[{name:'Mặc định',kind:'tts'}]};
         if(preset==='stv')return {name:'Sáng Tác Việt',type:'stv',endpoint:'https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese',models:[{name:'Trung → Việt',kind:'translation'}]};
+        if(preset==='asr')return {name:'ASR API',type:'openai',endpoint:'https://api.openai.com/v1',keyRequired:true,models:[{name:'Whisper',kind:'asr',model:'whisper-1',requests:{asr:{method:'POST',path:'/v1/audio/transcriptions',bodyType:'multipart',template:{file:'{{audioFile}}',model:'{{model}}',response_format:'verbose_json'},responseType:'json',responsePath:'segments'}},limits:{concurrency:2,timeoutMs:60000}}]};
         if(preset==='subtitle')return {name:'Subtitle API',type:'http',endpoint:'https://api.example.com',models:[{name:'Phụ đề',kind:'subtitle',requests:{subtitle:{method:'GET',path:'/subtitles?url={{videoUrl}}',responseType:'json',responsePath:'data.cues'}}}]};
         if(preset==='http')return {name:'Custom HTTP',type:'http',endpoint:'https://api.example.com',models:[{name:'Model',kind:'translation',template:{text:'{{text}}'},responseType:'json',responsePath:'text'}]};
         return {name:'OpenAI-compatible',type:'openai',endpoint:'https://api.openai.com/v1',keyRequired:true,models:[{name:'Model',kind:'translation',model:'gpt-4o-mini'}]};
