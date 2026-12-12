@@ -126,7 +126,7 @@
     function flattenServiceModel(service,model,kind=model.kind){
         const label=serviceModelLabel(service,model);
         const collision=services.some(s=>s.models.some(m=>m.id!==model.id&&(m.capabilities||[m.kind]).includes(kind)&&serviceModelLabel(s,m)===label));
-        return {...service,...model,kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:collision?label+' · '+service.name:label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
+        return {...service,...model,...(kind!==model.kind?{template:'',responseType:'auto',responsePath:''}:{}),kind,id:serviceRouteId(model,kind),modelId:model.id,serviceId:service.id,serviceName:service.name,modelName:model.name,displayName:collision?label+' · '+(label===service.name?(model.model||model.name||model.id):service.name):label,name:service.name+' · '+model.name,apiKey:service.apiKeys?.[0]||'',revision:String(service.revision)+':'+String(model.revision),models:undefined};
     }
     function serviceProviders(kind){return services.flatMap(service=>service.models.filter(model=>!kind||(model.capabilities||[model.kind]).includes(kind)).map(model=>flattenServiceModel(service,model,kind||model.kind)));}
     function serviceProviderFor(id){for(const kind of serviceCapabilities){const p=serviceProviders(kind).find(model=>model.id===id);if(p)return p;}return undefined;}

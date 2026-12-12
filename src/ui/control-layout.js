@@ -89,6 +89,10 @@
         const resetSpeed=make('button','wvAction','Khôi phục mặc định');resetSpeed.onclick=()=>{videoSlider.value='1';videoSlider.oninput();speechSlider.value='1';speechSlider.oninput();$('minRate').value='.9';$('rate').value='1.5';for(const [id,v] of [['minRate',.9],['rate',1.5],['videoFloor',80],['syncOffset',0]]){$(id).value=v;$(id).dispatchEvent(new Event('change',{bubbles:true}));}};speedBox.append(resetSpeed);
         stash.append(label('speechFallback'),label('fallbackEnabled'),$('edgeVoice'),$('voices'),$('customTtsVoice'));
         const apiLabel=label('api');contents['source-info'].append(apiLabel,$('sourceLanguageInfo'));
+        const subtitleApiLabel=make('label','','API phụ đề dự phòng'),subtitleApiSelect=make('select');subtitleApiSelect.id='wvSubtitleProvider';subtitleApiLabel.append(subtitleApiSelect);
+        contents['source-info'].append(subtitleApiLabel,make('small','','Chỉ dùng khi không thấy softsub. Khi chọn API, URL trang video được gửi tới dịch vụ đã chọn. Không gửi cookie hoặc URL luồng media.'));
+        refreshSubtitleApiOptions();
+        subtitleApiSelect.onchange=()=>{try{localStorage.setItem('wv-subtitle-api',subtitleApiSelect.value);}catch{}cancelSubtitleApi();scheduleSubtitleDiscovery(100);};
         const duck=$('duckSettings'),duckDetails=make('details');duckDetails.append(make('summary','','Thời gian giảm âm'));for(const id of ['duckAttack','duckHold','duckRelease'])duckDetails.append(label(id));duck.append(duckDetails);const level=$('duckLevel');level.type='range';level.style.width='100%';level.style.maxWidth='none';level.addEventListener('input',()=>level.dispatchEvent(new Event('change',{bubbles:true})));
         const duckActual=make('small');duckActual.id='wvDuckActual';duck.prepend(duckActual);
         const voiceGroup=enginePane.querySelector('.group>b');if(voiceGroup)voiceGroup.remove();

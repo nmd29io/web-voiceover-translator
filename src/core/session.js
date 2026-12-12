@@ -10,6 +10,7 @@
     function stop(resume=true) { if(typeof ttsCueFallbacks!=='undefined')ttsCueFallbacks=new WeakSet(); if(typeof stopBufferPreview==='function')stopBufferPreview(); speechDeadline=0; clearAudioPlayer(); audioWait=0; utterance = null; active=null; synth?.cancel(); synth?.resume(); releaseHold(resume); if(typeof resetSyncPlayback==='function')resetSyncPlayback(); }
     let analysisSequence=0, subtitleLoadToken=0, selectedTrackId='', loadedTrackRevision='';
     function reset() {
+        cancelSubtitleApi();
         restoreNativeCaptions();
         verified=null; mediaInfo=null; selectedTrackId=''; loadedTrackRevision=''; subtitleLoadToken=0; analysisSequence++;
         if($){$('contextMeta').textContent='';$('verified').textContent='Chưa xác minh — TTS khóa';}
@@ -18,6 +19,39 @@
         if($){$('tracks').replaceChildren();if($('sourceLanguage')){$('sourceLanguage').value='auto';$('sourceLanguage').disabled=true;}
             if($('sourceLanguageInfo'))$('sourceLanguageInfo').textContent='Chưa có phụ đề';$('load').disabled=false;}
         if(overlay){overlay.textContent='';overlay.style.display='none';}
+    }
+    // External subtitle fallback is opt-in, per site, with one cached attempt per media/configuration.
+    let subtitleApiController=null,subtitleApiCache=null,subtitleApiEpoch=0;
+    function cancelSubtitleApi(){subtitleApiEpoch++;subtitleApiController?.abort();subtitleApiController=null;subtitleApiCache=null;}
+    function subtitleApiContext(info){
+        const url=new URL(location.href);url.hash='';
+        // Never include a media URL, cookies or credentials automatically.
+        return {videoUrl:url.href,videoId:info.bvid||info.aid||'',cid:info.cid||'',sourceLanguage:'',targetLanguage:targetLanguage()};
+    }
+    async function externalSubtitleTrack(info,key,valid,force=false){
+        const id=$('wvSubtitleProvider')?.value,p=serviceProviderFor(id);
+        if(!p||p.kind!=='subtitle'||!p.requests?.subtitle)return null;
+        const signature=JSON.stringify([key,id,p.revision]);
+        if(!force&&subtitleApiCache?.signature===signature)return subtitleApiCache.track;
+        subtitleApiController?.abort();const ctrl=new AbortController(),epoch=++subtitleApiEpoch;subtitleApiController=ctrl;
+        subtitleApiCache={signature,track:null};
+        const current=()=>valid()&&epoch===subtitleApiEpoch&&!ctrl.signal.aborted&&$('wvSubtitleProvider')?.value===id;
+        try{
+            status('Đang lấy phụ đề qua '+p.displayName+'…');
+            const data=await requestServiceData(p,'subtitle',subtitleApiContext(info),ctrl.signal);
+            if(!current())return null;
+            const cues=serviceSubtitleCues(data,p.requests.subtitle.timeUnit),track={uid:'external:'+id,revision:p.revision,identity:key,externalApi:true,lan:'und',lan_doc:p.displayName,source:'API phụ đề',cues};
+            subtitleApiCache={signature,track};return track;
+        }catch(e){if(current())status('API phụ đề: '+serviceRedact(e.message,p));return null;}
+        finally{if(subtitleApiController===ctrl)subtitleApiController=null;}
+    }
+    function refreshSubtitleApiOptions(){
+        const select=$('wvSubtitleProvider');if(!select)return;
+        let selected=select.value;if(!select.options.length)try{selected=localStorage.getItem('wv-subtitle-api')||'';}catch{}
+        const models=serviceProviders('subtitle').filter(p=>p.requests?.subtitle);
+        select.replaceChildren(new Option('Không dùng',''),...models.map(p=>new Option(p.displayName,p.id)));
+        select.value=models.some(p=>p.id===selected)?selected:'';
+        if(selected!==select.value||subtitleApiCache){cancelSubtitleApi();if(typeof scheduleSubtitleDiscovery==='function')scheduleSubtitleDiscovery();}
     }
     function trackLanguage(t){return t?.overrideLang||t?.detectedLang||normalizeLanguage(t?.lan);}
     function trackLabel(t,i){const lang=trackLanguage(t),name=t.lan_doc||'Phụ đề '+(i+1);return name+' · '+languageName(lang)+' ('+lang+')'+(t.source?' · '+t.source:'');}
@@ -42,7 +76,12 @@
             $('contextMeta').textContent=[info.title,...(info.tags||[])].join(' | ');
             mediaInfo={...info,key};$('media').textContent=siteAdapter.describe(info);
             if(!automatic||!verified)status('Đang tìm phụ đề...');
-            const found=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked,automatic});
+            let found=await siteAdapter.getTracks(info,{key,valid,allowApi:$('api').checked,automatic});
+            if(!valid())return false;
+            if(!found.length&&$('wvSubtitleProvider')?.value){
+                const external=await externalSubtitleTrack(info,key,valid,!automatic);
+                if(external)found=[external];
+            }
             if(!valid())return false;
             const old=new Map(tracks.map(t=>[subtitleTrackKey(t),t]));
             const previous=selectedTrackId||subtitleTrackKey(tracks[Number($('tracks').value)]);
@@ -52,7 +91,7 @@
             if(!tracks.length){
                 if(verified){restoreNativeCaptions();verified=null;segments=[];sentences=[];selectedTrackId='';loadedTrackRevision='';invalidateTranslation();stop();if(overlay){overlay.textContent='';overlay.style.display='none';}}
                 $('verified').textContent='Đang chờ phụ đề';
-                status('Chưa thấy nguồn phụ đề. Đang tự theo dõi; một số trang chỉ tải nguồn sau khi bật CC.');
+                if(!$('wvSubtitleProvider')?.value)status('Chưa thấy nguồn phụ đề. Đang tự theo dõi; một số trang chỉ tải nguồn sau khi bật CC.');
                 return false;
             }
             const retained=tracks.findIndex(t=>subtitleTrackKey(t)===previous),index=retained>=0?retained:preferredSubtitleIndex(tracks);
@@ -75,7 +114,7 @@
         try{
             status('Đang tải phụ đề...');const info=mediaInfo;
             if(!info||info.key!==key)throw Error('Subtitle identity mismatch');
-            const cues=await siteAdapter.getCues(track,info);
+            const cues=track.externalApi?(track.identity===key?track.cues:[]):await siteAdapter.getCues(track,info);
             if(token!==generation||key!==videoKey())return false;
             segments=cues.filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&s.text).sort((a,b)=>a.start-b.start);
             const rawCount=segments.length,duration=Number(info.duration),limit=Number.isFinite(duration)&&duration>0?duration:Infinity;
