@@ -54,7 +54,7 @@
     }
     function syncCachedDuration(c){
         const text=$('translate').checked?translations.get(translationKey(c)):c.text;
-        const cached=text&&audioCache.get(audioKey(c,text));
+        const cached=typeof cachedAudioForCue==='function'?cachedAudioForCue(c,text)?.audio:text&&audioCache.get(audioKey(c,text));
         return cached&&Number.isFinite(cached.duration)&&cached.duration>0?cached.duration:null;
     }
     function syncPlan(c,t,remaining,fixedSpeechRate=0){
