@@ -6,15 +6,16 @@ import vm from 'node:vm';
 const source=readFileSync(new URL('../src/tts/custom.js',import.meta.url),'utf8');
 function previewHarness(){
     const nodes={voices:{value:'fixture-voice'},voiceStatus:{textContent:''},ttsTestStatus:{textContent:''}};
-    const spoken=[],calls={cancel:0,resume:0};
+    const spoken=[],calls={cancel:0,resume:0},timers=new Map();let serial=0;
     const ctx=vm.createContext({
+        setTimeout:fn=>{timers.set(++serial,fn);return serial;},clearTimeout:id=>timers.delete(id),
         $:id=>nodes[id],enabled:false,active:null,utterance:null,ttsVolume:.65,
         voices:[{voiceURI:'fixture-voice',name:'Fixture voice',lang:'vi-VN'}],voiceLanguage:()=> 'vi',systemSpeechAvailable:()=>true,
         pageWindow:{SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}},
         synth:{cancel(){calls.cancel++;},resume(){calls.resume++;},speak(value){spoken.push(value);}},
     });
     vm.runInContext(source,ctx);
-    return {ctx,nodes,spoken,calls,run:code=>vm.runInContext(code,ctx)};
+    return {ctx,nodes,spoken,calls,timers,advance:()=>{const pending=[...timers.values()];timers.clear();pending.forEach(fn=>fn());},run:code=>vm.runInContext(code,ctx)};
 }
 
 test('system voice preview is owned, can be canceled, and ignores delayed callbacks',()=>{
@@ -62,4 +63,20 @@ test('unified preview cleanup also aborts an API or Edge preview owner',()=>{
     const app=previewHarness();let audioStops=0;app.ctx.stopAudio=()=>audioStops++;
     app.run('voicePreviewStopper=stopAudio; startSystemVoicePreview(); stopVoicePreviews()');
     assert.equal(audioStops,1);assert.equal(app.calls.cancel,1);assert.equal(app.run('systemVoicePreview'),null);
+});
+
+test('preview retries system synthesis failure without changing provider and allows native language default',()=>{
+    const app=previewHarness();app.run('startSystemVoicePreview({type:"speech",voice:"default"})');
+    assert.equal(app.spoken[0].lang,'vi-VN');assert.equal(app.spoken[0].voice,undefined);
+    app.spoken[0].onerror({error:'synthesis-failed'});assert.equal(app.spoken.length,1);assert.equal(app.calls.cancel,1);
+    app.advance();assert.equal(app.spoken.length,2);assert.equal(app.spoken[1].lang,undefined);
+    app.spoken[1].onstart();app.spoken[1].onend();assert.match(app.nodes.voiceStatus.textContent,/chưa xác nhận đúng ngôn ngữ/);
+});
+test('stopping a failed preview cancels pending retry and stale callbacks',()=>{
+    const app=previewHarness();app.run('startSystemVoicePreview()');app.spoken[0].onerror({error:'synthesis-failed'});
+    assert.equal(app.timers.size,1);app.run('stopSystemVoicePreview()');app.advance();assert.equal(app.spoken.length,1);assert.equal(app.run('systemVoicePreview'),null);
+});
+test('preview does not repeat speech after it has started',()=>{
+    const app=previewHarness();app.run('startSystemVoicePreview()');app.spoken[0].onstart();app.spoken[0].onerror({error:'synthesis-failed'});
+    assert.equal(app.timers.size,0);assert.match(app.nodes.voiceStatus.textContent,/Fixture voice.*synthesis-failed/);
 });
