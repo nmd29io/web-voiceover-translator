@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
-const registrySource=await readFile(new URL('../src/services/registry.js',import.meta.url),'utf8');
-const transportSource=await readFile(new URL('../src/services/transport.js',import.meta.url),'utf8');
+import {registrySource,transportSource} from './helpers/service-sources.mjs';
 const providerSources=await Promise.all(['config.js','custom.js','provider.js'].map(name=>readFile(new URL('../src/translation/'+name,import.meta.url),'utf8')));
 
 function registry(initial={},withTransport=false){

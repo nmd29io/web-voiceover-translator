@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
-const source=(await Promise.all(['src/services/registry.js','src/translation/config.js','src/translation/custom.js','src/translation/provider.js'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n');
+import {registrySource} from './helpers/service-sources.mjs';
+const source=registrySource+'\n'+(await Promise.all(['src/translation/config.js','src/translation/custom.js','src/translation/provider.js'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n');
 
 function app({response='Xin chào',fallback=false}={}){
     const calls=[],controls={primaryProvider:{value:'index'},fallbackProvider:{value:'index9'},fallbackEnabled:{checked:fallback}},storage=new Map();

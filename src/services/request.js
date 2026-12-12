@@ -1,0 +1,131 @@
+    // Shared API transport. Credentials stay in userscript storage and are never logged.
+    function serviceKeys(p){return [...new Set((Array.isArray(p.apiKeys)?p.apiKeys:[p.apiKey]).filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim()))];}
+    const serviceSensitiveKey=key=>/^(?:key|api[-_]?keys?|authorization|proxy-authorization|cookie|set-cookie|password|secret|token|signature|sig)$|(?:^|[-_])(?:api[-_]?key|token|secret|password|credential)$/i.test(key);
+    function serviceRedact(value,p={}){
+        const secrets=serviceKeys(p);
+        let configured={};try{configured=typeof p.headers==='string'?JSON.parse(p.headers||'{}'):p.headers||{};}catch{}
+        for(const [k,v] of Object.entries(configured))if(/authorization|api.?key|token|secret|cookie/i.test(k)&&typeof v==='string'&&!v.includes('{{'))secrets.push(v);
+        const collect=(v,key='')=>{if(serviceSensitiveKey(key)&&typeof v==='string'&&v&&!v.includes('{{'))secrets.push(v);else if(v&&typeof v==='object')for(const [k,x] of Object.entries(v))collect(x,k);};
+        try{collect(typeof p.template==='string'?JSON.parse(p.template||'{}'):p.template);}catch{}
+        for(const spec of Object.values(p.requests||{})){try{collect(JSON.parse(spec.template||'{}'));}catch{}try{for(const [key,value] of new URL(spec.path,'https://placeholder.invalid').searchParams)if(serviceSensitiveKey(key)&&value&&!value.includes('{{'))secrets.push(value);}catch{}}
+        for(const endpoint of [p.endpoint,p.proxy])try{for(const [key,value] of new URL(endpoint).searchParams)if(serviceSensitiveKey(key)&&value&&!value.includes('{{'))secrets.push(value);}catch{}
+        const clean=s=>{let v=String(s);for(const secret of secrets)for(const needle of [secret,encodeURIComponent(secret)])if(needle)v=v.split(needle).join('[redacted]');return v.replace(/([?&](?:key|api_key|apikey|access_token|token|signature|sig)=)[^&#\s]*/gi,'$1[redacted]').replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi,'$1[redacted]');};
+        const walk=(v,key='')=>{if(serviceSensitiveKey(key))return '[redacted]';if(typeof v==='string')return clean(v);if(Array.isArray(v))return v.map(x=>walk(x));if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,walk(x,k)]));return v;};
+        return walk(value);
+    }
+    function serviceUrl(value){const u=new URL(String(value).trim());if(u.username||u.password||u.hash)throw Error('URL không được chứa tài khoản hoặc fragment');if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))throw Error('Dùng HTTPS hoặc HTTP localhost');return u;}
+    function serviceTemplate(value,vars){
+        if(typeof value==='string'){const token=value.match(/^\{\{([A-Za-z]+)\}\}$/);if(token&&Object.hasOwn(vars,token[1]))return vars[token[1]];return value.replace(/\{\{([A-Za-z]+)\}\}/g,(all,key)=>Object.hasOwn(vars,key)?String(vars[key]):all);}
+        if(Array.isArray(value))return value.map(x=>serviceTemplate(x,vars));
+        if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,serviceTemplate(v,vars)]));return value;
+    }
+    function serviceJson(value,label){if(typeof value==='string'){try{return JSON.parse(value);}catch{throw Error(label+' không phải JSON hợp lệ');}}return value;}
+    function serviceEndpoint(p,kind,vars={}){
+        const raw=String(p.endpoint||'').trim();if(!raw)throw Error('Chưa nhập API endpoint');
+        const interpolated=raw.replace(/\{\{([A-Za-z]+)\}\}/g,(all,k)=>Object.hasOwn(vars,k)?encodeURIComponent(String(vars[k]??'')):all);
+        const u=serviceUrl(interpolated),type=p.type||'openai';
+        let path=u.pathname.replace(/\/+$/,'');
+        if(type==='openai'){
+            const suffix=kind==='tts'?'/audio/speech':'/chat/completions';
+            if(!path)path='/v1'+suffix;else if(/\/v\d+(?:beta\d*)?$/.test(path))path+=suffix;
+        }else if(type==='gemini'&&!/:generateContent$|\/interactions$/.test(path)){
+            const model=String(p.model||'').replace(/^models\//,'');if(!model)throw Error('Chưa nhập Gemini model');
+            if(!path)path='/v1beta/models/'+encodeURIComponent(model)+':generateContent';
+            else if(/\/v\d+(?:beta\d*)?$/.test(path))path+='/models/'+encodeURIComponent(model)+':generateContent';
+            else if(path.endsWith('/models'))path+='/'+encodeURIComponent(model)+':generateContent';
+            else if(/\/models\/[^/]+$/.test(path))path+=':generateContent';
+        }
+        u.pathname=path||'/';return u.href;
+    }
+    function serviceProxyUrl(p,url){if(!p.proxy)return url;if(!String(p.proxy).includes('{{url}}'))throw Error('Proxy cần chứa {{url}} để nhận URL đích');return serviceUrl(String(p.proxy).replace(/\{\{url\}\}/g,encodeURIComponent(url))).href;}
+    function serviceLanguage(kind,p){if(p.language)return p.language;try{return kind==='tts'?voiceLanguage():targetLanguage();}catch{return 'vi';}}
+    function isGemini38Tts(p){return p?.type==='gemini'&&/^gemini-3\.8-flash(?:-lite)?-tts$/.test(String(p.model||'').replace(/^models\//,''));}
+    function serviceBuildRequest(p,kind,text,key='',context={}){
+        const android=p.type==='android',aux=['voices','models','status'].includes(kind),extra=!['translation','tts'].includes(kind),spec=p.requests?.[kind];
+        if(android){
+            if(!['tts','voices'].includes(kind)||! /^[a-f0-9]{64}$/.test(key))throw Error('Android TTS Bridge cần token hợp lệ');
+            p={...p,endpoint:'http://127.0.0.1:8765/'+(kind==='voices'?'voices':'tts'),method:kind==='voices'?'GET':'POST',headers:'',proxy:'',template:'',responseType:kind==='voices'?'json':'binary',responsePath:kind==='voices'?'voices':''};
+        }else if(extra&&!['openai','gemini','http'].includes(p.type||'openai'))throw Error('Preset không hỗ trợ request này');
+        if(extra&&!android&&!spec&&kind!=='image')throw Error('Chưa cấu hình request '+kind);
+        if(spec&&!android){
+            const base=serviceUrl(p.endpoint);
+            if(spec.path){
+                if(!/^\/(?!\/)/.test(spec.path)||/[\\#\r\n]/.test(spec.path))throw Error('Request path không hợp lệ');
+                const endpoint=new URL(spec.path,base);if(endpoint.origin!==base.origin)throw Error('Request phải cùng máy chủ');
+                // Preserve templates until after safe variable interpolation.
+                p={...p,endpoint:base.origin+spec.path};
+            }
+            p={...p,method:spec.method||p.method,template:spec.template||(extra?'':p.template),responseType:spec.responseType||(extra?'auto':p.responseType),responsePath:spec.responsePath||(extra?'':p.responsePath)};
+        }else if(extra&&!android)p={...p,template:'',responseType:'auto',responsePath:''};
+        if(['asr','ocr'].includes(kind))throw Error('Runtime '+kind.toUpperCase()+' chưa được triển khai');
+        if(p.keyRequired&&!key)throw Error('Dịch vụ yêu cầu API key');
+        const type=p.type||'openai',vars={apiKey:key,model:p.model||'',text:String(text),voice:p.voice||'',language:serviceLanguage(kind,p),speed:Number(p.speed)||1,format:!p.format||p.format==='auto'?(p.type==='openai'||!p.type?'mp3':''):p.format};
+        const gemini38=kind==='tts'&&isGemini38Tts(p);
+        if(gemini38&&!vars.voice)vars.voice='Kore';
+        Object.assign(vars,{videoUrl:String(context.videoUrl||''),videoId:String(context.videoId||''),cid:String(context.cid||''),sourceLanguage:String(context.sourceLanguage||''),targetLanguage:String(context.targetLanguage||vars.language),imageUrl:String(context.imageUrl||''),jobId:String(context.jobId||'')});
+        vars.prompt=String(serviceTemplate(kind==='tts'?p.prompts?.tts||'':context.prompt||'',vars));
+        const endpoint=serviceEndpoint(extra&&!android&&kind!=='image'||spec?.path&&!android?{...p,type:'http'}:p,kind,vars),interactions=/\/interactions(?:\?|$)/.test(endpoint);
+        let body,headers={'Content-Type':'application/json'};
+        if(key)headers[type==='gemini'?'x-goog-api-key':'Authorization']=type==='gemini'?key:'Bearer '+key;
+        if(android){body=kind==='voices'?{}:{text:String(text),voice:p.voice||'',language:vars.language};}
+        else if(kind==='subtitle'){body={url:vars.videoUrl,...(vars.videoId?{videoId:vars.videoId}:{}),...(vars.cid?{cid:vars.cid}:{})};}
+        else if(aux){body=kind==='status'?{jobId:vars.jobId}:{};}
+        else if(kind==='image'){
+            if(!vars.imageUrl)throw Error('Thiếu URL hoặc data URL ảnh');
+            if(type==='openai')body={model:p.model,messages:[{role:'user',content:[{type:'text',text:String(text)},{type:'image_url',image_url:{url:vars.imageUrl}}]}],stream:false};
+            else if(!p.template)throw Error('Dịch ảnh với preset này cần JSON Body riêng');
+        }else if(type==='stv'){
+            headers['Content-Type']='application/x-www-form-urlencoded';body=new URLSearchParams({ajax:'trans',content:String(text)}).toString();
+        }else if(type==='gemini'){
+            if(interactions){
+                body={model:p.model,input:[{type:'user_input',content:[{type:'text',text:String(text),...(kind==='tts'&&vars.prompt?{annotations:[{type:'speech_metadata',style:vars.prompt}]}:{})}]}]};
+                if(kind==='tts'){body.response_format={type:'audio'};body.generation_config={speech_config:[{voice:vars.voice}]};if(gemini38)body.stream=false;}
+            }else{
+                const part={text:String(text)};if(kind==='tts'&&vars.prompt)part.speechMetadata={style:vars.prompt};
+                body={contents:[{role:'user',parts:[part]}]};
+                if(kind==='tts')body.generationConfig={responseModalities:['AUDIO'],speechConfig:{voiceConfig:gemini38||/^voice(?:key)?_/.test(p.voice||'')?{voice:vars.voice}:{prebuiltVoiceConfig:{voiceName:p.voice}}}};
+                else if(p.reasoning)body.generationConfig={thinkingConfig:/^-?\d+$/.test(String(p.reasoning))?{thinkingBudget:Number(p.reasoning)}:{thinkingLevel:String(p.reasoning).toUpperCase()}};
+            }
+        }else if(type==='openai'){
+            body=kind==='tts'?{model:p.model,input:String(text),voice:p.voice,response_format:vars.format,speed:vars.speed}:{model:p.model,messages:[{role:'user',content:String(text)}],stream:false};
+            if(kind==='tts'&&vars.prompt)body.instructions=vars.prompt;
+            if(kind!=='tts'&&p.reasoning)body.reasoning_effort=p.reasoning;
+        }else body=kind==='tts'?{model:p.model,text:String(text),voice:p.voice,language:vars.language}:{model:p.model,text:String(text),language:vars.language};
+        if(type==='gemini'&&kind==='tts'&&vars.format){
+            const formats={mp3:['AUDIO_MP3','audio/mpeg'],opus:['AUDIO_OGG_OPUS','audio/ogg'],wav:['AUDIO_WAV','audio/wav'],pcm:['AUDIO_L16','audio/l16']},format=formats[vars.format];
+            if(gemini38&&!['wav','pcm'].includes(vars.format)&&!p.template)throw Error('Gemini 3.8 TTS: chọn Tự động, WAV hoặc PCM');
+            if(!format&&!p.template)throw Error('Gemini không có preset cho định dạng này; chọn Tự động hoặc dùng JSON Body');
+            if(format){if(interactions)body.response_format={type:'audio',mime_type:format[1],sample_rate:Number(p.sampleRate)||24000};else body.generationConfig.responseFormat={audio:{mimeType:format[0],sampleRate:Number(p.sampleRate)||24000}};}
+        }
+        if(p.template&&String(p.template).trim())body=serviceTemplate(serviceJson(p.template,'JSON Body'),vars);
+        const custom=serviceJson(p.headers||'{}','Headers');if(!custom||Array.isArray(custom)||typeof custom!=='object')throw Error('Headers phải là JSON object');
+        for(const [k,v] of Object.entries(custom)){
+            const previous=Object.keys(headers).find(x=>x.toLowerCase()===k.toLowerCase());if(previous)delete headers[previous];
+            if(v!==null&&v!=='')headers[k]=String(serviceTemplate(v,vars));
+        }
+        const method=String(p.method||'POST').toUpperCase();if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('HTTP method không được hỗ trợ');
+        const data=method==='GET'?undefined:typeof body==='string'?body:JSON.stringify(body);
+        return {url:serviceProxyUrl(p,endpoint),endpoint,method,headers,data,body,kind,responseType:p.responseType||'auto',responsePath:p.responsePath||''};
+    }
+    function serviceRequestPreview(p,kind,text,context={}){const request=serviceBuildRequest({...p,keyRequired:false},kind,text,serviceKeys(p)[0]||'',context);return serviceRedact({url:request.url,method:request.method,headers:request.headers,body:request.body,responseType:request.responseType,responsePath:request.responsePath},p);}
+    function servicePath(object,path){
+        if(!path)return object;const normalized=String(path).replace(/^\$\.?/,'').replace(/\[(\d+)\]/g,'.$1');
+        if(!/^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(normalized))throw Error('Response path dùng dạng data.audio hoặc candidates[0].content.parts[0].inlineData.data');
+        let value=object;for(const part of normalized.split('.')){if(['__proto__','constructor','prototype'].includes(part))throw Error('Response path không hợp lệ');if(value==null||!Object.hasOwn(value,part))return undefined;value=value[part];}return value;
+    }
+    function serviceParseJson(r,p,limit=serviceTextLimit){const raw=serviceResponseText(r,limit);let json;try{json=JSON.parse(raw);}catch{throw Error('API trả về dữ liệu không phải JSON');}if(json?.error)throw Error(serviceRedact(String(json.error.message||JSON.stringify(json.error)),p).slice(0,700));return {json,raw};}
+    // Named HTTP requests share auth, timeouts, throttling and the normal HTTP transport.
+    async function requestServiceData(p,kind,context,signal){
+        if(!['subtitle','image','voices','models','status'].includes(kind))throw Error('Request không trả dữ liệu kiểu này');
+        const route={...p,id:['voices','models','status'].includes(kind)?(p.modelId||p.id)+'::'+kind:p.id,modelId:p.modelId||p.id};
+        return serviceWithSlot(route,context.videoUrl||context.imageUrl||context.jobId||'',signal,async key=>{
+            const request=serviceBuildRequest(p,kind,context.prompt||'',key,context),r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
+            if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
+            const {json}=serviceParseJson(r,p);
+            const result=request.responsePath?servicePath(json,request.responsePath):json;
+            if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
+            if(kind==='image'&&!request.responsePath){const text=json.choices?.[0]?.message?.content??json.text??json.translation;if(typeof text==='string')return text;}
+            return result;
+        });
+    }
+    function serviceInteractionParts(json){return (json.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]);}

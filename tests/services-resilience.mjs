@@ -3,8 +3,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const transport=await readFile(new URL('../src/services/transport.js',import.meta.url),'utf8');
-const translation=(await Promise.all(['src/services/registry.js','src/translation/config.js','src/translation/custom.js','src/translation/provider.js'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n');
+import {registrySource,transportSource as transport} from './helpers/service-sources.mjs';
+const translation=registrySource+'\n'+(await Promise.all(['src/translation/config.js','src/translation/custom.js','src/translation/provider.js'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n');
 const p=(extra={})=>({id:'one',serviceId:'example',name:'Example',revision:'1',type:'openai',endpoint:'https://example.com/v1',model:'model-one',apiKeys:['private-key'],limits:{concurrency:4,timeoutMs:2000},...extra});
 const ok=(text='Xin chào')=>({status:200,responseText:JSON.stringify({choices:[{message:{content:text}}]}),responseHeaders:'Content-Type: application/json'});
 const fail=(status=500,headers='')=>({status,responseText:JSON.stringify({error:{message:'unavailable'}}),responseHeaders:headers});

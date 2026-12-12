@@ -5,8 +5,8 @@
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
 - Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: `main` tại [`3b6d6795dffc0e5490280f5188636d4537f344ff`](https://github.com/nmd29io/web-voiceover-translator/commit/3b6d6795dffc0e5490280f5188636d4537f344ff), source version kiểm kê `0.1.42`; v0.1.43 sửa fixture; v0.1.44 thêm facade văn bản dùng chung (xem mục 3 và 8).
-- **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chưa được refactor.** Việc lưu tài liệu này không tạo các module hoặc hàm được đề xuất.
+- Nguồn đã kiểm kê: v0.1.45, dựa trên `125fa19c5944ebb6287a5decae7a3641261231b1` (v0.1.44); danh mục cập nhật cùng refactor services.
+- **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
 
@@ -32,13 +32,13 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d4537f344ff` (v0.1.42). Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.45. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
 ### 3.1. Build và thứ tự nạp thực tế
 
-`scripts/build.mjs` ghép **26 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
+`scripts/build.mjs` ghép **36 đầu vào** theo đúng thứ tự dưới đây, phân cách bằng newline, kiểm tra cú pháp với `node:vm.Script`, rồi ghi `dist/web-voiceover-translator-preview.user.js`.
 
 | Thứ tự | File đầu vào |
 |---|---|
@@ -49,25 +49,35 @@ Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d
 | 5 | `src/adapters/select.js` |
 | 6 | `src/core/state.js` |
 | 7 | `src/ui/keyboard.js` |
-| 8 | `src/services/registry.js` |
-| 9 | `src/services/transport.js` |
-| 10 | `src/translation/config.js` |
-| 11 | `src/translation/custom.js` |
-| 12 | `src/core/buffer.js` |
-| 13 | `src/translation/provider.js` |
-| 14 | `src/translation/text.js` |
-| 15 | `src/core/prefetch.js` |
-| 16 | `src/tts/custom.js` |
-| 17 | `src/core/sync.js` |
-| 18 | `src/tts/audio.js` |
-| 19 | `src/core/cues.js` |
-| 20 | `src/core/session.js` |
-| 21 | `src/core/subtitles.js` |
-| 22 | `src/core/background.js` |
-| 23 | `src/core/scheduler.js` |
-| 24 | `src/ui/service-manager.js` |
-| 25 | `src/ui/control-layout.js` |
-| 26 | `src/ui/interface.js` |
+| 8 | `src/services/presets.js` |
+| 9 | `src/services/config.js` |
+| 10 | `src/services/registry.js` |
+| 11 | `src/services/request.js` |
+| 12 | `src/services/health.js` |
+| 13 | `src/services/queue.js` |
+| 14 | `src/services/transport/http.js` |
+| 15 | `src/tts/voices.js` |
+| 16 | `src/subtitles/parser.js` |
+| 17 | `src/translation/engine.js` |
+| 18 | `src/tts/decoder.js` |
+| 19 | `src/tts/engine.js` |
+| 20 | `src/translation/config.js` |
+| 21 | `src/translation/custom.js` |
+| 22 | `src/core/buffer.js` |
+| 23 | `src/translation/provider.js` |
+| 24 | `src/translation/text.js` |
+| 25 | `src/core/prefetch.js` |
+| 26 | `src/tts/custom.js` |
+| 27 | `src/core/sync.js` |
+| 28 | `src/tts/audio.js` |
+| 29 | `src/core/cues.js` |
+| 30 | `src/core/session.js` |
+| 31 | `src/core/subtitles.js` |
+| 32 | `src/core/background.js` |
+| 33 | `src/core/scheduler.js` |
+| 34 | `src/ui/service-manager.js` |
+| 35 | `src/ui/control-layout.js` |
+| 36 | `src/ui/interface.js` |
 
 `src/core/bootstrap.js` mở IIFE; cuối `src/ui/interface.js` gọi/đăng ký `init()` và đóng IIFE. Vì vậy chưa thể coi từng file là một module JavaScript độc lập. Các tên dùng chung phải duy nhất; các tên như `status`, `make`, `finish`, `refresh` được lặp lại chỉ khi thuộc closure riêng.
 
@@ -94,21 +104,22 @@ Danh mục này đối chiếu mã nguồn tại `3b6d6795dffc0e5490280f5188636d
 
 ### 3.4. Registry, cấu hình dịch vụ và transport
 
-| File / nhóm | Trách nhiệm | Hàm dùng chung |
+| File | Trách nhiệm | Hàm dùng chung |
 |---|---|---|
-| `src/services/registry.js` — chuẩn hóa | Clone, ID/revision, schema và chuẩn hóa service/model/request. | `serviceClone`, `serviceId`, `nextServiceRevision`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `serviceAllowedCapabilities`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`. |
-| Cùng file — preset và migration | Giá trị mặc định, template và chuyển cấu hình cũ. | `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`. |
-| Cùng file — truy cập/lưu registry | Tra model theo capability/route, lưu và thông báo đổi cấu hình. | `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords`. |
-| Cùng file — nhập/xuất config | Dựng JSON config, đọc draft và bản chia sẻ đã che bí mật. | `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate`. |
-| `src/services/transport.js` — request và che bí mật | Key, URL, template, endpoint, ngôn ngữ, preview request. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `isGemini38Tts`, `serviceBuildRequest`, `serviceRequestPreview`, `serviceAbortError`. |
-| Cùng file — sức khỏe provider | Trạng thái lỗi/cooldown/probe theo service/model/credential. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish`. |
-| Cùng file — hàng đợi và HTTP | Giới hạn đồng thời/tốc độ, hủy, timeout và đọc phản hồi. | `serviceWithSlot`, `serviceDrain`, `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp`. |
-| Cùng file — dữ liệu và văn bản | Catalog giọng Android, phản hồi JSON/subtitle/text, callback tương thích. | `androidBridgeVoices`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceSubtitleCues`, `serviceInteractionParts`, `requestServiceText`, `requestServiceTextCallback`. |
-| Cùng file — audio | Base64, nhận diện audio, đóng gói PCM thành WAV và lấy audio. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob`, `requestServiceAudio`. |
+| `src/services/presets.js` | Preset, capability và giá trị mặc định. | `serviceAllowedCapabilities`, `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords` |
+| `src/services/config.js` | Chuẩn hóa, migration, kiểm tra và JSON cấu hình. | `serviceClone`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`, `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate` |
+| `src/services/registry.js` | ID/revision, state registry, lưu và listener. | `serviceId`, `nextServiceRevision`, `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords` |
+| `src/services/request.js` | Request, auth/redaction, response path và dữ liệu API. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `isGemini38Tts`, `isGemini38Tts`, `serviceBuildRequest`, `serviceRequestPreview`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceInteractionParts` |
+| `src/services/health.js` | Cooldown, credential, probe và cursor xoay key. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish` |
+| `src/services/queue.js` | Concurrency/RPM/TPM và hủy tác vụ. | `serviceAbortError`, `serviceWithSlot`, `serviceDrain` |
+| `src/services/transport/http.js` | HTTP, timeout, lỗi và response cơ bản. | `serviceArrayBuffer`, `serviceResponseText`, `serviceContentType`, `serviceFailure`, `serviceHttp` |
+| `src/tts/voices.js` | Lấy catalog giọng Android. | `androidBridgeVoices` |
+| `src/subtitles/parser.js` | Parse và kiểm tra cue từ API. | `serviceSubtitleCues` |
+| `src/translation/engine.js` | Thực thi request dịch và callback; điều phối batch vẫn ở provider.js. | `requestServiceText`, `requestServiceTextCallback` |
+| `src/tts/decoder.js` | Base64, nhận diện audio, PCM/WAV; giới hạn dữ liệu audio. | `serviceBase64`, `serviceAudioSignature`, `servicePcmWav`, `serviceAudioBlob` |
+| `src/tts/engine.js` | Thực thi request audio; route TTS còn ở custom.js. | `requestServiceAudio` |
 
-Helper nội bộ của `registry.js`: `saveServiceRecords → routeVersions`; `serviceConfigObject → json`; `serviceConfigDraft → object, fields, stringFields, range, connection`; `serviceConfigShareText → clean, walk`.
-
-Helper nội bộ của `transport.js`: `serviceRedact → collect, clean, walk`; `serviceHealthFinish → current`; `serviceHttp → finish, abort, expire`; `serviceSubtitleCues → stamp`; `serviceAudioSignature → ascii`; `servicePcmWav → write`. Các request có handle/hook hủy như `job.abort` và giá trị trả về có `abort`; đây không phải hàm global mới.
+Helper nội bộ: `saveServiceRecords → routeVersions`; `serviceConfigObject → json`; `serviceConfigDraft → object, fields, stringFields, range, connection`; `serviceConfigShareText → clean, walk`; `serviceRedact → collect, clean, walk`; `serviceHealthFinish → current`; `serviceHttp → finish, abort, expire`; `serviceSubtitleCues → stamp`; `serviceAudioSignature → ascii`; `servicePcmWav → write`. Các handle hủy vẫn giữ nguyên. Các file được ghép IIFE theo manifest, không phải ES modules. `presets.js`, `config.js` đứng trước registry load; khai báo ID/revision và state registry được khởi tạo trước khi đọc/migrate storage. `isGemini38Tts` thuộc request do chỉ nhận diện request đặc thù; không phụ thuộc preset registry trong fixture transport độc lập. `tests/helpers/service-sources.mjs` ghép các nhóm thực tế cho unit tests.
 
 ### 3.5. Dịch thuật và prefetch
 
@@ -186,7 +197,7 @@ CSS/HTML hiện còn nằm trong `interface.js`, `control-layout.js`, `service-m
 
 ### 3.10. Android TTS Bridge
 
-Android là dự án đồng hành riêng, không tham gia 26 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
+Android là dự án đồng hành riêng, không tham gia 36 đầu vào userscript. Package Java hiện tại: `android-tts-bridge/app/src/main/java/io/nmd29/wvttsbridge/`.
 
 | File / lớp | Trách nhiệm | Phương thức hiện có |
 |---|---|---|
@@ -201,7 +212,7 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 
 | Đường dẫn | Vai trò và hàm |
 |---|---|
-| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 26 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
+| `scripts/build.mjs` | Script top-level, không khai báo hàm có tên. Đọc manifest 36 file, ghép, kiểm tra cú pháp và ghi preview bundle. |
 | `scripts/check.mjs` | Script top-level, không khai báo hàm có tên. Kiểm tra metadata/phiên bản, các mốc runtime/UI và credential không bị nhúng vào bundle. |
 | `scripts/publish.mjs` | Arrow function có tên `version`, `compare`; phần top-level đọc preview, so phiên bản và xuất userscript sang repo phát hành khi đủ điều kiện. |
 | `scripts/browser-check.mjs`, browser fixtures | Kiểm tra trình duyệt thủ công; không thuộc CI/phát hành mặc định theo `docs/build-release.md`. Không đưa trở lại luồng mặc định khi chỉ sắp xếp mã. |
@@ -261,7 +272,7 @@ Giữ hợp đồng chi tiết trong [adapter-contract.md](adapter-contract.md).
 |---|---|---|
 | `src/services/registry.js` | Dịch vụ/model, ID, revision, lưu trữ và listener. | `serviceId`, `nextServiceRevision`, `serviceRouteId`, `serviceRecords`, `serviceModelLabel`, `flattenServiceModel`, `serviceProviders`, `serviceProviderFor`, `onServiceRegistryChange`, `saveServiceRecords`. |
 | `src/services/config.js` | Chuẩn hóa, kiểm tra, migration, nhập/xuất cấu hình. | `serviceClone`, `serviceNumber`, `serviceRegistryJson`, `serviceRegistryUrl`, `normalizeServiceRequests`, `normalizeServiceModel`, `normalizeServiceRecord`, `serviceMigrationNotice`, `migrateServiceRecords`, `validateServiceRecords`, `serviceConfigObject`, `serviceConfigText`, `serviceConfigDraft`, `serviceConfigShareText`, `serviceConfigTemplate`; helper lồng giữ cục bộ. |
-| `src/services/presets.js` | Mẫu mặc định và năng lực hỗ trợ của giao thức/preset. | `serviceAllowedCapabilities`, `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords`, `isGemini38Tts`. |
+| `src/services/presets.js` | Mẫu mặc định và năng lực hỗ trợ của giao thức/preset. | `serviceAllowedCapabilities`, `gemini38TtsTemplate`, `nativeTtsRecords`, `defaultServiceRecords`. |
 | `src/services/request.js` | Tạo request, lấy đường dữ liệu response và che bí mật. | `serviceKeys`, `serviceSensitiveKey`, `serviceRedact`, `serviceUrl`, `serviceTemplate`, `serviceJson`, `serviceEndpoint`, `serviceProxyUrl`, `serviceLanguage`, `serviceBuildRequest`, `serviceRequestPreview`, `servicePath`, `serviceParseJson`, `requestServiceData`, `serviceInteractionParts`. Request không render UI hoặc ghi cache của miền sử dụng. |
 | `src/services/health.js` | Trạng thái model/credential, cooldown và một probe phục hồi. | `serviceHealthScope`, `serviceHealthEntry`, `serviceHealthView`, `serviceHealthStatus`, `serviceProviderStatus`, `serviceHealthEpoch`, `resetServiceHealth`, `serviceUnavailableError`, `serviceHealthTake`, `serviceHealthOpen`, `serviceHealthFinish`. |
 | `src/services/queue.js` | Hàng đợi hủy được, concurrency, RPM/TPM. | `serviceWithSlot`, `serviceDrain`, `serviceAbortError`; timer/counter của queue ở đây. |
@@ -384,10 +395,10 @@ Trạng thái dưới đây ghi tại lần lập tài liệu; cập nhật từ
 | Ưu tiên | Công việc | Trạng thái | Điều kiện hoàn tất |
 |---|---|---|---|
 | P0 | Có baseline build/check/unit tests xác minh được; xử lý lỗi tồn đọng trước khi chuyển nhiều file. | Đã xác minh CI v0.1.43 thành công, public v0.1.43. | Đọc lỗi thật nếu có, sửa trong công việc mã nguồn riêng, chạy lại kiểm tra liên quan. |
-| P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Đã triển khai facade, scheduler/sync/audio/preview dùng chung; chờ CI v0.1.44. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
-| P1 | Tách registry/config/preset/request/health/queue/HTTP. | Chưa chuyển. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
-| P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Chưa chuyển. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
-| P2 | Tách TTS engine/voices/decoder/cache/player. | Chưa chuyển. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
+| P1 | Thống nhất quy tắc lấy văn bản cho caption/TTS/cache/preview. | Đã triển khai facade, CI và public v0.1.44 đã xác minh. | Tắt dịch/trùng ngôn ngữ không chờ bản dịch; đường cần dịch và fallback giữ hành vi. |
+| P1 | Tách registry/config/preset/request/health/queue/HTTP. | Đã tách cơ học v0.1.45; chờ CI xác minh. | Không thay schema/ID/credential; queue và cooldown giữ hành vi; kiểm tra integration bắt được xung đột tên trong IIFE. |
+| P1 | Tách phụ đề khỏi session và parser khỏi adapter/transport. | Parser API đã chuyển; parser adapter và session chưa chuyển. | Track đến muộn/đổi video/cancel không ghi kết quả cũ; lựa chọn và revision ổn định. |
+| P2 | Tách TTS engine/voices/decoder/cache/player. | Đã tách request audio, decoder và catalog Android; các phần còn lại chưa chuyển. | Web Speech và audio TTS đúng quyền phát; nghe thử không va chạm narration; cache và abort không rò tài nguyên. |
 | P2 | Tách timeline/sync/speed/ducking. | Chưa chuyển. | Giữ một chính sách sync; seek và baseline rate/volume qua các tình huống dừng/đổi video được kiểm tra. |
 | P2 | Tách UI theo trang và trách nhiệm. | Chưa chuyển. | Giữ control ID, lưu cấu hình, cuộn/kéo mobile và đóng/mở menu; phần lõi không tăng phụ thuộc vào DOM. |
 | P3 | Tách đầy đủ state/config khỏi DOM; cân nhắc ES modules/bundler. | Chưa quyết định triển khai. | Có nhu cầu và thiết kế build/migration riêng; không gộp tự động vào refactor cơ học. |
@@ -412,6 +423,7 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 
 | Ngày | Mốc nguồn đối chiếu | Nội dung và trạng thái |
 |---|---|---|
+| 12/12/2026 | `125fa19c5944ebb6287a5decae7a3641261231b1` | v0.1.45: tách registry/config/presets, request/health/queue/HTTP, request dịch/audio, decoder, parser API và catalog Android. Không sửa thân hàm, schema hay logic; kiểm tra tập dòng nguồn trước/sau, cập nhật manifest 36 file và helper đọc source cho tests. CI v0.1.44 đã pass/public; v0.1.45 chờ xác minh. |
 | 12/12/2026 | `532248c128789eb7b7ff143cb7024a30aec0947f` | v0.1.44: thêm `translation/text.js` với `getSpeechText` và `getTranslatedText`; scheduler, sync, audio prefetch và buffer preview dùng facade; giữ nguyên chính sách caption/fallback, cache và cấu hình. Manifest 26 file, fixture dùng source thực và thêm regression văn bản. CI v0.1.43 đã pass/public; v0.1.44 chờ kiểm tra. |
 | 12/12/2026 | `08d07dc876693dd56913ac5646cf804d931d8f00` | v0.1.43: sửa fixture `tests/services-resilience.mjs` bổ sung `translationNeeded` và `translationIdleLabel` cho `translationProviderStatus`; giữ nguyên runtime và cấu trúc 25 file, cập nhật version và bundle. CI chưa xác minh tại lúc commit. |
 | 12/12/2026 | `198262e5a71abca37adb09632767e3915e032e06` | Dọn tài liệu hiện hành/lịch sử: thêm mục lục `docs/README.md`, chuyển ba review vào `docs/archive/reviews/` và giữ nguyên phần thân; gộp hướng dẫn preview vào `build-release.md`, bỏ file preview trùng, cập nhật README và quy tắc ưu tiên tài liệu trong `AGENTS.md`. Cấu trúc mã, hàm, build và runtime không đổi; chỉ đối chiếu tài liệu, liên kết và workflow hiện có. |

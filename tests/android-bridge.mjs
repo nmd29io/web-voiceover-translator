@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-const src=await readFile(new URL('../src/services/registry.js',import.meta.url),'utf8');
-const transport=await readFile(new URL('../src/services/transport.js',import.meta.url),'utf8');
+import {registrySource as src,transportSource as transport} from './helpers/service-sources.mjs';
 function harness(){const ctx=vm.createContext({URL,console,GM_getValue:(_k,v)=>v,GM_setValue(){},voiceLanguage:()=> 'vi'});vm.runInContext(src+'\n'+transport,ctx);return code=>vm.runInContext(code,ctx);}
 test('Android bridge pins endpoint, requires a token and cannot be used for translation',()=>{
     const run=harness();

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import {readFile} from 'node:fs/promises';
 
-const source=await readFile(new URL('../src/services/transport.js',import.meta.url),'utf8');
+import {transportSource as source} from './helpers/service-sources.mjs';
 const wavBytes=()=>{const b=new Uint8Array(48);b.set(Buffer.from('RIFF'),0);new DataView(b.buffer).setUint32(4,40,true);b.set(Buffer.from('WAVEfmt '),8);b.set(Buffer.from('data'),36);return b;};
 const arrayBuffer=value=>{const b=Buffer.isBuffer(value)?value:Buffer.from(value);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);};
 const audioResponse=(bytes=wavBytes(),mime='audio/wav')=>({status:200,response:arrayBuffer(bytes),responseHeaders:'Content-Type: '+mime});
