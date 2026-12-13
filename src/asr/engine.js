@@ -17,7 +17,7 @@
         asrCheck(signal);return context;
     }
     async function asrRequestSegment(p,blob,from,to,signal,report,state={}){
-        const context=await asrAudioContext(p,blob,signal);
+        const context=state.jobId?{}:await asrAudioContext(p,blob,signal);
         context.traceId=state.traceId;
         const result=await requestAsrResult(p,context,signal,report,state);asrCheck(signal);const spec=p.polling?p.requests?.status:p.requests?.asr;
         try{return asrTimestampCues(result,from,to,spec?.timeUnit,spec?.cueFields);}
@@ -59,12 +59,19 @@
             }finally{state.dispose?.();sr.dispose?.();}
         }finally{await session.release();}
     }
-    function asrPlanChunks(samples,seconds,scores=null,startupSeconds=0){
+    function asrPlanChunks(samples,seconds,scores=null,startupSeconds=0,position=0){
         const size=Math.max(1,Math.round(seconds*16000)),chunks=[];
+        // Only a fresh plan is partitioned. Keep one second of lead-in at a mid-video start.
+        const play=Math.min(samples-1,Math.max(0,Math.floor(position*16000)));
+        const anchor=startupSeconds>0&&play>=32000?play-16000:0;
         let from=0;while(from<samples){
-            const length=from===0&&startupSeconds>0?Math.min(size,Math.round(startupSeconds*16000)):size;
+            let length=from===anchor&&startupSeconds>0?Math.min(size,Math.round(startupSeconds*16000)):size;
+            if(from<anchor){
+                const left=anchor-from;
+                length=left<=size?left:left-size<32000?Math.ceil(left/2):size;
+            }
             let to=Math.min(samples,from+length);
-            if(scores&&to<samples){
+            if(scores&&to<samples&&to!==anchor){
                 // Prefer a >= 320 ms quiet run in the final 20% of each chunk.
                 const min=Math.ceil((from+length*0.8)/512),max=Math.floor(to/512);
                 let best=0,run=0;
@@ -74,10 +81,10 @@
             chunks.push({from,to});from=to;
         }return chunks;
     }
-    async function asrVadPlan(pcm,chunk,mode,signal,report,startupSeconds=0){
-        if(mode==='off')return asrPlanChunks(pcm.length,chunk,null,startupSeconds);
-        if(mode==='rms'){asrCheck(signal);return asrPlanChunks(pcm.length,chunk,asrRmsScores(pcm),startupSeconds);}
-        try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report),startupSeconds);}
+    async function asrVadPlan(pcm,chunk,mode,signal,report,startupSeconds=0,position=0){
+        if(mode==='off')return asrPlanChunks(pcm.length,chunk,null,startupSeconds,position);
+        if(mode==='rms'){asrCheck(signal);return asrPlanChunks(pcm.length,chunk,asrRmsScores(pcm),startupSeconds,position);}
+        try{return asrPlanChunks(pcm.length,chunk,await asrSileroScores(pcm,signal,report),startupSeconds,position);}
         catch(e){asrCheck(signal);throw Error('Silero VAD không chạy được: '+String(e.message||e)+' · Chọn RMS hoặc Tắt trong Buffer');}
     }
     function asrWindowIndices(plan,position,ahead){
@@ -111,18 +118,18 @@
     function asrFailureState(previous,error,kind,now=Date.now()){
         const count=previous?.count||0;
         if(kind==='abort')return previous||null;
-        if(kind==='cooldown')return {count,until:error.retryAt??now+1000,blocked:!!error.blocked,error};
+        if(kind==='cooldown'||error?.code==='SERVICE_COOLDOWN')return {count,until:error.retryAt??now+1000,blocked:!!error.blocked,error};
         const next=count+1,blocked=kind==='permanent'||error.retryable===false||next>=3;
         return {count:next,until:blocked?Infinity:now+Math.min(60000,5000*next),blocked,error};
     }
     async function asrProcessPart(pcm,plan,index,p,signal,report,state={}){
         asrCheck(signal);if(!p)throw Error('Chưa chọn model ASR');
         const {from,to}=plan[index],name='Đoạn '+(index+1)+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s';
-        const traceId=typeof traceBegin==='function'?traceBegin({kind:'asr',scope:'job',name,provider:p,phase:'local',audioSeconds:state.jobId?undefined:(to-from)/16000}):null;
+        const traceId=typeof traceBegin==='function'?traceBegin({kind:'asr',scope:'job',metric:state.jobId?'resume':'segment',name,provider:p,phase:'local',audioSeconds:state.jobId?undefined:(to-from)/16000}):null;
         state.traceId=traceId;
         try{
             report('ASR '+(index+1)+'/'+plan.length+' · '+(from/16000).toFixed(1)+'–'+(to/16000).toFixed(1)+'s · '+p.displayName+' · model '+p.model);
-            const blob=asrWav(pcm.subarray(from,to)),cues=await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text),state);
+            const blob=state.jobId?null:asrWav(pcm.subarray(from,to)),cues=await asrRequestSegment(p,blob,from,to,signal,text=>report('#'+(index+1)+' '+text),state);
             if(typeof traceEnd==='function')traceEnd(traceId,'success');return cues;
         }catch(error){
             if(typeof traceEnd==='function')traceEnd(traceId,error.name==='AbortError'?'abort':error.code==='SERVICE_COOLDOWN'?'deferred':'error',{error:serviceRedact(error.message||String(error),p),status:error.status});

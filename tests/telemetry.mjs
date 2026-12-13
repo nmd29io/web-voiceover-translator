@@ -87,3 +87,50 @@ test('saving a repaired configuration clears only changed routes and their statu
     assert.equal(r.api.serviceHealthStatus(r.evaluate("serviceProviderFor('index')")).available,true);assert.equal(r.api.serviceHealthStatus(status).available,true);assert.equal(r.api.serviceHealthStatus(sibling).blocked,true);assert.equal(r.api.serviceHealthStatus(untouched).blocked,true);
     assert.deepEqual(Array.from(r.api.serviceProblemSnapshot(),p=>p.providerId).sort(),['index9','stv']);
 });
+
+test('request statistics separate slow submits from quick polls, including active requests',()=>{
+    const r=runtime();
+    const start=method=>r.api.traceBegin({provider:model(),kind:'asr',scope:'request',method});
+    const post=start('POST');r.at(12000);r.api.traceEnd(post);
+    for(let i=1;i<=5;i++){const get=start('GET');r.at(12000+i*10);r.api.traceEnd(get);}
+    start('GET');
+    const groups=r.api.perfSnapshot().groups;
+    assert.equal(groups.length,2);
+    assert.equal(groups.find(x=>x.method==='POST').p50,12000);
+    assert.equal(groups.find(x=>x.method==='GET').p50,10);
+    assert.equal(groups.find(x=>x.method==='GET').active,1);
+    assert.equal(groups.find(x=>x.method==='POST').active,0);
+});
+test('export omits unlabelled response echoes and keeps structural timing only',()=>{
+    const r=runtime(),secret='a private subtitle or remote handle',id=r.api.traceBegin({kind:'asr',name:secret,model:secret,path:'/jobs/rawHandle',bytes:null});
+    r.api.traceEvent({kind:'asr',message:secret});r.at(25);r.api.traceEnd(id,'error',{error:secret});
+    for(const format of ['json','chrome']){
+        const out=r.api.traceExport(format);
+        assert.ok(!out.includes(secret)&&!out.includes('rawHandle'));
+        assert.ok(out.includes('error'));
+    }
+    assert.equal(r.api.traceSnapshot().spans[0].bytes,undefined);
+    assert.equal(r.api.traceSnapshot().spans[0].error,secret);
+});
+test('polls can pass waiting uploads twice, then a waiting upload runs',async()=>{
+    const r=runtime(),run=r.evaluate('serviceWithSlot'),p=model(),order=[];
+    let release;
+    const busy=run(p,'',null,()=>new Promise(resolve=>{release=resolve;}));await turn();
+    const jobs=['post1','post2','get1','get2','get3'].map(id=>run(p,'',null,()=>order.push(id),{poll:id.startsWith('get')}));
+    release();await Promise.all([busy,...jobs]);
+    assert.deepEqual(order,['get1','get2','post1','get3','post2']);
+});
+test('a later temporary failure cannot replace the action for an unresolved permanent failure',()=>{
+    const r=runtime(),p=model();
+    r.api.serviceProblem('tts',p,Object.assign(Error('bad voice'),{retryable:false}));
+    r.api.serviceProblem('tts',p,Error('network'));
+    assert.equal(r.api.serviceProblemSnapshot()[0].message,'bad voice');
+});
+test('resumed polling and cached captions never dilute complete ASR segment measurements',()=>{
+ const r=runtime();
+ for(const metric of ['segment','resume','cachedCue','firstCue']){
+   const id=r.api.traceBegin({kind:'asr',scope:'job',metric});
+   r.api.traceEnd(id);
+ }
+ assert.equal(r.api.perfSnapshot().groups.length,4);
+});

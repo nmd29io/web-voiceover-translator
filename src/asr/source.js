@@ -7,10 +7,10 @@
         const src=asrDirectUrl(info.video?.currentSrc||info.video?.src||'');if(!src)throw Error('ASR chưa hỗ trợ blob, HLS/DASH tổng quát hoặc DRM');
         return JSON.stringify(['direct',src,info.duration]);
     }
-    function asrGmGet(url,signal,progress,{json=false,referer=false,strict=false,range=null,returnMeta=false}={}){
+    function asrGmGet(url,signal,progress,{json=false,referer=false,strict=false,range=null,returnMeta=false,parentId}={}){
         return new Promise((resolve,reject)=>{
             asrCheck(signal);let handle,settled=false;
-            const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',name:json?'Lấy metadata audio':range?'Tải audio · Range':'Tải audio',method:'GET',phase:'request'}):null;
+            const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',scope:'request',parentId,name:json?'Lấy metadata audio':range?'Tải audio · Range':'Tải audio',method:'GET',phase:'request'}):null;
             const finish=(err,value)=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);if(typeof traceEnd==='function')traceEnd(traceId,err?err.name==='AbortError'?'abort':'error':'success',{error:err?.message,status:err?.status||value?.status,bytes:value?.blob?.size||value?.size});err?reject(err):resolve(value);};
             const abort=()=>{finish(Object.assign(Error('ASR đã hủy'),{name:'AbortError'}));handle?.abort?.();};
             signal.addEventListener('abort',abort,{once:true});
@@ -20,10 +20,10 @@
                 onerror:()=>finish(Error('Không tải được nguồn audio')),ontimeout:()=>finish(Error('Tải audio quá thời gian')),onabort:abort});}catch(e){finish(e);}
         });
     }
-    async function asrResolveAudio(info,signal){
+    async function asrResolveAudio(info,signal,parentId){
         if(!info.bvid||!info.cid){const url=asrDirectUrl(info.video?.currentSrc||info.video?.src||'');if(!url)throw Error('Không có URL media trực tiếp');return {url,bilibili:false};}
         const query=new URLSearchParams({bvid:info.bvid,cid:String(info.cid),fnval:'16',qn:'64'});
-        const j=await asrGmGet('https://api.bilibili.com/x/player/playurl?'+query,signal,()=>{},{json:true});
+        const j=await asrGmGet('https://api.bilibili.com/x/player/playurl?'+query,signal,()=>{},{json:true,parentId});
         if(j.code!==0||!Array.isArray(j.data?.dash?.audio))throw Error('Bilibili không trả về DASH audio công khai');
         const items=j.data.dash.audio.filter(a=>a.baseUrl||a.base_url).sort((a,b)=>(Number(a.bandwidth)||0)-(Number(b.bandwidth)||0));
         for(const a of items){const urls=[];for(const raw of [a.baseUrl||a.base_url,...(a.backupUrl||a.backup_url||[])]){
@@ -32,11 +32,11 @@
         throw Error('Không tìm thấy CDN audio Bilibili được hỗ trợ');
     }
     // Read normal DASH byte ranges; validate contiguous coverage before decoding.
-    async function asrDownloadRanges(url,signal,progress,report=()=>{},get=asrGmGet){
+    async function asrDownloadRanges(url,signal,progress,report=()=>{},get=asrGmGet,parentId){
         const parts=[],step=4*1024*1024;let offset=0,total=0,mime='';
         while(!total||offset<total){
             asrCheck(signal);const end=Math.min(offset+step-1,(total||ASR_MAX_BYTES)-1);
-            const r=await get(url,signal,(n)=>progress(offset+n,total),{referer:true,range:[offset,end],returnMeta:true});asrCheck(signal);
+            const r=await get(url,signal,(n)=>progress(offset+n,total),{referer:true,range:[offset,end],returnMeta:true,parentId});asrCheck(signal);
             if(r.status===200){if(offset)throw Error('CDN trả HTTP 200 giữa luồng Range');if(r.blob.size>ASR_MAX_BYTES)throw Error('Audio vượt giới hạn 64 MiB');if(!r.blob.size)throw Error('Audio rỗng');report('CDN HTTP 200 · file đầy đủ');return r.blob;}
             const m=r.headers.match(/^content-range:\s*bytes\s+(\d+)-(\d+)\/(\d+)\s*$/im);
             if(!m)throw Error('CDN HTTP 206 thiếu Content-Range hợp lệ');
@@ -48,15 +48,15 @@
         }
         return new Blob(parts,{type:mime});
     }
-    async function asrDownloadAudio(source,signal,progress,report=()=>{}){
+    async function asrDownloadAudio(source,signal,progress,report=()=>{},parentId){
         if(source.bilibili){
             const urls=source.urls||[source.url];let lastError;
             for(let i=0;i<urls.length;i++){asrCheck(signal);report('Tải DASH audio · CDN '+(i+1)+'/'+urls.length+' · Range 4 MiB');
-                try{return await asrDownloadRanges(urls[i],signal,progress,report);}
+                try{return await asrDownloadRanges(urls[i],signal,progress,report,asrGmGet,parentId);}
                 catch(e){asrCheck(signal);lastError=e;report('CDN '+(i+1)+' lỗi: '+String(e.message||e));}}
             throw lastError||Error('Không tải được DASH audio');
         }
-        const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',name:'Tải audio trực tiếp',method:'GET',phase:'request'}):null;
+        const traceId=typeof traceBegin==='function'?traceBegin({kind:'media',scope:'request',parentId,name:'Tải audio trực tiếp',method:'GET',phase:'request'}):null;
         try{
         const response=await fetch(source.url,{signal,credentials:'same-origin'});
         if(!response.ok)throw Error('Media HTTP '+response.status);

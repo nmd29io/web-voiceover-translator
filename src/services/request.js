@@ -147,14 +147,16 @@
             const request=serviceBuildRequest(p,kind,context.prompt||'',key,context);request.traceId=charge?.traceId;
             const r=await serviceHttp(p,request,signal),raw=serviceResponseText(r);
             if(['text','srt','vtt'].includes(request.responseType)||request.responseType==='auto'&&!request.responsePath&&!/^\s*[\[{]/.test(raw)&&!/json/i.test(serviceContentType(r)))return raw;
-            const {json}=serviceParseJson(r,p);
+            let json;
+            try{({json}=serviceParseJson(r,p));}
+            catch(error){error.requestSent=true;error.status=r.status;throw error;}
             if(rawResponse)return json;
             const result=request.responsePath?servicePath(json,request.responsePath):json;
             if(result===undefined)throw Error('Không tìm thấy dữ liệu theo response path');
             if(kind==='asr'&&!request.responsePath&&Array.isArray(json.segments))return json.segments;
             if(kind==='image'&&!request.responsePath){const text=json.choices?.[0]?.message?.content??json.text??json.translation;if(typeof text==='string')return text;}
             return result;
-        },{traceId:context.traceId,kind:kind==='status'?'asr':kind,name:kind==='status'?'Lấy kết quả ASR':kind==='asr'?'Gửi audio ASR':kind});
+        },{traceId:context.traceId,poll:kind==='status',kind:kind==='status'?'asr':kind,name:kind==='status'?'Lấy kết quả ASR':kind==='asr'?'Gửi audio ASR':kind});
     }
     function serviceJobDelay(ms,signal){
         return new Promise((resolve,reject)=>{if(signal?.aborted)return reject(serviceAbortError());let timer;
@@ -185,6 +187,7 @@
             if(q&&job.deadlineAt<=Date.now()){timedOut=true;throw problem('Hết thời gian chờ job ASR','ASR_JOB_TIMEOUT');}
             if(!job.jobId){
                 job.submittedAt=Date.now();await remember();submitting=true;
+                if(ctrl.signal.aborted)throw serviceAbortError();
                 report('Gửi ASR · '+(p.requests?.asr?.bodyType||'multipart'));
                 if(typeof tracePhase==='function')tracePhase(traceId,'execute');
                 const raw=await requestServiceData(p,'asr',context,ctrl.signal,{rawResponse:true});submitting=false;
@@ -205,14 +208,16 @@
                 if(!q)throw problem('Job ASR đã nhận; cần cấu hình polling để lấy kết quả','ASR_RESULT_INVALID');
                 report('Tiếp tục lấy kết quả job ASR đã nhận');
             }
+            let delay=Math.max(0,q.intervalMs-(job.acceptedAt?Math.max(0,Date.now()-job.acceptedAt):0));
             while(true){
-                await servicePollWait(q.intervalMs,ctrl.signal,traceId);
+                if(delay>0)await servicePollWait(delay,ctrl.signal,traceId);
+                delay=q.intervalMs;
                 let result;const pollStart=performance.now();
                 try{if(typeof tracePhase==='function')tracePhase(traceId,'execute');result=await requestServiceData(p,'status',{jobId:job.jobId,traceId},ctrl.signal,{rawResponse:true});}
                 catch(error){
                     if(error.code!=='SERVICE_COOLDOWN'||error.blocked)throw error;
                     report('Job ASR chờ dịch vụ; giữ job đã nhận');
-                    await servicePollWait(Math.max(250,Math.min(30000,(error.retryAt||Date.now())-Date.now())),ctrl.signal,traceId);continue;
+                    await servicePollWait(Math.max(250,Math.min(30000,(error.retryAt||Date.now())-Date.now())),ctrl.signal,traceId);delay=0;continue;
                 }
                 const state=servicePath(result,q.statePath);
                 if(state===undefined||state===null||typeof state==='object')throw problem('Không tìm thấy trạng thái job theo statePath','ASR_RESULT_INVALID');
@@ -223,19 +228,21 @@
                 if(q.doneValues.includes(String(state))){
                     const data=servicePath(result,q.resultPath||p.requests.status.responsePath||'');
                     if(data===undefined||data===null)throw problem('Job hoàn thành nhưng thiếu phụ đề theo resultPath','ASR_RESULT_INVALID');
-                    report('Job ASR hoàn thành · sau nhận job '+((Date.now()-job.acceptedAt)/1000).toFixed(2)+'s · lần xử lý '+((performance.now()-started)/1000).toFixed(2)+'s');return data;
+                    report('Job ASR hoàn thành'+(job.acceptedAt?' · sau nhận job '+((Date.now()-job.acceptedAt)/1000).toFixed(2)+'s':'')+' · lần xử lý '+((performance.now()-started)/1000).toFixed(2)+'s');return data;
                 }
                 report('ASR đang xử lý · '+serviceRedact(String(state),p).slice(0,80)+' · chờ và GET '+((performance.now()-pollStart)/1000).toFixed(2)+'s');
             }
         }catch(error){
             if(submitting&&!job.jobId){
                 if(error.requestSent===false||error.code==='SERVICE_COOLDOWN'||error.code==='REQUEST_SETUP'){job.submittedAt=0;job.deadlineAt=0;}
-                else if(timedOut||error.name==='AbortError'||!Number(error.status)&&/timeout|network|hết thời|kết nối/i.test(error.message||''))job.ambiguous=true;
+                else if(timedOut||error.name==='AbortError'||Number(error.status)>=500||Number(error.status)===408||
+                    error.requestSent===true&&(!error.status||error.status<300)||
+                    !Number(error.status)&&/timeout|network|hết thời|kết nối/i.test(error.message||''))job.ambiguous=true;
                 else job.submittedAt=0;
                 await remember();
             }
             if(timedOut){job.expired=!!job.jobId;await remember();if(!job.jobId&&!job.ambiguous)throw Object.assign(Error('Hết thời gian chờ dịch vụ trước khi gửi audio'),{code:'TIMEOUT',retryable:true,requestSent:false});throw problem(job.jobId?'Hết thời gian chờ job ASR; Thử lại sẽ tiếp tục lấy kết quả job đã nhận':'Hết thời gian chờ POST ASR; chưa rõ server đã nhận audio, nhấn Thử lại để cho phép gửi lại',job.jobId?'ASR_JOB_TIMEOUT':'ASR_JOB_UNKNOWN');}
-            if(job.ambiguous&&error.name!=='AbortError')throw problem('Chưa xác định server đã nhận audio · '+serviceRedact(error.message||String(error),p)+' · Nhấn Thử lại để cho phép gửi lại','ASR_JOB_UNKNOWN');
+            if(job.ambiguous&&error.name!=='AbortError')throw problem('Chưa xác định server đã nhận audio · '+serviceRedact(error.message||String(error),p)+' · Nhấn Thử lại để gửi lại, có thể tạo job trùng','ASR_JOB_UNKNOWN');
             throw error;
         }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
     }

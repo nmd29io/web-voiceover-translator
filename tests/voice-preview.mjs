@@ -83,3 +83,10 @@ test('preview does not repeat speech after it has started',()=>{
     const app=previewHarness();app.run('startSystemVoicePreview()');app.spoken[0].onstart();app.spoken[0].onerror({error:'synthesis-failed'});
     assert.equal(app.timers.size,0);assert.match(app.nodes.voiceStatus.textContent,/Fixture voice.*synthesis-failed/);
 });
+
+test('preview synthesis errors do not disable the narration model',()=>{
+    const app=previewHarness();app.ctx.serviceProblem=()=>assert.fail('preview blocked narration');
+    app.run("startSystemVoicePreview({id:'system',type:'speech',voice:'fixture-voice'})");
+    app.spoken[0].onerror({error:'synthesis-failed'});
+    assert.match(app.nodes.voiceStatus.textContent,/synthesis-failed/);
+});

@@ -48,13 +48,13 @@
     function translationKey(c){
         const hit=keyMemo.get(c);if(hit!==undefined)return hit;
         const selected=provider('primaryProvider'),p=customFor(selected);
-        const key=JSON.stringify([selected,p?.revision,mediaInfo?.key,sourceLanguage(),targetLanguage(),c.contextIndex,c.start,c.end,c.text,usesChat(selected)?[contextData([c]),prompts.single,prompts.batch]:null]);
+        const key=JSON.stringify([selected,p?.revision,p?.model,mediaInfo?.key,typeof selectedTrackId==="string"?selectedTrackId:null,sourceLanguage(),targetLanguage(),c.contextIndex,c.start,c.end,c.text,usesChat(selected)?[contextData([c]),prompts.single,prompts.batch]:null]);
         keyMemo.set(c,key);return key;
     }
     function translatedContext(c){return sentences.slice(Math.max(0,c.contextIndex-3),c.contextIndex).map(x=>({source:x.text,target:translations.get(translationKey(x))})).filter(x=>x.target);}
     function applyContext(){
         contextConfig={auto:$('contextAuto').checked,prev:Number($('contextPrev').value),next:Number($('contextNext').value),style:$('contextStyle').value};
-        invalidateTranslation();stop();reposition();try{localStorage.setItem('bili-ai-context-v042',JSON.stringify(contextConfig));}catch{}$('contextStatus').textContent='Đã lưu context';
+        invalidateTranslation();stop();reposition();retryTranslation();retryAudio();try{localStorage.setItem('bili-ai-context-v042',JSON.stringify(contextConfig));}catch{}$('contextStatus').textContent='Đã lưu context';
     }
     const retryCues=new Map();
     function translationHealth(id){return typeof serviceHealthStatus==='function'?serviceHealthStatus(customFor(id)):{available:true,retryAt:Date.now(),label:'Sẵn sàng'};}
@@ -108,7 +108,7 @@
                 const currentHealth=translationHealth(id);
                 if(kind!=='abort'){
                     translationError=serviceRedact(error.message,p);
-                    for(const k of missing){const prior=retryCues.get(k),count=(prior?.count||0)+(kind==='cooldown'?0:1);
+                    for(const k of missing){const prior=retryCues.get(k),count=(prior?.count||0)+(error.code==='SERVICE_COOLDOWN'?0:1);
                         const until=kind==='permanent'||kind==='cooldown'&&error.blocked||count>=3?Infinity:Math.max(Date.now()+1000,(Number(error.retryAt)||0),Number.isFinite(error.retryAfterMs)?Date.now()+error.retryAfterMs:0,!currentHealth.available?currentHealth.retryAt:0,kind==='cooldown'?0:Date.now()+Math.min(30000,2000*2**Math.max(0,count-1)));
                         retryCues.set(k,{count,until,providerId:id});
                     }

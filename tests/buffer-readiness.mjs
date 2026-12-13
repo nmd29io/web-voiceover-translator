@@ -29,3 +29,10 @@ test('unselected TTS and unverified source never report playable speech',()=>{
     const r=runtime({sentences:[{start:0,end:10,translated:'a'}],ttsPrimary:()=>null});assert.equal(r.api.readyAheadSnapshot().playable,0);
     r.context.verified={key:'other'};assert.equal(r.api.readyAheadSnapshot().source,0);
 });
+
+test('known silence before the first ASR cue does not require a loaded subtitle track',()=>{
+    const r=runtime({verified:null,subtitleSourceMode:'asr',asrBufferSnapshot:()=>({cues:0,ahead:6})});
+    assert.equal(r.api.readyAheadSnapshot().playable,6);
+    r.context.asrBufferSnapshot=()=>({cues:1,ahead:6});
+    assert.equal(r.api.readyAheadSnapshot().playable,0);
+});

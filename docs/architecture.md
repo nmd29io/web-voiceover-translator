@@ -4,8 +4,8 @@
 
 Đây là tài liệu kiến trúc chính của repository: dùng để xác định folder, file, hàm, chủ sở hữu trạng thái và hợp đồng giữa các phần trước khi sửa mã. Quy định duy trì bắt buộc nằm trong [AGENTS.md](../AGENTS.md).
 
-- Ngày đối chiếu: **12/12/2026** (Asia/Saigon).
-- Nguồn đã kiểm kê: **v0.1.66**, dựa trên `ef65654817f941d6a9518d037fd637525f1dac4b` (v0.1.65); giao diện V3, một model được chọn, log dịch vụ và ASR có thể tiếp tục job đã nhận.
+- Ngày đối chiếu: **13/12/2026** (Asia/Saigon).
+- Nguồn đã kiểm kê: **v0.1.67**, dựa trên `3f01c70a77e4624ed11defaf3835868cae260d45` (v0.1.66); giao diện V3, một model được chọn, log dịch vụ và ASR có thể tiếp tục job đã nhận.
 - **Mục 3 là hiện trạng đã kiểm tra. Mục 4 là cấu trúc đích, chuyển đổi từng phần theo mục 6.** Các mục chưa chuyển vẫn là đề xuất.
 - Phạm vi: userscript, adapter, dịch thuật, TTS, giao diện, Android TTS Bridge và quy trình build/kiểm thử liên quan. Dự án Android tiếp tục là ứng dụng riêng.
 - Trạng thái phát hành phải kiểm tra theo [build-release.md](build-release.md); source version trong tài liệu không phải xác nhận đã phát hành bản public.
@@ -32,7 +32,7 @@ Các review theo phiên bản nằm trong `docs/archive/reviews/`, giữ nguyên
 
 ## 3. Danh mục nguồn hiện tại
 
-Danh mục này đối chiếu mã nguồn v0.1.66. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
+Danh mục này đối chiếu mã nguồn v0.1.67. Các đường dẫn và tên hàm dưới đây là **đang tồn tại**; cấu trúc đích được mô tả riêng ở phần sau.
 
 “Dùng chung” nghĩa là nằm trong phạm vi IIFE của bundle, không phải `export` của ES modules. “Nội bộ” là hàm nằm trong closure/hàm cha. Danh mục gồm khai báo `function`, arrow function có tên và phương thức của facade; không liệt kê từng callback ẩn danh như `onclick`, `onload`, `map` hoặc `then`.
 
@@ -258,21 +258,29 @@ Manifest, cấu hình Gradle và README Android nằm trong `android-tts-bridge/
 | File | Trách nhiệm | Hàm |
 |---|---|---|
 | `src/asr/source.js` | Nguồn audio DASH Bilibili hoặc file HTTP(S) trực tiếp, giới hạn tải, PCM mono 16 kHz. | `asrCheck`, `asrDirectUrl`, `asrSourceKey`, `asrGmGet`, `asrResolveAudio`, `asrDownloadRanges`, `asrDownloadAudio`, `asrDecodeAudio`, `asrTestAudioInfo`, `asrTestAudio`. |
-| `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`. |
+| `src/asr/cache.js` | IndexedDB theo origin, hai slot audio/checkpoint, không giữ nhiều video. | `asrCacheAccess`, `asrVolatileProgress` giữ snapshot đang ghi hoặc ghi lỗi trong tab. |
 | `src/asr/engine.js` | WAV PCM16, một model ASR, timestamp tuyệt đối, kế hoạch đoạn và khôi phục job/checkpoint. | `asrWav`, `asrTimestampCues`, `asrAudioContext`, `asrRequestSegment`, `asrLoadOrt`, `asrRmsScores`, `asrSileroScores`, `asrPlanChunks`, `asrVadPlan`, `asrWindowIndices`, `asrRestoreParts`, `asrCoverage`, `asrPartCues`, `asrRestoreJobs`, `asrFailureState`, `asrProcessPart`, `asrDispatch`. |
 | `src/asr/controller.js` | Job chủ động duy nhất, cancel và track theo identity. | `asrBufferSnapshot`, `asrTrackFor`, `cancelAsr`, `asrReport`, `asrChunkSeconds`, `asrAheadSeconds`, `asrParallel`, `asrVadMode`, `refreshAsrOptions`, `retryAsr`, `startAsr`; helper `check`, `valid`, `report`, `validPlan`, `publish`, `save`, `finish`, `onAbort` và callback `job.pump`/`job.retry` nằm trong `startAsr`. |
 
 Nguồn chọn thủ công qua `applySubtitleSource`; discovery chỉ dùng loại đã chọn. ASR chỉ upload khi nhấn bắt đầu và xác nhận. Một model dùng chung `serviceWithSlot`, `requestServiceData`, bodyType multipart/binary/json và timestamp parser. Hỗ trợ ASR đồng bộ hoặc polling qua `requests.status` cùng host; đường trạng thái/kết quả được cấu hình, không đoán endpoint. Lựa chọn cũ `wvAsrPrimary`/`wv-asr-primary` được giữ để tương thích; lựa chọn model dự phòng không còn được đọc.
 
-Decode toàn file tối đa 600 giây/64 MiB thành PCM mono 16 kHz; audio gửi là WAV PCM16. Cấu hình đoạn 5–120 giây, cửa sổ trước playhead 30–600 giây. Kế hoạch mới bắt đầu bằng đoạn tối đa 6 giây rồi theo kích thước mục tiêu; checkpoint hợp lệ giữ kế hoạch cũ để không dịch lại phần thành công. Bắt đầu một job, tăng lên tối đa hai sau kết quả đầu và tăng một sau mỗi ba kết quả thành công; lỗi tạm thời giảm concurrency. Giới hạn thực tế luôn là giá trị nhỏ nhất giữa thích ứng, cấu hình người dùng và giới hạn model. Không coi thay đổi này là số đo tăng tốc API.
+Decode toàn file tối đa 600 giây/64 MiB thành PCM mono 16 kHz; audio gửi là WAV PCM16. Cấu hình đoạn 5–120 giây, cửa sổ trước playhead 30–600 giây. Kế hoạch mới dành đoạn tối đa 6 giây cho vị trí phát lúc chia đoạn, lấy trước một giây nếu vị trí từ giây 2. Các đoạn khác theo kích thước mục tiêu; checkpoint hợp lệ giữ kế hoạch cũ để không dịch lại phần thành công. Bắt đầu một job, tăng lên tối đa hai sau kết quả đầu và tăng một sau mỗi ba kết quả thành công; lỗi tạm thời giảm concurrency. Giới hạn thực tế luôn là giá trị nhỏ nhất giữa thích ứng, cấu hình người dùng và giới hạn model. Không coi thay đổi này là số đo tăng tốc API.
+
+Khi đổi chunk/VAD mà còn job đã gửi cùng nguồn, model, revision và thời lượng, controller dùng lại signature và ranh giới cũ. Sai số mẫu hoặc plan hỏng khi còn job sẽ chặn gửi mới. Khi hủy, controller chờ các promise đang chạy lưu xong handle rồi mới cho mở phiên tiếp theo. Cache chỉ có một slot tiến độ theo origin. Khi ghi đĩa thất bại, slot tạm trong tab không tồn tại sau reload.
 
 Checkpoint một video chứa `plan`, phần thành công kể cả khoảng lặng, job đã nhận và lỗi theo phần. Signature vẫn tương thích checkpoint một model cùng revision; checkpoint nhiều model cũ thiếu provenance không được dùng lại. `asrRestoreJobs` phục hồi ID job đã nhận; `requestAsrResult(..., job)` cập nhật handle nhỏ và gọi `job.onChange` để controller lưu. Polling lỗi hoặc dừng/tiếp tục phiên không tự POST lại audio khi đã có job ID. POST timeout/network đã gửi mà chưa rõ server nhận hay chưa yêu cầu thao tác; POST biết chắc chưa gửi (`requestSent:false`) không bị coi là job trùng. Job ID chỉ nằm trong checkpoint, không đưa vào log/export.
 
 `asrFailureState` giới hạn ba lỗi thực sự, không tiêu lượt cho cooldown/abort. Lỗi vĩnh viễn, kết quả sai schema, job thất bại hoặc hết lượt sẽ ngăn POST mới; job đã nhận vẫn được phép hoàn thành. `retryAsr` reset lỗi/health của model và status route, giữ phần thành công, tiếp tục lấy kết quả job hiện có; với job terminal hoặc POST chưa rõ kết quả, thao tác thử lại cho phép gửi lại và thông báo khả năng trùng. Không tự đổi model. `asrCoverage` tính số giây liên tục từ playhead; phần xử lý sau một lỗ trống chỉ tăng tổng đã xử lý, không tăng buffer trước playhead.
 
-VAD off/RMS/Silero v5 ONNX Runtime Web 1.20.1 WASM một luồng được tải khi dùng, không microphone, chỉ chọn điểm cắt gần khoảng lặng và không loại audio khỏi timeline. Lỗi Silero yêu cầu chọn lại VAD. Tải CDN, decode/VAD và từng phần ASR có trace; `asrReport` cập nhật status và log chung, không sở hữu lịch sử riêng. ASR chưa có demux video dài, local Whisper hoặc encoder MP3/Opus. Chưa đo benchmark hoặc kiểm thử API/browser thực tế cho v0.1.66.
+VAD off/RMS/Silero v5 ONNX Runtime Web 1.20.1 WASM một luồng được tải khi dùng, không microphone, chỉ chọn điểm cắt gần khoảng lặng và không loại audio khỏi timeline. Lỗi Silero yêu cầu chọn lại VAD. Tải CDN, decode/VAD và từng phần ASR có trace; `asrReport` cập nhật status và log chung, không sở hữu lịch sử riêng. ASR chưa có demux video dài, local Whisper hoặc encoder MP3/Opus. v0.1.67 chỉ đo đóng gói trên tín hiệu tổng hợp. WAV 20 giây do `asrWav` tạo có 640.044 byte. FFmpeg CLI libopus 24 kbit/s cho Ogg 63.027 byte, trung vị 653,09 ms so với 192,58 ms khi copy WAV qua CLI (7 lần mỗi nhánh, gồm khởi động process). Không suy luận độ trễ API, chất lượng ASR hoặc hiệu năng trình duyệt từ số đo này.
 
 ### 3.13. Log dịch vụ, hiệu năng và báo lỗi V3
+
+- `serviceDrain` dùng cùng giới hạn slot, RPM và TPM. Trong hàng chờ chung, tối đa hai GET trạng thái liên tiếp được ưu tiên khi còn POST. Request đang chạy không bị ngắt. Lần GET đầu tính phần interval đã trôi qua sau khi nhận job. Hết cooldown không cộng thêm một interval. Deadline job bao gồm chờ slot và polling, timeout HTTP bắt đầu ở transport. POST đã gửi gặp 408, 5xx hoặc phản hồi không đọc được có trạng thái chưa xác định.
+- `startAsr` đo chuẩn bị, tìm/tải nguồn (request con), decode, VAD và thời gian sau xác nhận đến lúc công bố cue đầu tiên. Phân biệt `firstCue`, `cachedCue`, `segment` (kể cả đóng gói WAV và queue) và `resume` (không tạo lại WAV/base64, không tính RTF). `requestAudio` trong `tts/cache.js` sở hữu `firstAudioTrace` và `firstAudioReady` cho mỗi audio epoch. `firstAudio` đo từ yêu cầu tạo audio đầu của đợt đến khi bản đầu tiên giải mã và vào cache. Một đợt lỗi toàn bộ kết thúc phép đo. Thời gian này không bao gồm dịch, cache hit hay thời điểm loa phát.
+- `traceExport` dùng helper nội bộ `alias` và `phaseName`, bỏ text tự do, lỗi thô, path và tên người dùng đặt, gán mã model trong từng lần xuất. UI giữ chi tiết tại chỗ. `logMetricNames` trong `ui/logs.js` ánh xạ metric sang nhãn thống kê. Chi tiết chỉ hiện cho dòng thuộc danh sách đang xem.
+- Khóa dịch và TTS thêm identity track và model. Khóa audio gồm cả ngôn ngữ nguồn và câu gốc. Thay style làm mới trạng thái lỗi. Lỗi preview Web Speech chỉ báo tại preview và log. Khoảng lặng ASR đã biết trước cue đầu tiên được tính nếu track chưa có lời.
+
 
 | File | Trách nhiệm | Hàm và trạng thái |
 |---|---|---|
@@ -284,7 +292,7 @@ VAD off/RMS/Silero v5 ONNX Runtime Web 1.20.1 WASM một luồng được tải 
 
 Lịch sử giữ tối đa 500 span đã xong và 500 sự kiện, active trace tối đa 256, không có timer hoặc ghi storage riêng. Log mặc định ghi metadata; không ghi audio, phụ đề, prompt, body request/response hay khóa. Path bỏ query và làm mờ biến job/credential; thông báo lỗi được che bí mật. `traceClear` xóa lịch sử đã hoàn tất, không hủy công việc; `traceSetRecording` chỉ dừng ghi mục mới. Cả hai không reset health, retry budget, buffer hoặc số đo trong `performance.js`.
 
-`perfSnapshot` phân nhóm theo loại dịch vụ/model/scope, đếm riêng request thành công/lỗi/hủy/hoãn. p50/p95 dùng tối đa 128 request thành công gần nhất mỗi nhóm; cửa sổ mẫu có giới hạn, không dùng thời gian của request đang chạy để suy luận độ trễ hoàn tất. Thời gian HTTP là từ lúc gửi đến khi nhận xong phản hồi; queue và polling xem riêng. Chưa tách được upload, TTFB hay thời gian xử lý phía server. RTF chỉ được ghi cho phần ASR thành công bắt đầu từ upload mới: thời gian đầu-cuối chia số giây audio, không phải RTF inference thuần. Phần chỉ tiếp tục polling job đã nhận không ghi RTF để tránh gọi thời gian polling còn lại là xử lý đầu-cuối.
+`perfSnapshot` phân nhóm theo loại dịch vụ/model/scope, HTTP method và metric, đếm riêng request thành công/lỗi/hủy/hoãn. p50/p95 dùng tối đa 128 request thành công gần nhất mỗi nhóm; cửa sổ mẫu có giới hạn, không dùng thời gian của request đang chạy để suy luận độ trễ hoàn tất. Thời gian HTTP là từ lúc gửi đến khi nhận xong phản hồi; queue và polling xem riêng. Chưa tách được upload, TTFB hay thời gian xử lý phía server. RTF chỉ được ghi cho phần ASR thành công bắt đầu từ upload mới: thời gian đầu-cuối chia số giây audio, không phải RTF inference thuần. Phần chỉ tiếp tục polling job đã nhận không ghi RTF để tránh gọi thời gian polling còn lại là xử lý đầu-cuối.
 
 `installLogUI` được gắn vào navigation và chỉ refresh khi trang Log hiện; dùng watchdog/UI refresh hiện có, không thêm vòng lặp nền. Waterfall có nhóm job/request, vừa khung hoặc cửa sổ thời gian, theo dõi/dừng theo dõi, chi tiết và bộ lọc loại/trạng thái/tìm kiếm. View Log dùng cùng nguồn sự kiện; export JSON hoặc Chrome Trace. Trang chủ, Buffer, Nguồn, Dịch và TTS dùng `installServiceProblems` để báo lỗi với **Thử lại / Đổi model / Xem log**. Debug monitor, translation inspector và log ASR riêng đã được thay thế; `ui/diagnostics.js` vẫn giữ trạng thái và số liệu đồng bộ cần cho runtime.
 
@@ -463,7 +471,7 @@ Trong source hiện tại nhiều phần vẫn trao đổi qua phạm vi IIFE v�
 
 ## 6. Kế hoạch chuyển đổi
 
-Các mốc tách module giữ bối cảnh của lần triển khai; các dòng V3 phản ánh mã v0.1.66. Baseline public v0.1.65 đã xác minh; chưa dùng tài liệu này để khẳng định v0.1.66 đã được publish.
+Các mốc tách module giữ bối cảnh của lần triển khai; các dòng V3 phản ánh mã từ v0.1.66. Baseline public v0.1.66 đã xác minh. Kết quả publish được kiểm tra riêng.
 
 | Ưu tiên | Công việc | Trạng thái | Điều kiện hoàn tất |
 |---|---|---|---|
@@ -528,3 +536,4 @@ Mỗi commit sửa mã thêm một dòng ngắn: phần việc, file/hàm hoặc
 | 12/12/2026 | `61781b2f81b6c1d94fb1a5baf037692dccbadb30` | v0.1.64: ASR look-ahead 180s, 4 job mục tiêu giới hạn model; dispatcher dùng watchdog hiện có, checkpoint theo part, migrate checkpoint tuần tự, giữ remote job khi tua, retry giới hạn. Prefix append giữ cache; chèn trước prefix dùng loadTrack hiện có (có thể dừng TTS và thay translation key theo context index). Decode toàn file vẫn giới hạn 600s. 57 module không đổi. v0.1.63 CI/publish pass. |
 | 12/12/2026 | `f10b68332486dc3d275f437de34a27f9b37c4215` | v0.1.65: ASR giữ metadata SERVICE_COOLDOWN, không tiêu retry khi circuit đóng, giảm concurrency sau lỗi và tăng sau 3 thành công, polling chờ cooldown nếu đã có job ID, log model ID và thời gian POST/GET/polling. Chưa có Network Waterfall, chưa kiểm thử API thực. |
 | 12/12/2026 | `ef65654817f941d6a9518d037fd637525f1dac4b` | v0.1.66 V3: một model được chọn cho ASR/dịch/TTS; bỏ fallback và inspector/log ASR riêng; thêm performance/telemetry/logs, manifest 60 file; phân loại lỗi, retry hữu hạn và thẻ Thử lại/Đổi model; ASR lưu accepted job, giữ phần thành công, chống tự POST trùng khi chưa rõ kết quả, đoạn đầu ≤6s và concurrency tăng dần; buffer đo giây liên tục, Web Speech chỉ tính văn bản. Đối chiếu source, function ownership, UI; build, syntax, metadata và 182/182 Node tests đạt tại workspace. Baseline public v0.1.65 đã xác minh; v0.1.66 chưa xác minh publish hoặc kiểm thử API/browser thực tế tại lúc cập nhật tài liệu. |
+| 13/12/2026 | `3f01c70a77e4624ed11defaf3835868cae260d45` | v0.1.67 kiểm tra controller, cache, engine, source ASR, queue, health, request, dịch, TTS, buffer và UI V3. Giữ cách chia module, registry, scheduler và manifest. Bổ sung hợp đồng đo, bảo vệ job, cache và xuất log tại 3.12–3.13. |

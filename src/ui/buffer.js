@@ -68,7 +68,7 @@
             const fill=(from,to,level)=>{const a=Math.max(0,Math.floor((from-start)/d*w)),b=Math.min(w,Math.ceil((to-start)/d*w));if(b>a)cached.fill(level,a,b);};
             if(subtitleSourceMode==='asr'){const asr=asrBufferSnapshot(),done=new Set(asr.done),inflight=new Set(asr.inflight);for(let i=0;i<asr.plan.length;i++){const part=asr.plan[i];if(done.has(i))fill(part.from/16000,part.to/16000,1);else if(inflight.has(i))fill(part.from/16000,part.to/16000,5);}}
             else if(verified&&sentences.length)fill(0,sentences.at(-1).end,1);
-            for(const c of sentences){const a=Math.max(0,Math.floor((c.start-start)/d*w)),b=Math.min(w,Math.ceil((c.end-start)/d*w));if(a>=w||b<=a)continue;const s=cacheCueState(c),waiting=pending.has(translationKey(c))||s.text&&audioJobs.has(audioKey(c,s.text)),level=s.audio?4:s.translated?3:waiting?5:2;for(let x=a;x<b;x++)cached[x]=level;}
+            for(const c of sentences){const a=Math.max(0,Math.floor((c.start-start)/d*w)),b=Math.min(w,Math.ceil((c.end-start)/d*w));if(a>=w||b<=a)continue;const s=cacheCueState(c),waiting=pending.has(translationKey(c))||s.text&&audioJobs.has(audioKey(c,s.text)),level=s.audio?4:waiting?5:s.translated?3:2;for(let x=a;x<b;x++)cached[x]=level;}
             const colors=['#484848','#252525','#a18acb','#6299db','#66bb8a','#d1ae61'];for(let a=0;a<w;){let b=a+1;while(b<w&&cached[b]===cached[a])b++;ctx.fillStyle=colors[cached[a]];ctx.fillRect(a,0,b-a,h);a=b;}
         }
         function drawPreview(signature){
@@ -100,8 +100,8 @@
                 asrHome.hidden=asrDetail.hidden=!asr;
                 if(asr){const label='ASR trước: '+Math.floor(asr.ahead)+'/'+asr.target+'s · '+asr.pending+' job · '+asr.cues+' cue';write(asrHome,label);write(asrDetail,label+' · Tổng '+fmt(asr.covered)+'/'+fmt(asr.duration)+(asr.complete?' · Hoàn thành':asr.running?' · Đang nhận dạng':' · Đã dừng'));}
                 const s=bufferSnapshot(),text=bufferReadyLabel(s);
-                const ahead=readyAheadSnapshot(),seconds=Math.floor(ahead.playable);write(homeRow.value,seconds+'s · '+text);homeWrap.title='Thời gian video sẵn sàng liên tục từ vị trí đang phát';write(readySeconds,(ahead.mode==='speech'?'Văn bản sẵn sàng: ':ahead.mode==='audio'?'Audio sẵn sàng trước: ':'Phụ đề sẵn sàng trước: ')+seconds+' giây');write(workState,'Đang chạy: ASR '+(asr?.pending||0)+' · Dịch '+new Set(pending.values()).size+' · TTS '+audioJobs.size);updateBar(homeBar,s);updateBar(mainBar,s);write(count,text);
-                write(legend,(s.useTranslation?'Bản dịch: '+s.tr+'/'+s.total:'Dịch thuật tắt')+' · '+(s.hasAudio?'Audio: '+s.au+'/'+s.total:enabled?'Web Speech / không có audio cache':'TTS tắt'));
+                const ahead=readyAheadSnapshot(),seconds=Math.floor(ahead.playable);write(homeRow.value,(ahead.mode==='speech'?'Văn bản · ':'')+seconds+'s'+(s.total&&text!=='Tắt'?' · '+text:''));homeWrap.title='Thời gian video sẵn sàng liên tục từ vị trí đang phát';write(readySeconds,(ahead.mode==='speech'?'Văn bản sẵn sàng: ':ahead.mode==='audio'?'Audio sẵn sàng trước: ':'Phụ đề sẵn sàng trước: ')+seconds+' giây');write(workState,'Đang chạy: ASR '+(asr?.pending||0)+' · Dịch '+new Set(pending.values()).size+' · TTS '+audioJobs.size);updateBar(homeBar,s);updateBar(mainBar,s);write(count,text);
+                write(legend,(s.useTranslation?'Bản dịch: '+s.tr+'/'+s.total:'Dịch thuật tắt')+' · '+(s.hasAudio?'Audio: '+s.au+'/'+s.total:enabled?(ahead.mode==='speech'?'Web Speech · văn bản':'Chưa chọn model TTS'):'TTS tắt'));
             }else if(page==='buffer-preview'){if(previewAt===null)previewAt=video?.currentTime||0;renderPosition();drawTimeline(signature());drawPreview(signature());}
         }};
     }

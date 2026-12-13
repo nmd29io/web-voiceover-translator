@@ -17,7 +17,7 @@
     }
     function serviceProblem(kind,p,error){
         const classification=serviceErrorKind(error,p);if(classification==='abort'||classification==='cooldown')return;const configured=!!p;p=p||{};
-        const id=kind+'|'+(p.id||p.modelId||''),old=serviceProblems.get(id);if(error?.code==='SERVICE_COOLDOWN'&&old)return old;
+        const id=kind+'|'+(p.id||p.modelId||''),old=serviceProblems.get(id);if(old&&(error?.code==='SERVICE_COOLDOWN'||old.blocked&&classification==='transient'))return old;
         const auth=[401,403].includes(Number(error?.status))&&error?.credentialError!==false;
         if(configured&&classification==='permanent'&&!auth){const entry=serviceHealthEntry(p);if(!entry.blocked)serviceHealthOpen(entry,Infinity,true);}
         const health=configured?serviceHealthStatus(p):{blocked:true,retryAt:Infinity},clean=value=>typeof traceSafeText==='function'?traceSafeText(value,p):serviceRedact(String(value||''),p).replace(/https?:\/\/\S+/gi,'[URL]').slice(0,500);

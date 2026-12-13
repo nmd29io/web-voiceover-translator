@@ -16,6 +16,14 @@
     }
     function readyAheadSnapshot(){
         const position=Number(video?.currentTime)||0,useTranslation=translationNeeded(),p=ttsPrimary();
+        if(!verified&&subtitleSourceMode==='asr'){
+            const asr=asrBufferSnapshot();
+            if(asr.cues===0&&asr.ahead>0){
+                const mode=!enabled?'text':p?.type==='speech'?'speech':ttsIsAudio(p)?'audio':'unknown';
+                const silence=Math.min(asr.ahead,Number.isFinite(video?.duration)?Math.max(0,video.duration-position):Infinity);
+                return {source:silence,translation:silence,audio:mode==='audio'?silence:null,playable:mode==='unknown'?0:silence,mode};
+            }
+        }
         if(!verified||verified.key!==videoKey())return {source:0,translation:0,audio:null,playable:0,mode:'unknown'};
         const asr=subtitleSourceMode==='asr'?asrBufferSnapshot():null,sourceEnd=asr?position+asr.ahead:Math.max(position,...sentences.slice(-1).map(c=>c.end));
         const knownEnd=Number.isFinite(video?.duration)?Math.min(sourceEnd,video.duration):sourceEnd;

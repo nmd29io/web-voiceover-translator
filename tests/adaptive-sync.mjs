@@ -221,3 +221,12 @@ test('audio cache is reusable only for the currently selected model and voice',(
   h.ctx.ttsPrimary=()=>({id:'api',name:'Fixture API',type:'http',revision:'1',limits:{}});
   assert.ok(h.run('cachedAudioForCue(sentences[0],sentences[0].text)'));
 });
+
+test('identical speech output cannot leak cached audio across source tracks or language changes',()=>{
+  const h=harness({scheduler:true});h.setCues([{start:0,end:4,text:'Hello'}]);
+  h.ctx.selectedTrackId='A';h.ctx.sourceLanguage=()=> 'en';h.cache(0,1);
+  const lookup=()=>h.run("cachedAudioForCue(sentences[0],'Hello')");
+  assert.ok(lookup());h.ctx.selectedTrackId='B';assert.equal(lookup(),null);
+  h.ctx.selectedTrackId='A';h.ctx.sourceLanguage=()=> 'fr';assert.equal(lookup(),null);
+  h.ctx.sourceLanguage=()=> 'en';h.ctx.sentences[0].text='Changed';assert.equal(lookup(),null);
+});

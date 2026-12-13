@@ -34,18 +34,18 @@ Khi dùng HTTP/Edge/Android TTS, số giây audio sẵn sàng chỉ đi qua các
 
 - **Waterfall:** nhóm job/request, phần đang chạy, thời gian hàng đợi, request, chờ polling, xử lý local và WebSocket; mở một dòng để xem chi tiết.
 - **Log:** sự kiện và lỗi chung, lọc theo loại dịch vụ, trạng thái hoặc tìm tên model/tác vụ.
-- **Độ trễ API:** p50/p95 từ các request thành công gần đây; lỗi được đếm riêng. Request đo từ lúc gửi đến khi nhận xong phản hồi, chưa tách upload, TTFB hoặc inference của server.
+- **Độ trễ API:** p50/p95 tách POST, GET, đoạn ASR mới, tiếp tục polling và các mốc đầu tiên. Phụ đề đo từ sau xác nhận tới cue đầu tiên, tách trường hợp lấy từ cache. Audio TTS đo từ lúc yêu cầu tạo đến bản đầu tiên vào cache trong đợt đó. Lỗi được đếm riêng. Request đo từ lúc gửi đến khi nhận xong phản hồi, chưa tách upload, TTFB hoặc inference của server.
 - **Xuất JSON / Chrome Trace**, vừa khung hoặc chọn khoảng thời gian, theo dõi và tạm dừng ghi.
 
-Log không ghi audio, phụ đề, prompt hoặc body request/response; khóa và các tham số nhạy cảm được che. Xóa lịch sử hoặc tạm dừng ghi không hủy job, xóa cache, reset retry hoặc thay đổi việc đo hiệu năng trong phiên. Tác vụ đã chạy trước khi tạm dừng ghi vẫn có thể cập nhật trạng thái đến khi kết thúc.
+Bản xuất dùng mã model, bỏ đường dẫn và nội dung thông báo tự do. Hãy xem nguyên nhân lỗi trong tab Log trước khi xóa. Log không ghi audio, phụ đề, prompt hoặc body request/response; khóa và các tham số nhạy cảm được che. Xóa lịch sử hoặc tạm dừng ghi không hủy job, xóa cache, reset retry hoặc thay đổi việc đo hiệu năng trong phiên. Tác vụ đã chạy trước khi tạm dừng ghi vẫn có thể cập nhật trạng thái đến khi kết thúc.
 
 ## ASR API
 
 Trong **Nguồn**, chọn **ASR API**, chọn model, áp dụng nguồn rồi nhấn **Bắt đầu**. ASR xử lý cửa sổ trước playhead; tải audio nguồn và decode PCM16 kHz trong giới hạn hiện tại **10 phút / 64 MiB**. Model async phải có cấu hình `requests.status` và `polling` đúng theo API.
 
-Kế hoạch mới bắt đầu bằng đoạn tối đa 6 giây; đoạn sau dùng kích thước mục tiêu trong Buffer. Số job tăng dần sau các kết quả thành công và giảm khi lỗi tạm thời, luôn bị chặn bởi concurrency của model và giá trị người dùng chọn. Đây là cách ưu tiên kết quả đầu; độ trễ thực tế vẫn phải kiểm tra bằng log API.
+Kế hoạch mới ưu tiên đoạn tối đa 6 giây ở vị trí đang phát, kể cả giữa video. Đoạn sau dùng kích thước mục tiêu trong Buffer. Số job tăng dần sau các kết quả thành công và giảm khi lỗi tạm thời, luôn bị chặn bởi concurrency của model và giá trị người dùng chọn. Đây là cách ưu tiên kết quả đầu; độ trễ thực tế vẫn phải kiểm tra bằng log API.
 
-Khi đã nhận job ID, lỗi polling hoặc dừng/tiếp tục phiên sẽ lấy lại kết quả của job đó. **Thử lại** giữ phần ASR đã hoàn thành. Nếu POST timeout và chưa biết server có nhận audio hay không, ứng dụng báo rõ, dừng tự gửi lại; thao tác thử lại có thể tạo job trùng phía server. Đổi model có thể dùng lại audio nguồn nhưng không mặc định tái sử dụng phụ đề/dịch/audio của model cũ khi đầu vào không tương thích.
+Khi còn job đã gửi, đổi VAD hoặc độ dài đoạn vẫn giữ kế hoạch cũ cho cùng nguồn và phiên bản model. Chỉ một checkpoint được giữ theo origin. Nếu ghi đĩa lỗi, hãy giữ tab mở. Khi đã nhận job ID, lỗi polling hoặc dừng/tiếp tục phiên sẽ lấy lại kết quả của job đó. **Thử lại** giữ phần ASR đã hoàn thành. Nếu POST timeout, gặp HTTP 408/5xx hoặc phản hồi không đọc được và chưa rõ server đã nhận audio hay chưa, ứng dụng báo rõ, dừng tự gửi lại; thao tác thử lại có thể tạo job trùng phía server. Đổi model có thể dùng lại audio nguồn nhưng không mặc định tái sử dụng phụ đề/dịch/audio của model cũ khi đầu vào không tương thích.
 
 VAD có **Tắt / RMS / Silero** và chỉ chọn điểm cắt gần khoảng lặng, không xóa khoảng lặng khỏi timeline. Audio gửi hiện là WAV PCM16; chưa có encoder MP3/Opus, demux video dài hoặc chia đoạn thích ứng đầy đủ theo tốc độ API.
 

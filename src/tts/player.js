@@ -30,8 +30,7 @@
         u.onerror=e=>{
             if(systemVoicePreview!==u)return;
             const error=Object.assign(Error(String(e.error||'Không đọc được giọng đã chọn')),{code:'SPEECH_ERROR',retryable:false});
-            if(typeof serviceProblem==='function'&&provider)serviceProblem('tts',provider,error);
-            else if(typeof traceEvent==='function')traceEvent({kind:'tts',level:'error',message:'Nghe thử · '+error.message,provider});
+            if(typeof traceEvent==='function')traceEvent({kind:'tts',level:'error',message:'Nghe thử · '+error.message,provider});
             finish('System TTS lỗi: '+describe+': '+error.message+' · Chọn giọng khác hoặc thử lại');
         };
         try{synth.resume();synth.speak(u);}catch(e){finish(e.message||String(e));}

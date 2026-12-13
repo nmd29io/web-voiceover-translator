@@ -48,3 +48,10 @@ test('inline errors only show the selected model; retry and change are task-scop
     assert.ok(!r.parent.textContent.includes('Old model error'));assert.ok(r.parent.textContent.includes('Selected model error'));
     const buttons=walk(r.parent).filter(n=>n.tagName==='BUTTON');buttons[0].onclick();buttons[1].onclick();buttons[2].onclick();assert.deepEqual(r.calls,['translation']);assert.deepEqual(actions,['change:translation','log:translation']);
 });
+
+test('changing the filter hides details for a previously selected row',()=>{
+    const r=setup();r.snapshot.spans=[span('x')];const ui=r.api.installLogUI(r.parent);
+    r.parent.querySelector('.wvTraceName').onclick();
+    const detail=r.parent.querySelector('.wvTraceDetail');assert.equal(detail.hidden,false);
+    ui.filter('translation');ui.refresh();assert.equal(detail.hidden,true);
+});

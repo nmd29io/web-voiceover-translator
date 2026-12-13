@@ -68,7 +68,7 @@
         $('contextAuto').checked=contextConfig.auto;$('contextStyle').value=contextConfig.style;
         for(const [id,k] of [['contextPrev','prev'],['contextNext','next']]){for(let i=0;i<=10;i++)$(id).add(new Option(String(i),String(i)));$(id).value=String(contextConfig[k]);}
 
-        for(const id of ['edgeVoice'])$(id).onchange=()=>{if(id==='edgeVoice')try{localStorage.setItem('wv-edge-voice-'+voiceLanguage(),$('edgeVoice').value);}catch{}edgeCooldownUntil=0;cancelAudioJobs();stop();reposition();loadVoices();};
+        for(const id of ['edgeVoice'])$(id).onchange=()=>{if(id==='edgeVoice')try{localStorage.setItem('wv-edge-voice-'+voiceLanguage(),$('edgeVoice').value);}catch{}edgeCooldownUntil=0;cancelAudioJobs();stop();reposition();loadVoices();retryAudio();};
 
         $('translate').onchange=()=>{invalidateTranslation();stop();reposition();$('voices').value='';loadVoices();applyOverlayStyle();wake();};$('skipMusic').onchange=()=>{if(segments.length)rebuildSpeech();};$('load').onclick=analyze;$('tracks').onchange=()=>loadTrack(Number($('tracks').value));$('ttsToggle').onclick=()=>setTtsEnabled(!enabled);$('export').onclick=()=>{if(segments.length)download('subtitle.json',JSON.stringify(segments,null,2),false);};
         // Persist controls previously missing storage; existing handlers remain intact.
@@ -77,7 +77,7 @@
         try{selectedModel.dataset.saved=localStorage.getItem('bili-ai-primaryProvider')||'index';}catch{selectedModel.dataset.saved='index';}
         selectedModel.onchange=()=>{try{localStorage.setItem('bili-ai-primaryProvider',selectedModel.value);}catch{}invalidateTranslation();stop();reposition();retryTranslation();wake();};
         for(const id of ['engine','edgeVoice','translate','api']){const el=$(id);try{const v=localStorage.getItem('bili-ai-'+id);if(v!==null){if(el.type==='checkbox')el.checked=v==='true';else if([...el.options].some(o=>o.value===v))el.value=v;}}catch{}el.addEventListener('change',()=>{try{localStorage.setItem('bili-ai-'+id,el.type==='checkbox'?String(el.checked):el.value);}catch{status('Không lưu được cài đặt');}});}
-        $('voices').addEventListener('change',()=>{try{localStorage.setItem('bili-ai-voice-'+voiceLanguage(),$('voices').value);}catch{}});
+        $('voices').addEventListener('change',()=>{try{localStorage.setItem('bili-ai-voice-'+voiceLanguage(),$('voices').value);}catch{}retryAudio();});
         for(const id of ['contextAuto','contextPrev','contextNext','contextStyle'])$(id).addEventListener('change',applyContext);
         for(const id of Object.values(promptFields))$(id).addEventListener('change',()=>{$('promptSave').click();});
         $('ttsToggle').addEventListener('click',()=>{try{localStorage.setItem('bili-ai-enabled',String(enabled));}catch{}});

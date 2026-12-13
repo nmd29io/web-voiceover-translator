@@ -24,9 +24,10 @@
         if(!result.service)result.service=traceSafeText(p.serviceName||p.name||p.serviceId||'',p,100);
         if(!result.model)result.model=traceSafeText(p.model||p.modelName||p.id||'',p,100);
         result.kind=traceKind(meta.kind,p);result.scope=['request','operation','job','local'].includes(meta.scope)?meta.scope:'operation';
+        if(['segment','resume','firstCue','firstAudio','cachedCue'].includes(meta.metric))result.metric=meta.metric;
         if(meta.method)result.method=traceSafeText(meta.method,p,12).toUpperCase();
         if(meta.path||meta.url)result.path=traceSafePath(meta.path||meta.url,p);
-        for(const field of ['status','bytes','sentBytes','audioSeconds'])if(Number.isFinite(Number(meta[field]))&&Number(meta[field])>=0)result[field]=Number(meta[field]);
+        for(const field of ['status','bytes','sentBytes','audioSeconds'])if(meta[field]!=null&&meta[field]!==''&&Number.isFinite(Number(meta[field]))&&Number(meta[field])>=0)result[field]=Number(meta[field]);
         return result;
     }
     function traceBegin(meta={}){
@@ -59,7 +60,25 @@
     function traceClear(){traceSpans.length=0;traceEvents.length=0;traceDropped=0;}
     function traceSetRecording(value){traceRecording=!!value;return traceRecording;}
     function traceExport(format='json'){
-        const snapshot=traceSnapshot();if(format!=='chrome')return JSON.stringify({version:1,clock:'performance.now (ms)',...snapshot},null,2);
+        const snapshot=traceSnapshot();
+        // Only structural fields leave the page. Provider names, paths and server messages
+        // can contain arbitrary text, even after credential redaction.
+        const models=new Map(),alias=item=>{
+            const key=JSON.stringify([item.service,item.model]);
+            if(!models.has(key))models.set(key,'M'+(models.size+1));
+            item.model=models.get(key);delete item.service;
+            if(!/^t[0-9]+$/.test(item.parentId))item.parentId='';
+        };
+        const labels=['Tới phụ đề đầu tiên','Tới audio TTS đầu tiên','Chuẩn bị audio ASR','Giải mã PCM 16 kHz','Tìm và tải audio nguồn','Gửi audio ASR','Lấy kết quả ASR','VAD silero','VAD rms','Chia đoạn ASR','Edge WebSocket'];
+        const phaseName=name=>['local','execute','poll','request','websocket','queue','decode','vad'].includes(name)?name:'other';
+        for(const span of snapshot.spans){
+            alias(span);delete span.error;delete span.path;
+            if(!['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].includes(span.method))delete span.method;
+            if(!labels.includes(span.name)&&!/^Đoạn [0-9]+ · [0-9.]+–[0-9.]+s$/.test(span.name))span.name=span.method||span.kind+' '+span.scope;
+            span.phase=phaseName(span.phase);for(const phase of span.phases)phase.name=phaseName(phase.name);
+        }
+        for(const event of snapshot.events){alias(event);event.message=event.kind+' '+event.level;}
+        if(format!=='chrome')return JSON.stringify({version:1,clock:'performance.now (ms)',...snapshot},null,2);
         const traceEvents=[],kinds=[...new Set([...snapshot.spans,...snapshot.events].map(x=>x.kind))],thread=kind=>kinds.indexOf(kind)+1;
         for(const span of snapshot.spans){for(const phase of span.phases)traceEvents.push({name:span.name+' · '+phase.name,cat:span.kind,ph:'X',ts:phase.start*1000,dur:Math.max(0,(phase.end??snapshot.now)-phase.start)*1000,pid:1,tid:thread(span.kind),args:{state:span.state,service:span.service,model:span.model,method:span.method,path:span.path,status:span.status,parentId:span.parentId}});}
         for(const event of snapshot.events)traceEvents.push({name:event.message,cat:event.kind,ph:'i',s:'t',ts:event.time*1000,pid:1,tid:thread(event.kind),args:{level:event.level,count:event.count}});
