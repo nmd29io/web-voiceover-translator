@@ -30,6 +30,8 @@ Trang chủ hiển thị số giây timeline video sẵn sàng liên tục từ 
 
 Khi dùng HTTP/Edge/Android TTS, số giây audio sẵn sàng chỉ đi qua các cue đã có đúng audio trong cache. Khi dùng Web Speech, giao diện ghi **Văn bản sẵn sàng** vì trình duyệt không cung cấp file audio để tải trước. Con số này không phải tổng thời lượng các file TTS và không bảo đảm sẽ theo kịp mọi tốc độ video.
 
+Web Speech đọc hết câu đang nói khi đến mốc câu tiếp theo. Nếu lời đọc quá dài, những câu sau đã hết thời gian sẽ được bỏ qua. Tua, tắt TTS hoặc đổi nguồn vẫn dừng lời đọc.
+
 **Log dịch vụ** thay cho Debug monitor, inspector dịch thuật và log ASR riêng:
 
 - **Waterfall:** nhóm job/request, phần đang chạy, thời gian hàng đợi, request, chờ polling, xử lý local và WebSocket; mở một dòng để xem chi tiết.
@@ -41,7 +43,9 @@ Bản xuất dùng mã model, bỏ đường dẫn và nội dung thông báo t�
 
 ## ASR API
 
-Trong **Nguồn**, chọn **ASR API**, chọn model, áp dụng nguồn rồi nhấn **Bắt đầu**. ASR xử lý cửa sổ trước playhead; tải audio nguồn và decode PCM16 kHz trong giới hạn hiện tại **10 phút / 64 MiB**. Model async phải có cấu hình `requests.status` và `polling` đúng theo API.
+Trong **Nguồn**, chọn **ASR API**, chọn model, áp dụng nguồn rồi nhấn **Bắt đầu**. Với **DASH AAC có chỉ mục tương thích trên Bilibili**, ASR tải và giải mã từng khoảng quanh vị trí phát, hỗ trợ video dài hơn 10 phút. Tìm dòng **ASR theo timeline DASH** trong Log. Khi tua, phần đang chuẩn bị ngoài cửa sổ mới sẽ bị hủy, job đã gửi vẫn được giữ. Không cần bật thêm tùy chọn.
+
+Nguồn trực tiếp, nguồn thiếu chỉ mục và checkpoint cũ dùng đường giải mã toàn tệp, giới hạn **10 phút / 64 MiB**. DASH cần CDN trả đúng Range và trình duyệt đọc được M4A. Chỉ mục hoặc cấu trúc fragment không hỗ trợ sẽ báo lỗi. Model async phải có cấu hình `requests.status` và `polling` đúng theo API.
 
 Kế hoạch mới ưu tiên đoạn tối đa 6 giây ở vị trí đang phát, kể cả giữa video. Đoạn sau dùng kích thước mục tiêu trong Buffer. Số job tăng dần sau các kết quả thành công và giảm khi lỗi tạm thời, luôn bị chặn bởi concurrency của model và giá trị người dùng chọn. Đây là cách ưu tiên kết quả đầu; độ trễ thực tế vẫn phải kiểm tra bằng log API.
 

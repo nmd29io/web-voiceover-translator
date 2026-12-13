@@ -54,8 +54,9 @@
         const plan=adaptVideo(c,t,duration);u.rate=plan.targetSpeech;syncBeginSpeech(c,t,duration,u.rate);lastAudioProvider=provider.name;
         let started=0,pausedAt=0,pausedTotal=0;speechDeadline=now+Math.max(10000,duration/u.rate*2000+5000);
         u.onstart=()=>{
-            if(utterance!==u)return;started=performance.now();speechDeadline=started+Math.max(10000,duration/u.rate*2000+5000);
-            if(syncSpeech){syncSpeech.startedAt=started;syncSpeech.startDrift=(video?.currentTime??t)-syncCueWindow(c).start;syncSpeech.pausedMs=0;syncSpeech.pausedAt=null;}
+            if(utterance!==u)return;started=performance.now();speechDeadline=started+Math.max(30000,duration/u.rate*3000+10000);
+            u.onboundary=()=>{if(utterance===u)speechDeadline=Math.max(speechDeadline,performance.now()+15000);};
+            if(syncSpeech){syncSpeech.audible=true;syncSpeech.startedAt=started;syncSpeech.startDrift=(video?.currentTime??t)-syncCueWindow(c).start;syncSpeech.pausedMs=0;syncSpeech.pausedAt=null;}
             if(video?.paused||buffering){synth.pause();syncPauseSpeech();}else beginSpeechDucking();
             if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent=speechEngineLabel()+' · '+(v?.name||u.lang+' mặc định');
         };

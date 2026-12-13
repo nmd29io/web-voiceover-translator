@@ -34,11 +34,10 @@
     function processSpeech(t,now,metricsVisible){
         if(!enabled||video.seeking){if(metricsVisible)$('audioStats').textContent=enabled?'Đang tua':'TTS đang tắt';return;}
         if(now>=nextAudio){nextAudio=now+350;audioPrefetch(t);}
-        if(active&&utterance&&speechDeadline&&now>speechDeadline&&!video.paused&&!buffering){stop();errors++;if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent='System TTS timeout';}
+        if(active&&utterance&&speechDeadline&&now>speechDeadline&&((!video.paused&&!buffering)||video.ended)){stop();errors++;if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent='System TTS timeout';}
         if(active){
-            // A delayed callback must never play an old sentence over the next
-            // one. The permitted gap is included in this deadline.
-            if(!video.paused&&!buffering&&t>=syncCueWindow(active).deadline+.06){stop(false);skippedLate++;}
+            // Let Web Speech finish, then skip expired cues. Cached audio keeps its deadline.
+            if(!utterance&&!video.paused&&!buffering&&t>=syncCueWindow(active).deadline+.06){stop(false);skippedLate++;}
             else{syncUpdateActive(t);updateSync(t,audioPlayer?.playbackRate??utterance?.rate??1);return;}
         }
         syncIdle(t);updateSync(t,lastSyncRate);
@@ -67,10 +66,16 @@
         volumechange:onVideoVolumeChange,
         timeupdate:()=>{renderVideoControls();wake();},
         durationchange:()=>{renderVideoControls();wake();},loadedmetadata:()=>{renderVideoControls();wake();},play:()=>{if(typeof stopVoicePreviews==='function')stopVoicePreviews();else if(typeof stopBufferPreview==='function')stopBufferPreview();if(typeof $==='function')$('wvServiceManager')?.stopTests?.();renderVideoControls();wake();},ratechange:onVideoRateChange,
-        pause:()=>{renderVideoControls();syncPauseSpeech();if(utterance)synth.pause();if(audioPlayer)audioPlayer.pause();wake();},
+        pause:()=>{renderVideoControls();if(video?.ended&&utterance)return;syncPauseSpeech();if(utterance)synth.pause();if(audioPlayer)audioPlayer.pause();wake();},
         playing:()=>{buffering=false;hold=null;syncResumeSpeech();if(utterance)synth.resume();if(audioPlayer){const p=audioPlayer;p.play().catch(e=>{if(e?.name==='AbortError'&&(video?.paused||buffering))return;if(audioPlayer===p){stop(false);errors++;}});}wake();},
         waiting:()=>{buffering=true;syncPauseSpeech();if(utterance)synth.pause();if(audioPlayer)audioPlayer.pause();wake();},
         seeking:()=>{if(typeof stopVoicePreviews==='function')stopVoicePreviews();if(typeof $==='function')$('wvServiceManager')?.stopTests?.();syncStartSeek();if(typeof runtimeMediaSeeked==='function')runtimeMediaSeeked();invalidateTranslation();stop(false);reposition();wake();},
         seeked:()=>{buffering=false;syncStartSeek();reposition();syncEndSeek();wake();},
-        ended:()=>{stop(false);renderVideoControls();wake();}
+        ended:()=>{
+            // A natural media end may emit pause before ended. Finish only an
+            // utterance already started, without ever calling video.play().
+            if(utterance&&syncSpeech?.audible){syncResumeSpeech();synth.resume();restoreVideoRate();restoreDucking();}
+            else stop(false);
+            renderVideoControls();wake();
+        }
     };

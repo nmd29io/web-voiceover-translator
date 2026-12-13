@@ -125,7 +125,9 @@ test('explicit Web Speech selection stays one utterance per cue',()=>{
   h.setCues([{start:0,end:6,text:'A moderately long sentence.'},{start:6,end:9,text:'Next'}]);
   h.run('tick()');assert.equal(h.stats.tts,1);assert.equal(h.ctx.cursor,1);
   h.advance(300);h.v.currentTime=.3;h.run('tick()');assert.equal(h.stats.tts,1);
-  h.v.currentTime=6.1;h.run('tick()');assert.equal(h.ctx.active.text,'Next','next cue replaces stale Web Speech at its deadline');assert.equal(h.stats.tts,2);
+  const current=h.ctx.utterance;
+  h.v.currentTime=6.1;h.run('tick()');assert.equal(h.ctx.utterance,current);assert.equal(h.stats.tts,1);
+  current.onend();h.run('tick()');assert.equal(h.ctx.active.text,'Next');assert.equal(h.stats.tts,2);
 });
 
 test('hidden playing video continues cached speech without caption or metrics rendering',()=>{
@@ -229,4 +231,20 @@ test('identical speech output cannot leak cached audio across source tracks or l
   assert.ok(lookup());h.ctx.selectedTrackId='B';assert.equal(lookup(),null);
   h.ctx.selectedTrackId='A';h.ctx.sourceLanguage=()=> 'fr';assert.equal(lookup(),null);
   h.ctx.sourceLanguage=()=> 'en';h.ctx.sentences[0].text='Changed';assert.equal(lookup(),null);
+});
+
+test('Web Speech completes a long sentence and skips fully expired intervening cues',()=>{
+  const h=harness({scheduler:true});h.ctx.ttsPrimary=()=>({id:'system',type:'speech'});
+  h.setCues([{start:0,end:1,text:'Long sentence'},{start:1,end:2,text:'Expired'},{start:2,end:6,text:'Current'}]);
+  h.run('tick()');const u=h.ctx.utterance;h.v.currentTime=2.3;h.run('tick()');
+  assert.equal(h.ctx.utterance,u);u.onend();h.run('tick()');
+  assert.equal(h.ctx.active.text,'Current');assert.equal(h.stats.tts,2);
+  const next=h.ctx.utterance;u.onend();assert.equal(h.ctx.utterance,next);
+});
+test('natural end permits the final started utterance to finish while video stays paused',()=>{
+  const h=harness({scheduler:true});h.ctx.ttsPrimary=()=>({id:'system',type:'speech'});
+  h.setCues([{start:0,end:1,text:'Final sentence'}]);
+  h.run('tick()');const u=h.ctx.utterance;h.v.currentTime=1;h.v.paused=true;h.v.ended=true;
+  h.run('events.pause();events.ended();tick()');assert.equal(h.ctx.utterance,u);
+  u.onend();assert.equal(h.v.paused,true);assert.equal(h.ctx.completed,1);
 });
