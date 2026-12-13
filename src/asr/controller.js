@@ -6,7 +6,13 @@
         return {...coverage,duration,cues:track?.cues.length||0,complete:!!track?.complete,running:!!asrJob,pending:asrJob?.pending?.size||0,target:asrAheadSeconds(),plan,done:[...parts.keys()],inflight:[...(asrJob?.pending?.keys()||[])],failed:failures.length,blocked,state:blocked?'error':asrJob?.pending?.size?'busy':asrJob?'ready':'idle'};
     }
     function asrTrackFor(key){return asrGeneratedTrack?.identity===key?asrGeneratedTrack:null;}
-    function cancelAsr(clear=false){asrJob?.controller.abort();if(clear)asrGeneratedTrack=null;}
+    function cancelAsr(clear=false){
+        asrJob?.controller.abort();
+        if(clear){
+            asrGeneratedTrack=null;asrLastStatus='Chưa bắt đầu';
+            if(typeof $==='function')for(const id of ['wvAsrStatus','wvAsrBufferStatus']){const out=$(id);if(out)out.textContent=asrLastStatus;}
+        }
+    }
     function asrReport(text){
         text=String(text).replace(/https?:\/\/[^\s]+/gi,'[URL]').replace(/(Bearer\s+)[\w.+/~=-]+/gi,'$1[redacted]').slice(0,500);
         const changed=text!==asrLastStatus;asrLastStatus=text;
@@ -62,7 +68,6 @@
                 }else checkpoint=null;
             }
             const validPlan=(plan,samples)=>Array.isArray(plan)&&plan.length&&plan[0].from===0&&plan.at(-1).to===samples&&plan.every((x,i)=>Number.isInteger(x.from)&&Number.isInteger(x.to)&&x.to>x.from&&x.from===(i?plan[i-1].to:0));
-            if(!checkpoint?.complete&&!confirm('Gửi audio trong cửa sổ ASR tới '+primary.displayName+'? Có thể phát sinh phí API.')){report('Đã hủy xác nhận upload');return;}
             if(typeof traceBegin==='function'){
                 firstCue=traceBegin({kind:'asr',provider:primary,scope:'job',metric:checkpoint?.parts?.some(x=>x.cues?.length)||checkpoint?.cues?.length?'cachedCue':'firstCue',name:'Tới phụ đề đầu tiên',phase:'local'});
                 prepare=traceBegin({kind:'local',name:'Chuẩn bị audio ASR',phase:'local'});

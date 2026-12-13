@@ -200,40 +200,25 @@ try{
     passed('CC-disabled native track loads itself and retains its disabled display state');
 
     await page.getByRole('button',{name:'Đóng',exact:true}).click();await page.locator('.wvLauncher').click();
-    await page.getByRole('button',{name:/^Âm lượng/}).click();
-    assert.equal(await page.locator('#videoVolume').isVisible(),true);assert.equal(await page.locator('#ttsVolume').isVisible(),true);
-    assert.equal(await page.locator('#duckEnabled').isChecked(),false);assert.equal(await page.locator('#duckSettings').isVisible(),false);
-    await page.locator('#duckEnabled').check();
-    await page.locator('#duckHold').fill('650');await page.locator('#duckHold').dispatchEvent('change');
-    assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-duckHold')),'650');
-    assert.equal(await page.locator('#duckSettings').isVisible(),true);
-    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();await page.getByRole('button',{name:/^Đồng bộ TTS/}).click();
+    await page.getByRole('button',{name:/^Giọng đọc/}).click();
+    assert.equal(await page.locator('#ttsVolume').isVisible(),true);
+    await page.getByRole('button',{name:'Quay lại',exact:true}).click();
+    await page.getByRole('button',{name:/^Tốc độ và đồng bộ/}).click();
     assert.equal(await page.locator('#adaptiveRate').count(),0);assert.equal(await page.locator('#syncOffset').isVisible(),true);
     await page.locator('#syncOffset').fill('-250');await page.locator('#syncOffset').dispatchEvent('change');
     assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-syncOffset')),'-250');
-    await page.getByRole('button',{name:'Quay lại',exact:true}).click();await page.getByRole('button',{name:'Video mặc định',exact:true}).click();
-    assert.equal(await page.locator('#videoVolume').isVisible(),false,'volume remains duplicated in video settings');
-    await page.getByRole('button',{name:'Đóng',exact:true}).click();await page.locator('.wvLauncher').click();
-    await page.getByRole('button',{name:'Cài đặt nâng cao',exact:true}).click();await page.getByRole('button',{name:/^Debug/}).click();
-    assert.equal(await page.locator('#debugCapture').isChecked(),false);
-    await page.locator('#debugCapture').check();await page.locator('#debugCapture').uncheck();
-    await page.getByRole('button',{name:'Translation Inspector',exact:true}).click();
-    assert.equal(await page.locator('#inspectList option').count(),0);
     assert.deepEqual(report.errors,[],'uncaught browser errors after new settings');
-    passed('unified volume, configurable ducking, one sync mode, and opt-in debug controls persist correctly');
+    passed('voice volume and synchronization settings');
 
     await page.reload();await page.locator('.wvLauncher').waitFor({state:'visible'});
     await page.getByRole('button',{name:'Thêm nguồn phụ đề đến muộn',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('[data-wv-caption]')?.textContent.includes('Bản dịch thử'));
     await page.evaluate(()=>{
         __fixture.audioSeconds=2;const r=document.querySelector('#wv-overlay').shadowRoot;
-        for(const [id,value] of [['syncOffset','0'],['duckLevel','20'],['duckAttack','0'],['duckHold','100'],['duckRelease','0']]){const el=r.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));}
-        const duck=r.getElementById('duckEnabled');duck.checked=true;duck.dispatchEvent(new Event('change',{bubbles:true}));
-        const volume=r.getElementById('videoVolume');volume.value='80';volume.dispatchEvent(new Event('input',{bubbles:true}));
+    document.querySelector('video').volume=.8;
         r.getElementById('ttsToggle').click();document.querySelector('video').play();
     });
-    await page.waitForFunction(()=>__fixture.players.some(p=>!p.paused&&!p.ended)&&document.querySelector('video').volume<.3);
-    assert.equal(await page.evaluate(()=>localStorage.getItem('bili-ai-video-volume')),'0.8','ducked volume overwrote the saved baseline');
+    await page.waitForFunction(()=>__fixture.players.some(p=>!p.paused&&!p.ended)&&Math.abs(document.querySelector('video').volume-.8)<.01);
     await page.evaluate(()=>document.querySelector('video').pause());
     await page.waitForFunction(()=>__fixture.players.every(p=>p.paused||p.ended)&&Math.abs(document.querySelector('video').volume-.8)<.01);
     assert.equal(await page.evaluate(()=>document.querySelector('video').paused),true);
@@ -251,7 +236,7 @@ try{
     await page.getByRole('button',{name:'Quay lại',exact:true}).click();
     assert.equal(await page.locator('#translationStatus').isVisible(),false,'translation service status is duplicated');
     await page.getByRole('button',{name:'Đóng',exact:true}).click();
-    passed('real HTML audio ducks proportionally and user pause restores baseline without auto-resume');
+    passed('narration preserves native volume and user pause');
 
     const translatedRequests=await page.evaluate(()=>__fixture.requests.filter(r=>r.url.includes('translation.invalid')).length);
     await page.evaluate(()=>{

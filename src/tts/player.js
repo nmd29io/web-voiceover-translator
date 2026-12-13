@@ -42,9 +42,9 @@
         const plan=adaptVideo(c,t,a.duration);p.playbackRate=plan.targetSpeech;syncBeginSpeech(c,t,a.duration,p.playbackRate);lastAudioProvider=a.provider||currentTts()?.name||'Edge TTS';
         const finish=err=>{if(audioPlayer!==p)return;clearAudioPlayer();active=null;if(err){errors++;c.audioFailed=true;const error=Object.assign(Error('Không phát được audio TTS đã nhận'),{code:'AUDIO_PLAYBACK',retryable:false});if(typeof serviceProblem==='function')serviceProblem('tts',ttsPrimary(),error);else if(typeof traceEvent==='function')traceEvent({kind:'tts',level:'error',message:error.message,provider:ttsPrimary()});}else completed++;syncFinishSpeech();wake();};
         let heard=false;p.onplaying=()=>{if(audioPlayer!==p||heard)return;heard=true;if(syncSpeech){syncSpeech.startedAt=performance.now();syncSpeech.startDrift=(video?.currentTime??t)-syncCueWindow(c).start;syncSpeech.pausedMs=0;}if(video?.paused||buffering)p.pause();};
-        p.onended=()=>finish(false);p.onerror=()=>finish(true);beginSpeechDucking();p.play().then(()=>{if(audioPlayer===p&&(video?.paused||buffering))p.pause();}).catch(e=>{if(e?.name==='AbortError'&&(video?.paused||buffering))return;finish(true);});updateSync(t,p.playbackRate);
+        p.onended=()=>finish(false);p.onerror=()=>finish(true);p.play().then(()=>{if(audioPlayer===p&&(video?.paused||buffering))p.pause();}).catch(e=>{if(e?.name==='AbortError'&&(video?.paused||buffering))return;finish(true);});updateSync(t,p.playbackRate);
     }
-    function releaseHold(){hold=null;restoreVideoRate();restoreDucking();}
+    function releaseHold(){hold=null;restoreVideoRate();}
     function playSystemSpeech(c,speechText,provider,t,now){
         const v=ttsSystemVoice(provider);
         if(translationNeeded()){const k=translationKey(c);if(spokenKeys.has(k))ramHits++;spokenKeys.add(k);if(spokenKeys.size>10000)spokenKeys.delete(spokenKeys.values().next().value);}
@@ -57,7 +57,7 @@
             if(utterance!==u)return;started=performance.now();speechDeadline=started+Math.max(30000,duration/u.rate*3000+10000);
             u.onboundary=()=>{if(utterance===u)speechDeadline=Math.max(speechDeadline,performance.now()+15000);};
             if(syncSpeech){syncSpeech.audible=true;syncSpeech.startedAt=started;syncSpeech.startDrift=(video?.currentTime??t)-syncCueWindow(c).start;syncSpeech.pausedMs=0;syncSpeech.pausedAt=null;}
-            if(video?.paused||buffering){synth.pause();syncPauseSpeech();}else beginSpeechDucking();
+            if(video?.paused||buffering){synth.pause();syncPauseSpeech();}
             if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent=speechEngineLabel()+' · '+(v?.name||u.lang+' mặc định');
         };
         u.onpause=()=>{if(!pausedAt)pausedAt=performance.now();};u.onresume=()=>{if(pausedAt)pausedTotal+=performance.now()-pausedAt;pausedAt=0;};
@@ -68,6 +68,6 @@
             if(error){const failure=Object.assign(Error(String(error)),{code:'SPEECH_ERROR',retryable:false});recordAudioFailure(c,speechText,provider,failure);}else{audioFailures.delete(audioKey(c,speechText,provider));c.audioFailed=false;if(![...audioFailures.values()].some(f=>f.providerId===provider.id&&f.revision===(provider.revision||'')&&f.count>0)&&typeof serviceProblemClear==='function')serviceProblemClear('tts',provider);}
             if(typeof uiPageVisible!=='function'||uiPageVisible('engine'))$('voiceStatus').textContent=error?speechEngineLabel()+' · '+error:speechEngineLabel()+' · '+u.rate.toFixed(2)+'x';wake();
         }
-        u.onend=()=>finish();u.onerror=e=>finish(e.error);try{beginSpeechDucking();synth.resume();synth.speak(u);}catch(e){finish(e.message);}
+        u.onend=()=>finish();u.onerror=e=>finish(e.error);try{synth.resume();synth.speak(u);}catch(e){finish(e.message);}
         updateSync(t,u.rate);
     }

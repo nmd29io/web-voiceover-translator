@@ -171,3 +171,20 @@ test('shared speech text policy reads original, translated or pending text witho
   run(ctx,files['src/translation/text.js']);assert.equal(run(ctx,'getSpeechText(cue)'),'Hello');assert.equal(run(ctx,'getTranslatedText(cue)'),null);assert.equal(lookups,0);
   needed=true;assert.equal(run(ctx,'getSpeechText(cue)'),'Xin chào');assert.equal(run(ctx,'getTranslatedText(cue)'),'Xin chào');assert.equal(run(ctx,'getSpeechText(missing)'),undefined);assert.equal(run(ctx,'getSpeechText(null)'),null);assert.equal(cache.size,1);
 });
+
+test('changing subtitle source reuses the current media and invalidates a late softsub result',async()=>{
+  const {ctx,setProvider}=sessionContext();
+  let resolve;setProvider(()=>new Promise(r=>{resolve=r;}));
+  const pending=run(ctx,'analyze({automatic:true})');
+  const info=ctx.mediaInfo;let starts=0;ctx.startAsr=()=>starts++;
+  run(ctx,"applySubtitleSource('asr')");
+  assert.equal(ctx.mediaInfo,info);assert.equal(ctx.verified,null);
+  resolve([{uid:'old',revision:'r1',lan:'en'}]);assert.equal(await pending,false);
+  assert.equal(ctx.tracks.length,0);assert.equal(starts,0);
+  assert.equal(await run(ctx,'analyze({automatic:true})'),false);assert.equal(starts,0);
+});
+test('automatic discovery does not reset ASR while it resolves the same video',async()=>{
+  const {ctx,stats}=sessionContext();ctx.mediaInfo=null;ctx.asrJob={key:'current'};
+  run(ctx,"subtitleSourceMode='asr'");
+  assert.equal(await run(ctx,'analyze({automatic:true})'),false);assert.equal(stats().invalidations,0);
+});

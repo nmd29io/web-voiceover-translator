@@ -63,7 +63,6 @@
         playSystemSpeech(c,speechText,provider,t,now);
     }
     const events={
-        volumechange:onVideoVolumeChange,
         timeupdate:()=>{renderVideoControls();wake();},
         durationchange:()=>{renderVideoControls();wake();},loadedmetadata:()=>{renderVideoControls();wake();},play:()=>{if(typeof stopVoicePreviews==='function')stopVoicePreviews();else if(typeof stopBufferPreview==='function')stopBufferPreview();if(typeof $==='function')$('wvServiceManager')?.stopTests?.();renderVideoControls();wake();},ratechange:onVideoRateChange,
         pause:()=>{renderVideoControls();if(video?.ended&&utterance)return;syncPauseSpeech();if(utterance)synth.pause();if(audioPlayer)audioPlayer.pause();wake();},
@@ -74,7 +73,7 @@
         ended:()=>{
             // A natural media end may emit pause before ended. Finish only an
             // utterance already started, without ever calling video.play().
-            if(utterance&&syncSpeech?.audible){syncResumeSpeech();synth.resume();restoreVideoRate();restoreDucking();}
+            if(utterance&&syncSpeech?.audible){syncResumeSpeech();synth.resume();restoreVideoRate();}
             else stop(false);
             renderVideoControls();wake();
         }

@@ -4,10 +4,9 @@
         if(video)Object.entries(events).forEach(([k,f])=>video.removeEventListener(k,f));
         stopVoicePreviews();$('wvServiceManager')?.stopTests?.();stop(false);last=-1;video=v;buffering=false;reposition();
         if(overlay)overlay.remove();overlay=null;
-        if(!v){renderVideoControls();renderVolumes();onSubtitleVideoChanged();return;}
+        if(!v){renderVideoControls();onSubtitleVideoChanged();return;}
         if(preferredRate!==null)v.playbackRate=preferredRate;
-        if(videoVolume!==null){try{v.volume=videoVolume;}catch{}}
-        renderVideoControls();renderVolumes();Object.entries(events).forEach(([k,f])=>v.addEventListener(k,f));
+        renderVideoControls();Object.entries(events).forEach(([k,f])=>v.addEventListener(k,f));
         const parent=v.closest('.bpx-player-container')||v.parentElement||v.getRootNode().host;
         if(parent){
             overlay=document.createElement('div');overlay.dataset.wvCaption='true';

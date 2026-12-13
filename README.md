@@ -9,7 +9,8 @@ Userscript dịch phụ đề và thuyết minh đồng bộ cho video HTML5 và
 - **Một chế độ đồng bộ tự động:** dùng thời lượng audio đã tải và khoảng lặng trước câu kế, làm mượt tốc độ đọc/video, hỗ trợ độ lệch TTS ±2 giây. Dữ liệu đến chậm được chờ tối đa 1,5 giây trong lúc video tiếp tục chạy; nếu không thể đọc kịp thì bỏ cue đã quá hạn. Chưa có chế độ tự pause video chờ đầy buffer.
 - **Mỗi tác vụ dùng một model:** ASR, dịch và TTS dùng đúng lựa chọn hiện tại. Lỗi không tự đổi dịch vụ hoặc chuyển sang Web Speech. Thẻ lỗi có **Thử lại / Đổi model / Xem log** ngay ở menu hoặc chức năng liên quan.
 - **Phục hồi cùng model có giới hạn:** phần việc còn thiếu dừng tự thử sau ba lỗi thực sự; cooldown và hủy chủ động không tiêu lượt thử. Hai lỗi transient liên tiếp có thể cho model nghỉ 30 giây rồi tăng dần, tối đa 5 phút; tôn trọng `Retry-After` và chỉ có một probe phục hồi. Key lỗi 401/403 bị cô lập; một key hợp lệ khác đã cấu hình cho cùng model vẫn có thể được chọn. Lỗi cấu hình/định dạng phản hồi hoặc hết lượt yêu cầu thao tác của bạn.
-- **Một trang Âm lượng:** video, TTS và ducking cùng chỗ. Ducking có mức âm lượng, thời gian giảm, giữ và khôi phục; không ghi đè âm lượng nền người dùng. Mặc định ducking tắt.
+- **Giọng đọc** có một thanh âm lượng TTS. Âm lượng video do player điều khiển. Web Speech áp dụng mức mới từ câu tiếp theo.
+- **Tốc độ và đồng bộ** mở trực tiếp từ trang chủ. **Caption** nằm trong **Cài đặt nâng cao**. Dùng nút **CC** để bật hoặc tắt nhanh.
 - **Menu mobile cuộn độc lập:** header/nút lưu luôn truy cập được, giữ vị trí cuộn khi quay lại, cập nhật theo vùng nhìn khi bàn phím hoặc hướng màn hình thay đổi.
 - **Xử lý nền tách khỏi UI:** video còn chạy thì dịch/TTS/đồng bộ tiếp tục. Khi trang ẩn, dừng cập nhật caption, giao diện và các vòng dò không cần thiết; khi video pause, giảm tần suất kiểm tra. Log dịch vụ lưu metadata trong bộ nhớ có giới hạn; chỉ render Waterfall/Log khi đang mở trang đó.
 
@@ -36,14 +37,14 @@ Web Speech đọc hết câu đang nói khi đến mốc câu tiếp theo. Nếu
 
 - **Waterfall:** nhóm job/request, phần đang chạy, thời gian hàng đợi, request, chờ polling, xử lý local và WebSocket; mở một dòng để xem chi tiết.
 - **Log:** sự kiện và lỗi chung, lọc theo loại dịch vụ, trạng thái hoặc tìm tên model/tác vụ.
-- **Độ trễ API:** p50/p95 tách POST, GET, đoạn ASR mới, tiếp tục polling và các mốc đầu tiên. Phụ đề đo từ sau xác nhận tới cue đầu tiên, tách trường hợp lấy từ cache. Audio TTS đo từ lúc yêu cầu tạo đến bản đầu tiên vào cache trong đợt đó. Lỗi được đếm riêng. Request đo từ lúc gửi đến khi nhận xong phản hồi, chưa tách upload, TTFB hoặc inference của server.
+- **Độ trễ API:** p50/p95 tách POST, GET, đoạn ASR mới, tiếp tục polling và các mốc đầu tiên. Phụ đề đo từ khi bắt đầu chuẩn bị audio tới cue đầu tiên, tách trường hợp lấy từ cache. Audio TTS đo từ lúc yêu cầu tạo đến bản đầu tiên vào cache trong đợt đó. Lỗi được đếm riêng. Request đo từ lúc gửi đến khi nhận xong phản hồi, chưa tách upload, TTFB hoặc inference của server.
 - **Xuất JSON / Chrome Trace**, vừa khung hoặc chọn khoảng thời gian, theo dõi và tạm dừng ghi.
 
 Bản xuất dùng mã model, bỏ đường dẫn và nội dung thông báo tự do. Hãy xem nguyên nhân lỗi trong tab Log trước khi xóa. Log không ghi audio, phụ đề, prompt hoặc body request/response; khóa và các tham số nhạy cảm được che. Xóa lịch sử hoặc tạm dừng ghi không hủy job, xóa cache, reset retry hoặc thay đổi việc đo hiệu năng trong phiên. Tác vụ đã chạy trước khi tạm dừng ghi vẫn có thể cập nhật trạng thái đến khi kết thúc.
 
 ## ASR API
 
-Trong **Nguồn**, chọn **ASR API**, chọn model, áp dụng nguồn rồi nhấn **Bắt đầu**. Với **DASH AAC có chỉ mục tương thích trên Bilibili**, ASR tải và giải mã từng khoảng quanh vị trí phát, hỗ trợ video dài hơn 10 phút. Tìm dòng **ASR theo timeline DASH** trong Log. Khi tua, phần đang chuẩn bị ngoài cửa sổ mới sẽ bị hủy, job đã gửi vẫn được giữ. Không cần bật thêm tùy chọn.
+Trong **Nguồn phụ đề**, chọn **ASR API**, chọn model rồi nhấn **Bắt đầu ASR**. Chọn nguồn có hiệu lực ngay. Chỉ khi bắt đầu, tiếp tục hoặc chủ động thử lại, audio mới có thể được gửi tới model đã chọn và phát sinh phí. Khi đang chạy, nhấn **Dừng ASR** để giữ tiến độ. Với **DASH AAC có chỉ mục tương thích trên Bilibili**, ASR tải và giải mã từng khoảng quanh vị trí phát, hỗ trợ video dài hơn 10 phút. Tìm dòng **ASR theo timeline DASH** trong Log. Khi tua, phần đang chuẩn bị ngoài cửa sổ mới sẽ bị hủy, job đã gửi vẫn được giữ. Không cần bật thêm tùy chọn.
 
 Nguồn trực tiếp, nguồn thiếu chỉ mục và checkpoint cũ dùng đường giải mã toàn tệp, giới hạn **10 phút / 64 MiB**. DASH cần CDN trả đúng Range và trình duyệt đọc được M4A. Chỉ mục hoặc cấu trúc fragment không hỗ trợ sẽ báo lỗi. Model async phải có cấu hình `requests.status` và `polling` đúng theo API.
 

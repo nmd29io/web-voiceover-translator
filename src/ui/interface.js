@@ -30,7 +30,6 @@
         bind();panel.mount();
         installSubtitleDiscovery();
         installBackgroundRuntime({layout,mount:panel.mount});
-        autoTimer=setTimeout(analyze,800);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

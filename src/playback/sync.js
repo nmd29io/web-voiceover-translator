@@ -2,11 +2,10 @@
     // reduce video speed only when the speech-rate ceiling is insufficient.
     const SYNC_LOOKAHEAD=6, SYNC_RECOVERY_MS=1500;
     let syncRecovery=null,syncSpeech=null,syncRelaxUntil=0;
+    let ttsVolume=1;
     try{
-        for(const key of ['video','tts']){
-            const raw=localStorage.getItem('bili-ai-'+key+'-volume');
-            if(raw!==null&&Number.isFinite(Number(raw))){if(key==='video')videoVolume=clamp(Number(raw),0,1);else ttsVolume=clamp(Number(raw),0,1);}
-        }
+        const raw=localStorage.getItem('bili-ai-tts-volume');
+        if(raw!==null&&Number.isFinite(Number(raw)))ttsVolume=clamp(Number(raw),0,1);
         const r=Number(localStorage.getItem('bili-ai-video-rate'));if(r>=.5&&r<=3)preferredRate=r;
     }catch{}
     const syncControl=(id,fallback,low,high)=>{const value=Number($?.(id)?.value);return clamp(Number.isFinite(value)?value:fallback,low,high);};
@@ -32,11 +31,10 @@
         syncRecovery=null;audioWait=0;
         syncSpeech={cue:c,startDrift:t-syncCueWindow(c).start,duration,rate,startedAt:performance.now(),pausedAt:null,pausedMs:0,rateAt:performance.now()};
     }
-    function syncPauseSpeech(){if(syncSpeech&&syncSpeech.pausedAt===null)syncSpeech.pausedAt=performance.now();restoreVideoRate();restoreDucking();}
+    function syncPauseSpeech(){if(syncSpeech&&syncSpeech.pausedAt===null)syncSpeech.pausedAt=performance.now();restoreVideoRate();}
     function syncResumeSpeech(){
         if(syncRecovery)syncRecovery.startedAt=performance.now();
         if(syncSpeech&&syncSpeech.pausedAt!==null){const elapsed=performance.now()-syncSpeech.pausedAt;syncSpeech.pausedMs+=elapsed;if(utterance&&speechDeadline)speechDeadline+=elapsed;syncSpeech.pausedAt=null;}
-        if(active)beginSpeechDucking();
     }
     function syncRemainingSpeech(){
         if(audioPlayer&&Number.isFinite(audioPlayer.duration))return Math.max(0,audioPlayer.duration-audioPlayer.currentTime);
@@ -53,7 +51,7 @@
             if(Math.abs(target-current)>.025)audioPlayer.playbackRate=clamp(current+clamp((target-current)*(1-Math.exp(-elapsed/.35)),-.8*elapsed,.8*elapsed),minRate(),maxRate());
         }
     }
-    function syncFinishSpeech(){syncSpeech=null;syncRecovery=null;audioWait=0;syncRelaxUntil=performance.now()+350;finishSpeechDucking();}
+    function syncFinishSpeech(){syncSpeech=null;syncRecovery=null;audioWait=0;syncRelaxUntil=performance.now()+350;}
     function syncIdle(t){
         if(!video||!speedHold||performance.now()<syncRelaxUntil)return;
         const next=sentences[cursor];
@@ -67,5 +65,5 @@
         return audioWait<SYNC_RECOVERY_MS&&t<syncCueWindow(c).deadline-.05;
     }
     function syncClearRecovery(){syncRecovery=null;audioWait=0;}
-    function resetSyncPlayback(){syncSpeech=null;syncClearRecovery();syncRelaxUntil=0;restoreVideoRate();restoreDucking();hold=null;}
+    function resetSyncPlayback(){syncSpeech=null;syncClearRecovery();syncRelaxUntil=0;restoreVideoRate();hold=null;}
     function onSyncSettingsChange(){syncClearRecovery();nextAudio=0;syncRateTick=0;wake();}

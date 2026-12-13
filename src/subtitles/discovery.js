@@ -3,12 +3,18 @@
     function applySubtitleSource(mode){
         if(!['soft','api','asr'].includes(mode))return;
         subtitleSourceMode=mode;try{localStorage.setItem('wv-subtitle-source',mode);}catch{}
-        reset();scheduleSubtitleDiscovery(0);
+        const info=mediaInfo?.key===videoKey()?mediaInfo:null;
+        reset();subtitleRetry=0;
+        if(info)mediaInfo=info;
+        scheduleSubtitleDiscovery(0);
     }
     async function analyze(options={}) {
         if(busy||subtitleLoadToken)return false;
         const automatic=options?.automatic===true, key=videoKey();
-        if(mediaInfo?.key!==key)reset();
+        if(mediaInfo?.key!==key){
+            if(subtitleSourceMode==='asr'&&typeof asrJob!=='undefined'&&asrJob?.key===key)return false;
+            reset();
+        }
         busy=true;$('load').disabled=true;const run=++analysisSequence,token=generation;
         const valid=()=>run===analysisSequence&&token===generation&&key===videoKey();
         try{
@@ -60,7 +66,7 @@
             if(key!==videoKey())return;
             const queued=subtitleScanQueued;
             if(found){subtitleRetry=0;}
-            else if(!queued&&!verified&&subtitleRetry<subtitleRetryDelays.length){scheduleSubtitleDiscovery(subtitleRetryDelays[subtitleRetry++]);}
+            else if(subtitleSourceMode==='soft'&&!queued&&!verified&&subtitleRetry<subtitleRetryDelays.length){scheduleSubtitleDiscovery(subtitleRetryDelays[subtitleRetry++]);}
             if(queued)scheduleSubtitleDiscovery();
         },delay);
     }
@@ -68,17 +74,17 @@
         if(!subtitleDiscoveryStarted||subtitleDiscoveryPaused)return;
         const key=videoKey();
         if(key!==subtitleDiscoveryKey){subtitleDiscoveryKey=key;subtitleRetry=0;scheduleSubtitleDiscovery(300);}
-        siteAdapter.poll?.();updateStatusByCapture();syncNativeCaptions();
+        if(subtitleSourceMode==='soft')siteAdapter.poll?.();updateStatusByCapture();syncNativeCaptions();
     }
     function onSubtitleVideoChanged(){
         restoreNativeCaptions();
         if(!subtitleDiscoveryStarted)return;
-        subtitleDiscoveryKey=videoKey();subtitleRetry=0;siteAdapter.poll?.();scheduleSubtitleDiscovery(250);
+        subtitleDiscoveryKey=videoKey();subtitleRetry=0;if(subtitleSourceMode==='soft')siteAdapter.poll?.();scheduleSubtitleDiscovery(250);
     }
     function installSubtitleDiscovery(){
         if(subtitleDiscoveryStarted)return;
         subtitleDiscoveryStarted=true;subtitleDiscoveryKey=videoKey();
-        siteAdapter.subscribe?.(()=>scheduleSubtitleDiscovery());
+        siteAdapter.subscribe?.(()=>{if(subtitleSourceMode==='soft')scheduleSubtitleDiscovery();});
         window.addEventListener('pagehide',restoreNativeCaptions);
         scheduleSubtitleDiscovery(200);
     }

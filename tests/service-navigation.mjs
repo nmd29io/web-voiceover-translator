@@ -43,3 +43,17 @@ test('ASR tester exposes audio URL/file, raw response and status without running
     assert.ok(manager.includes('{rawResponse:true}'));
     assert.ok(manager.includes("rawResponse:kind==='status'"));
 });
+test('source actions follow model selection, running state and completion',()=>{
+    const ids=['subtitleApiSelect','subtitleApiLabel','asrMain','asrMainLabel','asrActions','sourceGroup','asrConfig','aheadLabel','parallelLabel','vadLabel','vadNote','asrBufferStatus','sourceSummary','asrStart','asrCancel','sendNote','asrStatus','tracks','load','status','sourceLanguage'];
+    const nodes=Object.fromEntries(ids.map(id=>[id,{}]));
+    const ctx=vm.createContext({...nodes,$:id=>nodes[id],label:id=>nodes[id],subtitleSourceMode:'soft',tracks:[],segments:[],asrJob:null,videoKey:()=> 'video',asrTrackFor:()=>null,asrLastStatus:'Chưa bắt đầu'});
+    vm.runInContext(layout.slice(layout.indexOf('function sourceFields()'),layout.indexOf('sourceMode.onchange=')),ctx);
+    ctx.sourceFields();assert.equal(nodes.asrActions.hidden,true);assert.equal(nodes.load.hidden,false);
+    ctx.subtitleSourceMode='api';ctx.sourceFields();assert.equal(nodes.subtitleApiLabel.hidden,false);assert.equal(nodes.load.hidden,true);
+    ctx.subtitleSourceMode='asr';nodes.asrMain.selectedOptions=[];ctx.sourceFields();assert.ok(nodes.asrStart.hidden);
+    nodes.asrMain.value='echo';nodes.asrMain.selectedOptions=[{textContent:'Echo'}];ctx.sourceFields();
+    assert.equal(nodes.asrStart.hidden,false);assert.match(nodes.sendNote.textContent,/Echo/);assert.equal(nodes.asrCancel.hidden,true);
+    ctx.asrJob={controller:{signal:{aborted:false}}};ctx.sourceFields();assert.ok(nodes.asrStart.hidden);assert.equal(nodes.asrCancel.hidden,false);
+    ctx.asrJob=null;ctx.asrTrackFor=()=>({done:[0]});ctx.sourceFields();assert.match(nodes.asrStart.textContent,/Tiếp tục/);
+    ctx.asrTrackFor=()=>({complete:true});ctx.sourceFields();assert.ok(nodes.asrStart.hidden&&nodes.asrCancel.hidden);
+});

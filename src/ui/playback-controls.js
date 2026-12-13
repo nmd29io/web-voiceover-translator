@@ -1,6 +1,11 @@
-    function renderVolumes(){
-        if(!$||!$('videoVolume')||(typeof uiPageVisible==='function'&&!uiPageVisible('volume')))return;
-        const v=$('videoVolume'),t=$('ttsVolume');v.disabled=!video;v.value=String(Math.round((duckState?.video===video?duckState.base:videoVolume??video?.volume??1)*100));t.value=String(Math.round(ttsVolume*100));$('videoVolumeOut').textContent=v.value+'%';$('ttsVolumeOut').textContent=t.value+'%';
+    function installTtsVolume(){
+        const input=$('ttsVolume'),out=$('ttsVolumeOut');
+        input.value=String(Math.round(ttsVolume*100));out.textContent=input.value+'%';
+        input.oninput=()=>{
+            ttsVolume=clamp(Number(input.value)/100,0,1);out.textContent=input.value+'%';
+            if(audioPlayer)audioPlayer.volume=ttsVolume;
+            try{localStorage.setItem('bili-ai-tts-volume',String(ttsVolume));}catch{}
+        };
     }
     function formatVideoTime(t){if(!Number.isFinite(t)||t<0)return '--:--';const n=Math.floor(t);return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');}
     function renderVideoControls(){

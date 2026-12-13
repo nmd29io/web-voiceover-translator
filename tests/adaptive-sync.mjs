@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const sources=Object.fromEntries(await Promise.all(['translation/text','playback/timeline','playback/speed','playback/ducking','playback/sync','ui/playback-controls','tts/cache','tts/player','ui/diagnostics','core/scheduler','subtitles/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
+const sources=Object.fromEntries(await Promise.all(['translation/text','playback/timeline','playback/speed','playback/sync','ui/playback-controls','tts/cache','tts/player','ui/diagnostics','core/scheduler','subtitles/cues'].map(async p=>[p,await readFile(new URL('../src/'+p+'.js',import.meta.url),'utf8')])));
 function harness({scheduler=false,cues=false}={}){
   let now=1000,nextTimer=1,ctx,volume=0.5,rate=1;
   const timers=new Map(),saved=new Map(),ui={};
   const element=(value='',checked=false)=>({value:String(value),checked,textContent:'',style:{},disabled:false,options:[],setAttribute(){}});
-  for(const [id,value] of Object.entries({minRate:.9,rate:1.5,videoFloor:80,syncOffset:0,duckLevel:20,duckAttack:100,duckHold:300,duckRelease:250,videoVolume:50,ttsVolume:100,subMode:'both',engine:'api',edgeVoice:'',voices:''}))ui[id]=element(value);
-  for(const id of ['translate','duckEnabled','speechFallback','showMusic','subVisible','skipMusic','mergeCue'])ui[id]=element('',id==='showMusic'||id==='subVisible');
-  for(const id of ['videoVolumeOut','ttsVolumeOut','sync','audioStats','debug','bufferDetail','translationStatus','voiceStatus'])ui[id]=element();
+  for(const [id,value] of Object.entries({minRate:.9,rate:1.5,videoFloor:80,syncOffset:0,ttsVolume:100,subMode:'both',engine:'api',edgeVoice:'',voices:''}))ui[id]=element(value);
+  for(const id of ['translate','speechFallback','showMusic','subVisible','skipMusic','mergeCue'])ui[id]=element('',id==='showMusic'||id==='subVisible');
+  for(const id of ['ttsVolumeOut','sync','audioStats','debug','bufferDetail','translationStatus','voiceStatus'])ui[id]=element();
   const stats={play:0,pause:0,tts:0,cancel:0,wakes:0,translated:0,requests:0};
   const schedule=(fn,delay=0)=>{const id=nextTimer++;timers.set(id,{at:now+delay,fn});return id;};
-  const v={currentTime:0,duration:120,paused:false,seeking:false,ended:false,play(){stats.play++;this.paused=false;return Promise.resolve();},pause(){stats.pause++;this.paused=true;},get playbackRate(){return rate;},set playbackRate(value){rate=value;schedule(()=>run('onVideoRateChange()'),0);},get volume(){return volume;},set volume(value){volume=value;schedule(()=>run('onVideoVolumeChange()'),0);}};
+  const v={currentTime:0,duration:120,paused:false,seeking:false,ended:false,play(){stats.play++;this.paused=false;return Promise.resolve();},pause(){stats.pause++;this.paused=true;},get playbackRate(){return rate;},set playbackRate(value){rate=value;schedule(()=>run('onVideoRateChange()'),0);},get volume(){return volume;},set volume(value){volume=value;}};
   class FakeAudio{
     constructor(){this.duration=4;this.currentTime=0;this.readyState=3;this.paused=true;this.playbackRate=1;}
     play(){this.paused=false;return Promise.resolve();}pause(){this.paused=true;}removeAttribute(){}load(){}
@@ -22,7 +22,7 @@ function harness({scheduler=false,cues=false}={}){
   const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
   ctx=vm.createContext({console,Map,Set,WeakMap,Number,Math,JSON,Array,String,Error,Blob,AbortController,Audio:FakeAudio,AudioContext:class{},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},setTimeout:schedule,clearTimeout:id=>timers.delete(id),performance:{now:()=>now},Date:{now:()=>now},localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,String(v))},$:id=>ui[id],video:v,mediaInfo:{key:'fixture'},videoKey:()=> 'fixture',sentences:[],segments:[],cursor:0,active:null,hold:null,utterance:null,buffering:false,enabled:true,verified:{key:'fixture'},generation:1,voices:[],speedByVoice:new Map(),clamp,ttsVolume:1,minRate:()=>Number(ui.minRate.value),maxRate:()=>Number(ui.rate.value),currentTts:()=>({id:'api',name:'Fixture API',revision:'1',limits:{}}),ttsPrimary:()=>({id:'api',name:'Fixture API',type:'http',revision:'1',limits:{}}),ttsFallback:()=>ui.speechFallback.checked?{id:'system',name:'Web Speech',type:'speech'}:null,ttsIsAudio:p=>!!p&&p.type!=='speech',ttsSystemVoice:()=>undefined,ttsVoiceId:()=>'',voiceLanguage:()=> 'en',translationNeeded:()=>ui.translate.checked,translationIdleLabel:()=> 'Dịch thuật đang tắt',edgeVoiceCatalog:{},bufferConfig:{audioParallel:2,audioMB:64,batchMax:15},cacheLimit:()=>64*1048576,translations:new Map(),translationKey:c=>c.text,pending:new Map(),spokenKeys:new Set(),ramHits:0,serviceRedact:x=>x,nextAudio:0,nextCaption:0,nextTranslation:0,nextMetrics:0,speechDeadline:0,completed:0,skippedLate:0,errors:0,synth,pageWindow:{SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}},units:text=>text.length,systemSpeechAvailable:()=>true,speechEngineLabel:()=> 'Web Speech',wake:()=>stats.wakes++,syncNativeCaptions(){},restoreNativeCaptions(){},overlay:element(),isMusicCue:()=>false,prefetch(){},cueStart:t=>{const i=ctx.sentences.findIndex(c=>c.end>t);return i<0?ctx.sentences.length:i;},bufferCapacity:()=>60,sharedEnd:start=>Math.min(ctx.sentences.length,start+60),bufferCues:0,batchRequests:0,singleRequests:0,batchFallbacks:0,translationError:'',translate:()=>stats.translated++,invalidateTranslation(){},reposition(){},status(){}});
   const run=code=>vm.runInContext(code,ctx);
-  run(sources['translation/text']);run(sources['playback/timeline']);run(sources['playback/speed']);run(sources['playback/ducking']);run(sources['playback/sync']);run(sources['ui/playback-controls']);run(sources['tts/cache']);run(sources['tts/player']);run(sources['ui/diagnostics']);
+  run(sources['translation/text']);run(sources['playback/timeline']);run(sources['playback/speed']);run(sources['playback/sync']);run(sources['ui/playback-controls']);run(sources['tts/cache']);run(sources['tts/player']);run(sources['ui/diagnostics']);
   ctx.stop=()=>run('speechDeadline=0;clearAudioPlayer();utterance=null;active=null;synth.cancel();resetSyncPlayback()');
   if(cues)run(sources['subtitles/cues']);
   if(scheduler){run(sources['core/scheduler']);run('requestAudio=()=>{}');}
@@ -69,24 +69,18 @@ test('internal playback-rate events do not recursively wake the scheduler',()=>{
   h.v.playbackRate=1.25;h.advance(0);assert.equal(h.stats.wakes,1,'a real player speed change still wakes the engine');
 });
 
-test('ducking uses baseline times level; internal fades never persist a reduced volume',()=>{
-  const h=harness();h.ui.duckEnabled.checked=true;h.run('beginSpeechDucking()');h.advance(120);
-  assert.ok(Math.abs(h.v.volume-.1)<1e-9);assert.equal(h.saved.has('bili-ai-video-volume'),false);
-  h.run('setVideoBaselineVolume(.8)');h.advance(0);assert.ok(Math.abs(h.v.volume-.16)<1e-9);assert.equal(h.saved.get('bili-ai-video-volume'),'0.8');
-  h.run('restoreDucking()');h.advance(0);assert.equal(h.v.volume,.8);assert.equal(h.saved.get('bili-ai-video-volume'),'0.8');
+test('narration respects native volume even if a legacy video volume was saved',()=>{
+  const h=harness({scheduler:true});h.saved.set('bili-ai-video-volume','0.1');
+  h.setCues([{start:0,end:3,text:'Hello'}]);h.cache(0,2);h.run('tick()');
+  assert.equal(h.v.volume,.5);h.v.volume=.72;h.advance(500);h.run('audioPlayer.onended();tick()');
+  assert.equal(h.v.volume,.72);assert.equal(h.saved.get('bili-ai-video-volume'),'0.1');
 });
 
-test('close utterances cancel duck release and a user volume change survives stop',()=>{
-  const h=harness();h.ui.duckEnabled.checked=true;h.run('beginSpeechDucking()');h.advance(120);h.run('finishSpeechDucking()');h.advance(200);assert.equal(h.v.volume,.1);
-  h.run('beginSpeechDucking()');h.advance(150);assert.equal(h.v.volume,.1,'new speech cancels the old hold timeout');
-  h.v.volume=.7;h.advance(0);assert.ok(Math.abs(h.v.volume-.14)<1e-9);assert.equal(h.saved.get('bili-ai-video-volume'),'0.7');
-  h.run('resetSyncPlayback()');h.advance(1000);assert.equal(h.v.volume,.7);assert.equal(h.timers.size,0);
-});
-
-test('ducking hold and release complete at configured delays, including a zero attack',()=>{
-  const h=harness();h.ui.duckEnabled.checked=true;h.ui.duckAttack.value='0';h.run('beginSpeechDucking()');h.advance(0);assert.equal(h.v.volume,.1);
-  h.run('finishSpeechDucking()');h.advance(299);assert.equal(h.v.volume,.1);h.advance(120);assert.ok(h.v.volume>.1&&h.v.volume<.5);
-  h.advance(300);assert.equal(h.v.volume,.5);assert.equal(h.timers.size,0);
+test('TTS volume slider updates current narration and persists independently of player volume',()=>{
+  const h=harness({scheduler:true});h.setCues([{start:0,end:3,text:'Hello'}]);h.cache(0,2);
+  h.run('installTtsVolume();tick()');h.ui.ttsVolume.value='35';h.ui.ttsVolume.oninput();
+  assert.equal(h.run('audioPlayer.volume'),.35);assert.equal(h.ui.ttsVolumeOut.textContent,'35%');
+  assert.equal(h.saved.get('bili-ai-tts-volume'),'0.35');assert.equal(h.v.volume,.5);
 });
 
 test('bounded missing translation recovery never pauses or automatically resumes the video',()=>{
@@ -105,9 +99,9 @@ test('late cached audio may use the silent gap but cannot overlap or replay the 
 });
 
 test('pause/buffering restore volume and preserve one utterance for resume; seek clears it',()=>{
-  const h=harness({scheduler:true,cues:true});h.ui.duckEnabled.checked=true;h.setCues([{start:0,end:4,text:'A'},{start:4,end:8,text:'B'}]);h.cache(0,3);h.run('tick()');h.advance(120);assert.equal(h.v.volume,.1);
+  const h=harness({scheduler:true,cues:true});h.setCues([{start:0,end:4,text:'A'},{start:4,end:8,text:'B'}]);h.cache(0,3);h.run('tick()');h.advance(120);assert.equal(h.v.volume,.5);
   h.v.paused=true;h.run('events.pause()');h.advance(0);assert.equal(h.v.volume,.5);assert.equal(h.run('audioPlayer.paused'),true);assert.equal(h.ctx.cursor,1);
-  h.advance(2000);h.v.paused=false;h.run('events.playing()');h.advance(120);assert.equal(h.v.volume,.1);assert.equal(h.ctx.cursor,1);
+  h.advance(2000);h.v.paused=false;h.run('events.playing()');h.advance(120);assert.equal(h.v.volume,.5);assert.equal(h.ctx.cursor,1);
   h.v.currentTime=4.5;h.run('events.seeking()');h.advance(0);assert.equal(h.ctx.active,null);assert.equal(h.v.volume,.5);assert.equal(h.ctx.cursor,1);
   assert.equal(h.stats.play,0,'only audio playback resumes; scheduler never starts the video');
 });

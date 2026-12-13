@@ -2,7 +2,7 @@
         const select=$('wvSubtitleProvider');if(!select)return;
         let selected=select.value;if(!select.options.length)try{selected=localStorage.getItem('wv-subtitle-api')||'';}catch{}
         const models=serviceProviders('subtitle').filter(p=>p.requests?.subtitle);
-        select.replaceChildren(new Option('Không dùng',''),...models.map(p=>new Option(p.displayName,p.id)));
+        select.replaceChildren(new Option('Chưa chọn',''),...models.map(p=>new Option(p.displayName,p.id)));
         select.value=models.some(p=>p.id===selected)?selected:'';
         if(selected!==select.value||(!change||change.changed.has(selected))&&(subtitleApiCache||subtitleApiController)){cancelSubtitleApi();if(typeof subtitleSourceMode!=='undefined'&&subtitleSourceMode==='api'&&typeof applySubtitleSource==='function')applySubtitleSource('api');}
     }

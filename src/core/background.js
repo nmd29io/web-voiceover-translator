@@ -42,7 +42,7 @@
         if(key!==route){
             route=key;reset();siteAdapter.resetCapture(key);updateStatusByCapture();
             status('Video đã đổi; đang xác minh phụ đề…');
-            clearTimeout(autoTimer);autoTimer=setTimeout(()=>{if(!runtimeSuspended&&videoKey()===key)analyze({automatic:true});},300);
+            scheduleSubtitleDiscovery(300);
             runtimeNextBind=runtimeNextDiscovery=0;
         }
         if(!video||!video.isConnected||now>=runtimeNextBind){
@@ -59,7 +59,7 @@
         if(visible){
             if(now>=runtimeNextLayout){runtimeNextLayout=now+1000;runtimeUI?.mount?.();}
             if(uiVisible()&&now>=runtimeNextRender){
-                runtimeNextRender=now+500;renderVolumes();renderVideoControls();runtimeUI.layout.refresh();renderMetrics();
+                runtimeNextRender=now+500;renderVideoControls();runtimeUI.layout.refresh();renderMetrics();
             }
         }
         }catch(e){
@@ -71,7 +71,7 @@
         runtimeSuspended=true;runtimeWasFrozen=true;
         runtimeResumePoint={key:videoKey(),items:sentences,cursor,time:video?.currentTime||0};
         if(runtimeTimer!==null)clearTimeout(runtimeTimer);runtimeTimer=null;runtimeTimerAt=0;
-        clearTimeout(autoTimer);if(typeof cancelAsr==='function')cancelAsr();pauseSubtitleDiscovery();suspendCaptionPresentation();
+        if(typeof cancelAsr==='function')cancelAsr();pauseSubtitleDiscovery();suspendCaptionPresentation();
         if(typeof stopVoicePreviews==='function')stopVoicePreviews();
         if(typeof $==='function')$('wvServiceManager')?.stopTests?.();
         // Successful translation/audio cache entries survive a browser freeze/BFCache.
@@ -117,7 +117,7 @@
         window.addEventListener('pageshow',resumeRuntime);
         root.addEventListener('wv-ui-change',()=>{
             runtimeNextLayout=runtimeNextRender=nextMetrics=0;
-            if(uiVisible()){renderVolumes();renderVideoControls();updateStatusByCapture();}
+            if(uiVisible()){renderVideoControls();updateStatusByCapture();}
             scheduleRuntime(0);
         });
         scheduleRuntime(0);

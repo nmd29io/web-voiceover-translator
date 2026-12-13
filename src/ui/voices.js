@@ -25,6 +25,7 @@
         let testCtrl=null,testAudio=null,testUrl=null;
         function stopTest(){stopSystemVoicePreview();testCtrl?.abort();testCtrl=null;if(testAudio){testAudio.onended=testAudio.onerror=null;testAudio.pause();testAudio.removeAttribute('src');testAudio.load();testAudio=null;}if(testUrl){URL.revokeObjectURL(testUrl);testUrl=null;}voiceTest.disabled=false;if(typeof stopButton!=='undefined')stopButton.hidden=true;}
         voicePreviewStopper=stopTest;
+        $('ttsVolume').addEventListener('input',()=>{if(testAudio)testAudio.volume=ttsVolume;});
         const stopButton=make('button','Dừng nghe thử');voiceTest.after(stopButton);stopButton.hidden=true;stopButton.onclick=stopTest;
         function options(initial=false){let selected=engine.value;
             if(initial)try{selected=localStorage.getItem('bili-ai-engine')||selected;}catch{}
