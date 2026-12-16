@@ -90,3 +90,16 @@ test('preview synthesis errors do not disable the narration model',()=>{
     app.spoken[0].onerror({error:'synthesis-failed'});
     assert.match(app.nodes.voiceStatus.textContent,/synthesis-failed/);
 });
+
+test('system voice follows the selected URI and never reuses an unavailable voice',()=>{
+    const app=previewHarness();
+    const select=voice=>app.ctx.ttsSystemVoice({type:'speech',voice});
+    assert.equal(select('').voiceURI,'fixture-voice');
+    app.nodes.voices.value='other';
+    assert.equal(select(''),undefined);
+    assert.equal(select('fixture-voice').name,'Fixture voice');
+    assert.equal(select('default'),undefined);
+    app.ctx.synth.getVoices=()=>[{voiceURI:'other',name:'Other'}];
+    assert.equal(select('').name,'Other');
+    assert.equal(select('fixture-voice'),undefined);
+});

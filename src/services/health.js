@@ -1,7 +1,7 @@
     const serviceKeyCursor=new Map();
     // Health belongs to a model/configuration and its credentials, not to a cue.
     // Transient outages share a model circuit so rotating keys cannot multiply retries.
-    const serviceHealth=new Map(),serviceProblems=new Map();let serviceHealthVersion=0;
+    const serviceHealth=new Map(),serviceProblems=new Map();
     function serviceErrorKind(error,p){
         if(error?.name==='AbortError'||error?.code==='ABORT_ERR')return 'abort';
         if(error?.retryable===false||error?.permanent===true)return 'permanent';
@@ -50,11 +50,10 @@
         return {...state,retryAfterMs,label};
     }
     function serviceProviderStatus(p){return p?(p.name||p.modelName||p.model||p.id)+' · '+serviceHealthStatus(p).label:'Chưa chọn dịch vụ';}
-    function serviceHealthEpoch(){return serviceHealthVersion;}
     function resetServiceHealth(providerOrId){
         const id=typeof providerOrId==='string'?providerOrId:providerOrId?.id;
         for(const [key,entry] of serviceHealth)if(!id||entry.providerId===id||String(entry.providerId).startsWith(id+'::')){entry.version++;entry.probe=false;serviceHealth.delete(key);}
-        for(const [key,problem] of serviceProblems)if(!id||problem.providerId===id||String(problem.providerId).startsWith(id+'::'))serviceProblems.delete(key);serviceHealthVersion++;
+        for(const [key,problem] of serviceProblems)if(!id||problem.providerId===id||String(problem.providerId).startsWith(id+'::'))serviceProblems.delete(key);
     }
     function serviceUnavailableError(p){const health=serviceHealthStatus(p),error=Error(serviceProviderStatus(p));error.name='ServiceUnavailableError';error.code='SERVICE_COOLDOWN';error.retryAt=health.retryAt;error.retryAfterMs=health.retryAfterMs;error.blocked=health.blocked;error.requestSent=false;return error;}
     function serviceHealthTake(p){
