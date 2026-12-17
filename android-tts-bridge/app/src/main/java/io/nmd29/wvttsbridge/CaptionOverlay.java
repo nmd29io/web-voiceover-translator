@@ -17,7 +17,7 @@ final class CaptionOverlay implements Playback.Captions, SharedPreferences.OnSha
     private final LinearLayout box;
     private final TextView top,center,bottom;
     private final WindowManager.LayoutParams params;
-    private volatile String[] current={"","","",""};
+    private volatile String[] current={"","","","","false"};
     private volatile boolean closed;
     private final Runnable update=this::draw;
     private int dp(int value){return Math.round(value*context.getResources().getDisplayMetrics().density);}
@@ -46,9 +46,9 @@ final class CaptionOverlay implements Playback.Captions, SharedPreferences.OnSha
     private void set(TextView view,String text){
         view.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);view.setText(text);
     }
-    public void show(String prev,String line,String original,String next){
+    public void show(String prev,String line,String original,String next,boolean inCue){
         if(closed)return;
-        String[] frame={prev,line,original,next};
+        String[] frame={prev,line,original,next,Boolean.toString(inCue)};
         if(Arrays.equals(current,frame))return;
         current=frame;
         main.removeCallbacks(update);main.post(update);
@@ -59,7 +59,7 @@ final class CaptionOverlay implements Playback.Captions, SharedPreferences.OnSha
     private void draw(){
         int mode=prefs.getInt("captions",0);
         String[] frame=current;
-        if(closed||mode==0||frame[1].isEmpty()||!android.provider.Settings.canDrawOverlays(context)){
+        if(closed||mode==0||mode!=3&&!Boolean.parseBoolean(frame[4])||frame[1].isEmpty()||!android.provider.Settings.canDrawOverlays(context)){
             remove();return;
         }
         set(top,mode==3?frame[0]:"");

@@ -8,12 +8,13 @@ import org.json.*;
 /** One active track. Only the render worker can block on network or TTS. */
 final class Playback {
     interface Renderer { byte[] render(String source,JSONArray lines,java.util.function.Consumer<String> translated)throws Exception; }
-    interface Captions { void show(String previous,String current,String original,String next); }
+    interface Captions { void show(String previous,String current,String original,String next,boolean inCue); }
     private final Captions captions;
+    private final java.util.function.Consumer<String> log;
     private double[] cueEnds;
     private String[] translated;
     private boolean visible;
-    private void hide(){captions.show("","","","");}
+    private void hide(){captions.show("","","","",false);}
     private String line(int i){
         if(i<0||i>=lines.length)return "";
         return translated[i]==null?lines[i]:translated[i];
@@ -24,12 +25,10 @@ final class Playback {
         int i=Arrays.binarySearch(starts,t);
         if(i<0)i=-i-2;
         while(i+1<starts.length&&starts[i+1]<=t)i++;
-        if(i<0||t>=cueEnds[i]){
-            hide();
-            return i+1<starts.length?starts[i+1]:Double.POSITIVE_INFINITY;
-        }
-        captions.show(line(i-1),line(i),lines[i],line(i+1));
-        return Math.min(cueEnds[i],ends[i]);
+        int row=Math.max(0,i);
+        boolean inCue=playing&&i>=0&&t<cueEnds[i];
+        captions.show(line(row-1),line(row),lines[row],line(row+1),inCue);
+        return inCue?Math.min(cueEnds[i],ends[i]):i+1<starts.length?starts[i+1]:Double.POSITIVE_INFINITY;
     }
     interface Output {
         void play(byte[] data,double secondsLeft,double rate)throws Exception;
@@ -50,12 +49,15 @@ final class Playback {
     private double base,rate;
     private long stamp,seq,started;
     private int index,active=-1,building=-1,epoch,bytes;
-    private boolean playing,busy,closed;
+    private boolean playing,busy,closed,prepareAllowed;
     private double average;
     private static final long LEASE=6500;
 
     Playback(Renderer renderer,Output output,LongSupplier clock,Captions captions){
-        this.captions=captions;
+        this(renderer,output,clock,captions,msg->{});
+    }
+    Playback(Renderer renderer,Output output,LongSupplier clock,Captions captions,java.util.function.Consumer<String> log){
+        this.captions=captions;this.log=log;
         this.renderer=renderer;this.output=output;this.clock=clock;
     }
 
@@ -75,10 +77,11 @@ final class Playback {
         reset();cueEnds=b.clone();translated=new String[n];
         for(int i=1;i<n;i++)b[i-1]=a[i];
         source=language;lines=text;starts=a;ends=b;seq=-1;index=0;playing=false;
+        log.accept("Track · "+language+" · "+n+" cue");
         return id=UUID.randomUUID().toString();
     }
     private void reset(){
-        hide();epoch++;audio.clear();bytes=0;active=-1;error=null;building=-1;
+        hide();prepareAllowed=false;epoch++;audio.clear();bytes=0;active=-1;error=null;building=-1;
         if(alarm!=null)alarm.cancel(false);
         output.stop();
     }
@@ -88,20 +91,22 @@ final class Playback {
         long number=state.getLong("seq");
         JSONObject reply=new JSONObject();
         if(number<=seq)return reply;
-        if(state.optBoolean("close")){reset();id=null;lines=translated=null;starts=ends=cueEnds=null;return reply;}
+        if(state.optBoolean("close")){log.accept("Đóng video");reset();id=null;lines=translated=null;starts=ends=cueEnds=null;return reply;}
         double t=state.getDouble("time"),speed=state.getDouble("rate");
         boolean run=state.getBoolean("playing");
         if(!Double.isFinite(t)||t<0||!Double.isFinite(speed)||speed<=0||speed>16)
             throw new IllegalArgumentException("Invalid playback");
         long now=clock.getAsLong();
-        if(seq<0||state.optBoolean("seek")||Math.abs(t-time(now))>.65){
+        boolean resetPosition=seq<0||state.optBoolean("seek")||Math.abs(t-time(now))>.65;
+        if(resetPosition){
             reset();index=0;
             while(index<ends.length&&ends[index]<=t)index++;
         }
         boolean adjust=run&&(!playing||speed!=rate);
         visible=state.optBoolean("visible",false);
-        if(!run)hide();
-        seq=number;base=t;stamp=now;rate=speed;playing=run;
+        if(resetPosition||run!=playing||speed!=rate)
+            log.accept(String.format(Locale.ROOT,"Sync · %.2fs · %s · %.2fx",t,run?"Play":"Pause",speed));
+        seq=number;base=t;stamp=now;rate=speed;playing=run;prepareAllowed=true;
         if(!run&&active>=0)output.pause();
         if(adjust&&active>=0&&ends[active]>t)output.resume((ends[active]-t)/rate,rate);
         tick();
@@ -114,20 +119,22 @@ final class Playback {
     }
     synchronized void tick(){
         if(alarm!=null)alarm.cancel(false);
-        if(closed||id==null||!playing)return;
+        if(closed||id==null||!prepareAllowed||seq<0)return;
         long now=clock.getAsLong(),lease=LEASE-(now-stamp);
-        if(lease<=0){base=time(stamp+LEASE);playing=false;hide();output.pause();return;}
+        if(lease<=0){if(playing)base=time(stamp+LEASE);playing=false;prepareAllowed=false;hide();output.pause();log.accept("Mất đồng bộ · tạm dừng");return;}
         double t=time(now);
         double boundary=caption(t);
+        if(playing){
         if(active>=0&&ends[active]<=t){output.stop();active=-1;}
         while(index<lines.length&&ends[index]<=t)discard(index++);
         while(index<lines.length&&starts[index]<=t&&audio.containsKey(index)){
             byte[] data=discard(index);
             if(data.length>0){
-                try{output.play(data,(ends[index]-t)/rate,rate);active=index;}
-                catch(Exception e){error="Audio playback failed";output.stop();}
+                try{output.play(data,(ends[index]-t)/rate,rate);active=index;log.accept("Phát cue "+(index+1));}
+                catch(Exception e){error="Audio playback failed";log.accept(error);output.stop();}
             }
             index++;
+        }
         }
         int i=index;
         while(i<lines.length&&audio.containsKey(i))i++;
@@ -137,6 +144,7 @@ final class Playback {
             final int at=i,version=epoch;
             String lang=source;
             building=i;started=now;busy=true;
+            log.accept("Chuẩn bị cue "+(i+1)+" / "+lines.length);
             worker.execute(()->{
                 byte[] result=null;String failure=null;
                 try{result=renderer.render(lang,items,text->{
@@ -144,24 +152,26 @@ final class Playback {
                         if(version!=epoch)return;
                         translated[at]=text;
                         long updated=clock.getAsLong();
-                        if(playing&&updated-stamp<LEASE)caption(time(updated));
+                        if(prepareAllowed&&(!playing||updated-stamp<LEASE))caption(time(updated));
                     }
                 });}
                 catch(Exception e){failure=e.getMessage();}
                 synchronized(Playback.this){
                     busy=false;building=-1;
                     if(version==epoch&&at>=index){
-                        if(result==null){error=failure==null?"TTS failed":failure;result=new byte[0];}
+                        if(result==null){error=failure==null?"TTS failed":failure;log.accept("Lỗi cue "+(at+1)+" · "+error);result=new byte[0];}
                         else{
                             long elapsed=clock.getAsLong()-started;
                             average=average==0?elapsed:.8*average+.2*elapsed;
                         }
                         audio.put(at,result);bytes+=result.length;
+                        if(result.length>0)log.accept("Ready "+(at+1)+" · "+(clock.getAsLong()-started)+" ms · buffer "+audio.values().stream().filter(a->a.length>0).count()+" cue");
                     }
                     tick();
                 }
             });
         }
+        if(!playing){alarm=timer.schedule(this::tick,lease,TimeUnit.MILLISECONDS);return;}
         double next=active>=0?Math.min(boundary,ends[active]):boundary;
         if(index<lines.length)next=Math.min(next,starts[index]>t?starts[index]:ends[index]);
         if(i<lines.length&&starts[i]>t+15)next=Math.min(next,starts[i]-15);

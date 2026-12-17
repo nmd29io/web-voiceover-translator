@@ -84,3 +84,5 @@ Các test trong tests dùng Node và fixture mô phỏng. Khi sửa module dùng
 [Softsub](../v2/softsub.md) gửi phụ đề gốc một lần qua `/track` và cập nhật đồng hồ video qua `/sync`. Bridge giữ thiết đặt, dịch, tổng hợp và phát âm thanh. Playback dùng đồng hồ đơn điệu, bỏ kết quả cũ sau khi tua và tạm dừng nếu mất đồng bộ quá 6,5 giây.
 
 CaptionOverlay nhận bản dịch trước khi tổng hợp tiếng, giữ mốc kết thúc phụ đề gốc và chỉ hiện khi tab báo đang hiển thị qua `visible` trong `/sync`. Người dùng chọn chế độ trong Bridge và cấp quyền lớp phủ Android.
+
+Bridge Lab 0.2.6 chuẩn bị audio trong cửa sổ 15 giây kể cả khi pause sau khi đồng bộ vị trí. Bản chép lời giữ ngữ cảnh giữa các cue và khi pause; các mode phụ đề vẫn theo mốc gốc. Heartbeat khi tab hiển thị duy trì lease; mất lease ẩn lớp phủ. Log tối đa 80 dòng trong RAM. Âm lượng giọng đọc thuộc Bridge (SharedPreferences, MediaPlayer), độc lập với âm lượng video.

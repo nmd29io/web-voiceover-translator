@@ -5,7 +5,12 @@ import android.media.*;
 final class AudioOutput implements Playback.Output {
     private MediaPlayer player;
     private boolean paused;
-    public void play(byte[] data,double left,double rate)throws Exception{
+    private float volume=1f;
+    synchronized void setVolume(float value){
+        volume=Math.max(0f,Math.min(1f,value));
+        if(player!=null)player.setVolume(volume,volume);
+    }
+    public synchronized void play(byte[] data,double left,double rate)throws Exception{
         stop();
         player=new MediaPlayer();
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -20,18 +25,19 @@ final class AudioOutput implements Playback.Output {
             public void close(){}
         });
         player.prepare();
+        player.setVolume(volume,volume);
         paused=true;
         resume(left,rate);
     }
-    public void resume(double left,double rate){
+    public synchronized void resume(double left,double rate){
         if(player==null||!paused&&!player.isPlaying())return;
         double duration=(player.getDuration()-player.getCurrentPosition())/1000.0;
         float speed=(float)Math.min(1.5,Math.max(Math.min(1.5,rate),duration/left));
         player.setPlaybackParams(new PlaybackParams().setSpeed(speed).setPitch(1f));
         player.start();paused=false;
     }
-    public void pause(){
+    public synchronized void pause(){
         if(player!=null&&player.isPlaying()){player.pause();paused=true;}
     }
-    public void stop(){if(player!=null){player.release();player=null;}paused=false;}
+    public synchronized void stop(){if(player!=null){player.release();player=null;}paused=false;}
 }

@@ -28,14 +28,28 @@ public final class BridgeService extends Service {
     private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
     private Playback playback;
+    private AudioOutput audioOutput;
+    private android.content.SharedPreferences preferences;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener volumeListener=(prefs,key)->{
+        if("voiceVolume".equals(key)&&audioOutput!=null)audioOutput.setVolume(prefs.getInt(key,100)/100f);
+    };
+    private final CountDownLatch engineInit=new CountDownLatch(1);
     private CaptionOverlay overlay;
     private byte[] render(String language,JSONArray items,java.util.function.Consumer<String> translated)throws Exception{
         Settings config=softsub.settings;
+        long start=SystemClock.elapsedRealtime();
         String text=softsub.first(language,items);
+        BridgeLog.add("Dịch · "+(SystemClock.elapsedRealtime()-start)+" ms");
         translated.accept(text);
-        if(config.microsoft)return natural.render(config.voice,text);
-        if(!ready)throw new IOException("Android TTS not ready");
-        return synthesize(text,config.voice,config.language(language));
+        String provider=config.microsoft?"Microsoft":"Android TTS";
+        start=SystemClock.elapsedRealtime();
+        try{
+            if(!config.microsoft&&!ready)engineInit.await(8,TimeUnit.SECONDS);
+            if(!config.microsoft&&!ready)throw new IOException("Android TTS not ready");
+            byte[] audio=config.microsoft?natural.render(config.voice,text):synthesize(text,config.voice,config.language(language));
+            BridgeLog.add(provider+" · "+(SystemClock.elapsedRealtime()-start)+" ms · "+audio.length+" byte");
+            return audio;
+        }catch(Exception e){BridgeLog.add(provider+" · lỗi · "+(SystemClock.elapsedRealtime()-start)+" ms");throw e;}
     }
     private String secret;
     private static final class Pending {
@@ -47,7 +61,11 @@ public final class BridgeService extends Service {
     @Override public void onCreate(){
         super.onCreate();
         overlay=new CaptionOverlay(this);
-        playback=new Playback(this::render,new AudioOutput(),SystemClock::elapsedRealtime,overlay);
+        BridgeLog.clear();BridgeLog.add("Bật Bridge");
+        preferences=getSharedPreferences("bridge",MODE_PRIVATE);
+        audioOutput=new AudioOutput();audioOutput.setVolume(preferences.getInt("voiceVolume",100)/100f);
+        preferences.registerOnSharedPreferenceChangeListener(volumeListener);
+        playback=new Playback(this::render,audioOutput,SystemClock::elapsedRealtime,overlay,BridgeLog::add);
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("bridge","Voice Bridge Overlay",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -59,14 +77,14 @@ public final class BridgeService extends Service {
         engine=new TextToSpeech(getApplicationContext(),result->main.post(()->{
             if(!running||engine==null)return;
             if(status.equals("Lỗi settings.json"))return;
-            if(result!=TextToSpeech.SUCCESS){status="Android TTS lỗi · vẫn có thể thử Microsoft";return;}
+            if(result!=TextToSpeech.SUCCESS){status="Android TTS lỗi · vẫn có thể thử Microsoft";BridgeLog.add(status);engineInit.countDown();return;}
             engine.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                 @Override public void onStart(String id){}
                 @Override public void onDone(String id){complete(id,true);}
                 @Override public void onError(String id){complete(id,false);}
                 @Override public void onError(String id,int code){complete(id,false);}
             });
-            ready=true;if(!status.equals("Lỗi settings.json"))status="Đang chạy · "+engine.getDefaultEngine();
+            ready=true;engineInit.countDown();if(!status.equals("Lỗi settings.json"))status="Đang chạy · "+engine.getDefaultEngine();BridgeLog.add(status);
         }));
         worker=new Thread(this::serve,"wv-tts-http");worker.start();
     }
@@ -77,10 +95,10 @@ public final class BridgeService extends Service {
     private void complete(String id,boolean success){Pending p=pending;if(p!=null&&p.id.equals(id)){p.success=success;p.done.countDown();}}
     private void serve(){
         try{softsub.settings=Settings.load(getFilesDir());}
-        catch(Exception e){status="Lỗi settings.json";return;}
+        catch(Exception e){status="Lỗi settings.json";BridgeLog.add(status);return;}
         try(ServerSocket listener=new ServerSocket()){
             listener.setReuseAddress(true);listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),PORT),8);
-            server=listener;if(!running)return;
+            server=listener;if(!running)return;BridgeLog.add("Listening · 127.0.0.1:"+PORT);
             while(running){
                 try(Socket s=listener.accept()){
                     client=s;s.setSoTimeout(5000);handle(s);
@@ -191,7 +209,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;playback.close();overlay.close();natural.close();softsub.stop();status="Đã dừng";
+        running=ready=false;engineInit.countDown();if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(volumeListener);playback.close();BridgeLog.add("Dừng Bridge");overlay.close();natural.close();softsub.stop();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();

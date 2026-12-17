@@ -17,11 +17,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.SeekBar;
 import java.security.SecureRandom;
 
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView status;
+    private TextView status,logView;
     private Button captions;
     private final String[] modes={"Tắt","Phụ đề","Song ngữ","Bản chép lời"};
     private void updateMode(){
@@ -29,7 +30,7 @@ public final class MainActivity extends Activity {
         captions.setText("Lớp phủ · "+modes[mode]+(mode!=0&&!android.provider.Settings.canDrawOverlays(this)?" · Chưa cấp quyền":""));
     }
     private final Runnable refresh = new Runnable() {
-        @Override public void run() { status.setText(BridgeService.status); handler.postDelayed(this, 800); }
+        @Override public void run() { status.setText(BridgeService.status); String log=BridgeLog.snapshot(); if(!log.contentEquals(logView.getText()))logView.setText(log); handler.postDelayed(this, 800); }
     };
     static synchronized String token(Context context) {
         android.content.SharedPreferences prefs = context.getSharedPreferences("bridge", MODE_PRIVATE);
@@ -63,6 +64,17 @@ public final class MainActivity extends Activity {
                     }
                 }
             }).show());
+        android.content.SharedPreferences prefs=getSharedPreferences("bridge",MODE_PRIVATE);
+        TextView volume=new TextView(this);volume.setText("Âm lượng giọng đọc · "+prefs.getInt("voiceVolume",100)+"%");body.addView(volume);
+        SeekBar slider=new SeekBar(this);slider.setMax(100);slider.setProgress(prefs.getInt("voiceVolume",100));body.addView(slider);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int value,boolean user){
+                volume.setText("Âm lượng giọng đọc · "+value+"%");
+                if(user)prefs.edit().putInt("voiceVolume",value).apply();
+            }
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
         TextView result=new TextView(this);body.addView(result);
         button(body,"Thử Microsoft · Nam Minh",v->preview(Natural.MALE,result));
         button(body,"Thử Microsoft · Hoài My",v->preview(Natural.FEMALE,result));
@@ -82,6 +94,14 @@ public final class MainActivity extends Activity {
             try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); }
             catch(Exception e) { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
         });
+        TextView logTitle=new TextView(this);logTitle.setText("Log Bridge");logTitle.setTextSize(18);body.addView(logTitle);
+        button(body,"Sao chép log",v->{
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Voice Bridge log",BridgeLog.snapshot()));
+            Toast.makeText(this,"Đã sao chép log",Toast.LENGTH_SHORT).show();
+        });
+        button(body,"Xóa log",v->{BridgeLog.clear();logView.setText("");});
+        logView=new TextView(this);logView.setTextSize(12);logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setTextIsSelectable(true);body.addView(logView);
     }
     private android.media.MediaPlayer player;
     private volatile Natural test;
