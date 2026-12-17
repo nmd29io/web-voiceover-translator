@@ -1,0 +1,497 @@
+{
+  "browser": "158.0.8127.0",
+  "stats": [
+    {
+      "key": "40-0",
+      "startDriftMs": {
+        "n": 12,
+        "p50": 29,
+        "p95": 48
+      },
+      "dispatchToStartMs": {
+        "n": 12,
+        "p50": 7,
+        "p95": 18
+      },
+      "outcomes": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done"
+      ]
+    },
+    {
+      "key": "10-0",
+      "startDriftMs": {
+        "n": 12,
+        "p50": 7,
+        "p95": 25
+      },
+      "dispatchToStartMs": {
+        "n": 12,
+        "p50": 6,
+        "p95": 15
+      },
+      "outcomes": [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "done"
+      ]
+    },
+    {
+      "key": "40-2600",
+      "startDriftMs": {
+        "n": 8,
+        "p50": 35,
+        "p95": 600
+      },
+      "dispatchToStartMs": {
+        "n": 8,
+        "p50": 7,
+        "p95": 13
+      },
+      "outcomes": [
+        "done",
+        "done",
+        "pause",
+        "done",
+        "done",
+        "pause",
+        "done",
+        "done",
+        "pause",
+        "done",
+        "done",
+        "pause"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "tickMs": 40,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 7,
+          "drift": 42
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 12,
+          "drift": 39
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 7,
+          "drift": 31
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 10,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 7
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 5,
+          "drift": 7
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 10,
+          "drift": 20
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 2600,
+      "reason": "pause",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2601,
+          "startup": 7,
+          "drift": 598
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2601,
+          "startup": 4,
+          "drift": 26
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "pause",
+          "attempts": 1
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 2600,
+      "reason": "pause",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 10,
+          "drift": 600
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 7,
+          "drift": 9
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "pause",
+          "attempts": 1,
+          "wav": 2600
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 10,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 7
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 13,
+          "drift": 14
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 15,
+          "drift": 25
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 4,
+          "drift": 35
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 8
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 7,
+          "drift": 7
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 18,
+          "drift": 48
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 7,
+          "drift": 29
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 5,
+          "drift": 25
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 10,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 7
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 7
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 7,
+          "drift": 18
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 2600,
+      "reason": "pause",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 7,
+          "drift": 598
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 7,
+          "drift": 29
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "pause",
+          "attempts": 1
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 2600,
+      "reason": "pause",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 4,
+          "drift": 595
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 2600,
+          "startup": 13,
+          "drift": 35
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "pause",
+          "attempts": 1
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 10,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 5,
+          "drift": 6
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 6,
+          "drift": 7
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 10,
+          "drift": 19
+        }
+      ],
+      "valid": false
+    },
+    {
+      "tickMs": 40,
+      "delay": 0,
+      "reason": "complete",
+      "rows": [
+        {
+          "i": 0,
+          "start": 2.01,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 11,
+          "drift": 41
+        },
+        {
+          "i": 1,
+          "start": 5.739,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 5,
+          "drift": 26
+        },
+        {
+          "i": 2,
+          "start": 6.901,
+          "status": "done",
+          "attempts": 1,
+          "wav": 0,
+          "startup": 4,
+          "drift": 23
+        }
+      ],
+      "valid": false
+    }
+  ]
+}
