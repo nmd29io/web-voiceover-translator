@@ -24,6 +24,7 @@ public final class BridgeService extends Service {
     private volatile TextToSpeech engine;
     private volatile Pending pending;
     private Thread worker;
+    private final Softsub softsub=new Softsub();
     private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
     private String secret;
@@ -95,14 +96,22 @@ public final class BridgeService extends Service {
             if(!MessageDigest.isEqual(auth.getBytes(StandardCharsets.UTF_8),("Bearer "+secret).getBytes(StandardCharsets.UTF_8))){error(out,401,"Invalid token");return;}
             if(headers.containsKey("transfer-encoding")){error(out,400,"Chunked requests unsupported");return;}
             boolean online="POST".equals(request[0])&&"/natural".equals(request[1]);
-            if(!running||(!online&&(!ready||engine==null))){error(out,503,"TTS engine not ready");return;}
+            boolean translate="POST".equals(request[0])&&"/translate".equals(request[1]);
+            if(!running||(!online&&!translate&&(!ready||engine==null))){error(out,503,"TTS engine not ready");return;}
             if("GET".equals(request[0])&&"/voices".equals(request[1])){respond(out,200,"application/json",voices().toString().getBytes(StandardCharsets.UTF_8));return;}
-            if(!online&&(!"POST".equals(request[0])||!"/tts".equals(request[1]))){error(out,404,"Not found");return;}
+            if(!online&&!translate&&(!"POST".equals(request[0])||!"/tts".equals(request[1]))){error(out,404,"Not found");return;}
             if(!headers.getOrDefault("content-type","").toLowerCase(Locale.ROOT).startsWith("application/json")){error(out,400,"JSON required");return;}
             int length=Integer.parseInt(headers.getOrDefault("content-length","0"));
             if(length<=0||length>MAX_BODY){error(out,413,"Invalid body length");return;}
             JSONObject json=new JSONObject(new String(readBody(in,length),StandardCharsets.UTF_8));
             String text=json.optString("text",""),voice=json.optString("voice",""),language=json.optString("language","");
+            if(translate){
+                JSONArray translated;
+                try{translated=softsub.batch(json.getJSONArray("items"));}
+                catch(Exception ex){error(out,502,"Index translation failed");return;}
+                respond(out,200,"application/json; charset=utf-8",new JSONObject().put("items",translated).toString().getBytes(StandardCharsets.UTF_8));
+                return;
+            }
             if(text.trim().isEmpty()||text.length()>TextToSpeech.getMaxSpeechInputLength()||voice.length()>200||language.length()>32){error(out,400,"Invalid synthesis request");return;}
             if(online){
                 if(!language.equals("vi-VN")){error(out,400,"Expected vi-VN");return;}
@@ -156,7 +165,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;natural.close();status="Đã dừng";
+        running=ready=false;natural.close();softsub.stop();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();
