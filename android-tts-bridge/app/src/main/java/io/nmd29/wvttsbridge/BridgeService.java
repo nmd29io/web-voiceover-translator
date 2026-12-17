@@ -24,6 +24,8 @@ public final class BridgeService extends Service {
     private volatile TextToSpeech engine;
     private volatile Pending pending;
     private Thread worker;
+    private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
     private String secret;
     private static final class Pending {
         final String id=UUID.randomUUID().toString();
@@ -34,16 +36,16 @@ public final class BridgeService extends Service {
     @Override public void onCreate(){
         super.onCreate();
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("bridge","Android TTS Bridge",NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("bridge","Voice Bridge Lab",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,BridgeService.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n=new Notification.Builder(this,"bridge").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Android TTS Bridge").setContentText("Đang phục vụ TTS trên localhost").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Dừng",stop).build()).setOngoing(true).build();
+        Notification n=new Notification.Builder(this,"bridge").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Voice Bridge Lab").setContentText("Đang phục vụ TTS trên localhost").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Dừng",stop).build()).setOngoing(true).build();
         startForeground(1,n);
         secret=MainActivity.token(this);running=true;status="Đang khởi tạo TTS…";
         Handler main=new Handler(Looper.getMainLooper());
         engine=new TextToSpeech(getApplicationContext(),result->main.post(()->{
             if(!running||engine==null)return;
-            if(result!=TextToSpeech.SUCCESS){status="Lỗi khởi tạo engine Android";return;}
+            if(result!=TextToSpeech.SUCCESS){status="Android TTS lỗi · vẫn có thể thử Microsoft";return;}
             engine.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                 @Override public void onStart(String id){}
                 @Override public void onDone(String id){complete(id,true);}
@@ -92,15 +94,23 @@ public final class BridgeService extends Service {
             String auth=headers.getOrDefault("authorization","");
             if(!MessageDigest.isEqual(auth.getBytes(StandardCharsets.UTF_8),("Bearer "+secret).getBytes(StandardCharsets.UTF_8))){error(out,401,"Invalid token");return;}
             if(headers.containsKey("transfer-encoding")){error(out,400,"Chunked requests unsupported");return;}
-            if(!running||!ready||engine==null){error(out,503,"TTS engine not ready");return;}
+            boolean online="POST".equals(request[0])&&"/natural".equals(request[1]);
+            if(!running||(!online&&(!ready||engine==null))){error(out,503,"TTS engine not ready");return;}
             if("GET".equals(request[0])&&"/voices".equals(request[1])){respond(out,200,"application/json",voices().toString().getBytes(StandardCharsets.UTF_8));return;}
-            if(!"POST".equals(request[0])||!"/tts".equals(request[1])){error(out,404,"Not found");return;}
+            if(!online&&(!"POST".equals(request[0])||!"/tts".equals(request[1]))){error(out,404,"Not found");return;}
             if(!headers.getOrDefault("content-type","").toLowerCase(Locale.ROOT).startsWith("application/json")){error(out,400,"JSON required");return;}
             int length=Integer.parseInt(headers.getOrDefault("content-length","0"));
             if(length<=0||length>MAX_BODY){error(out,413,"Invalid body length");return;}
             JSONObject json=new JSONObject(new String(readBody(in,length),StandardCharsets.UTF_8));
             String text=json.optString("text",""),voice=json.optString("voice",""),language=json.optString("language","");
             if(text.trim().isEmpty()||text.length()>TextToSpeech.getMaxSpeechInputLength()||voice.length()>200||language.length()>32){error(out,400,"Invalid synthesis request");return;}
+            if(online){
+                if(!language.equals("vi-VN")){error(out,400,"Expected vi-VN");return;}
+                byte[] mp3;
+                try {mp3=natural.render(voice,text);}
+                catch(IOException e){error(out,502,e.getMessage());return;}
+                respond(out,200,"audio/mpeg",mp3);return;
+            }
             byte[] audio=synthesize(text,voice,language);respond(out,200,"audio/wav",audio);
         }catch(IllegalArgumentException e){error(out,400,e.getMessage()==null?"Invalid request":e.getMessage());}
         catch(org.json.JSONException e){error(out,400,"Invalid JSON");}
@@ -146,7 +156,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;status="Đã dừng";
+        running=ready=false;natural.close();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();
