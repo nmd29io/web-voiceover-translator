@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WVT v2 Bilibili latency lab
 // @namespace    nmd29io/wvt/v2
-// @version      0.2.0-alpha.1
+// @version      0.2.0-alpha.2
 // @match        https://www.bilibili.com/video/*
 // @match        https://m.bilibili.com/video/*
 // @grant        GM_getValue
@@ -44,19 +44,23 @@ function summary(rows) {
 function naturalVoice(voices) {
   return voices.find(v=>/^vi(-|$)/i.test(v.lang) && /microsoft/i.test(v.name) && /natural/i.test(v.name))
 }
-function androidRequest(text,signal) {
+function androidRequest(text,signal,voice='') {
   const token=GM_getValue('bridgeToken','')
   if(!/^[0-9a-f]{64}$/i.test(token)) throw Error('BRIDGE_TOKEN_REQUIRED')
   return new Promise((resolve,reject)=>{
     signal.throwIfAborted()
     const request=GM_xmlhttpRequest({
-      method:'POST',url:'http://127.0.0.1:8765/tts',anonymous:true,redirect:'error',
+      method:'POST',url:'http://127.0.0.1:8765/'+(voice?'natural':'tts'),anonymous:true,redirect:'error',
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      data:JSON.stringify({text,voice:'',language:'vi-VN'}),
+      data:JSON.stringify({text,voice,language:'vi-VN'}),
       timeout:policy.timeoutMs,responseType:'arraybuffer',
       onload:r=>{
         if(r.status!==200) return reject(Error('BRIDGE_HTTP_'+r.status))
         const bytes=new Uint8Array(r.response)
+        if(voice){
+          if(bytes.length<4||!(bytes[0]===255&&(bytes[1]&224)===224||String.fromCharCode(...bytes.slice(0,3))==='ID3'))return reject(Error('INVALID_MP3'))
+          return resolve(new Blob([bytes],{type:'audio/mpeg'}))
+        }
         if(String.fromCharCode(...bytes.slice(0,4))!=='RIFF' ||
            String.fromCharCode(...bytes.slice(8,12))!=='WAVE') return reject(Error('INVALID_WAV'))
         resolve(new Blob([bytes],{type:'audio/wav'}))
@@ -83,6 +87,10 @@ plugins.set('android',async()=>({
       audio.pause();audio.removeAttribute('src');audio.load();URL.revokeObjectURL(url)}
   }
 }))
+for(const voice of ['vi-VN-NamMinhNeural','vi-VN-HoaiMyNeural']){
+  plugins.set(voice,async()=>({...await plugins.get('android')(),id:voice,name:'Microsoft Java '+voice,
+    prepare:(text,signal)=>androidRequest(text,signal,voice)}))
+}
 plugins.set('natural',async()=>{
   const synth=window.speechSynthesis
   if(!synth) throw Error('NO_WEB_SPEECH')
@@ -196,11 +204,21 @@ async function benchmark(id){
   return new Promise(resolve=>run(video,engine,cues,resolve))
 }
 let running=false
+function idIsMicrosoft(id){return id.startsWith('vi-VN-')}
 function record(data){
+  if(idIsMicrosoft(data.id)&&data.stats){
+    data.stats.microsoftMp3Ms=data.stats.androidWavMs
+    delete data.stats.androidWavMs
+    for(const r of data.rows){r.mp3=r.wav;delete r.wav}
+  }
   console.log('[WVT latency]',JSON.stringify(data))
   GM_setValue('last:'+data.id,JSON.stringify(data))
 }
-for(const id of plugins.keys())GM_registerMenuCommand('WVT test '+id,async()=>{
+GM_registerMenuCommand('WVT · Token Voice Bridge Lab',()=>{
+  const token=prompt('Token cục bộ Voice Bridge Lab')
+  if(token!==null&&/^[0-9a-f]{64}$/i.test(token.trim()))GM_setValue('bridgeToken',token.trim())
+})
+for(const id of plugins.keys())GM_registerMenuCommand('WVT test '+(id==='natural'?'Web Speech Natural':id),async()=>{
   if(running)return
   running=true
   try{record({id,...await benchmark(id)})}
