@@ -21,3 +21,11 @@ Play https://www.bilibili.com/video/BV1o1rHBxEbe/ or another accessible Bilibili
 From the repository root run node --test v2/test.mjs. With Playwright installed and Chromium available run CHROMIUM_PATH=/path/to/chromium node v2/smoke.cjs. The browser smoke uses canvas video and a silent synthetic WAV, never a real engine measurement.
 
 Remote lab: BV1o1rHBxEbe was shuffled from ten public astronomy search results. Metadata and player info were readable, zero public subtitle tracks returned. Browser playback page returned 412. Media requests returned HTML. Loopback bridge was unavailable. Chromium exposed no matching Natural voice. Seven unit tests and synthetic browser playback passed. No live latency figures obtained. Keep this branch experimental until both real runs succeed.
+
+## Java Bridge Lab 0.2.0
+
+Experimental Android build (application ID io.nmd29.wvttsbridge.lab) can coexist with the original app. Stop the old service first because both use 127.0.0.1:8765. The two Microsoft preview buttons use a fixed Vietnamese sentence directly from the app. They do not require a running localhost listener. They measure connection plus synthesis time before playback. Microsoft receives the text. The app uses OkHttp with normal TLS validation and an unofficial Read Aloud protocol, without the Edge browser or edge-tts library. Service access is not guaranteed.
+
+For video testing, start the Lab bridge, copy its separate token into the WVT token menu command, then select the NamMinhNeural or HoaiMyNeural test. Only paste the token into a trusted userscript manager context. A POST to /natural requires the same loopback bearer authentication as /tts, language vi-VN and the full voice ID. Output is MP3. /tts remains Android WAV. No automatic failover. Network synthesis uses a single serialized socket with a 20 s turn timeout and 8 MiB ceiling. Web Speech is a separate test.
+
+Local verification: 8 Node tests, synthetic browser smoke, Java fake-socket test (NaturalTest.java with OkHttp 3.14.9 and Okio 1.17.5). Signed debug APK assembled with Android 34, aapt2, D8 and apksig. Real Java probe received HTTP 403 through the test proxy. No live synthesis or device pass yet.
