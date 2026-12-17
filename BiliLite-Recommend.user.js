@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.6.0
+// @version 1.7.0
 // @match https://m.bilibili.com/*
 // @grant none
 // @inject-into page
@@ -12,6 +12,88 @@
 (() => {
   const nested=window.top!==window.self;
   if(nested && window.name!=='bw-home')return;
+  function freshHome(raw='/'){
+    const u=new URL(raw,location.href);
+    u.searchParams.set('_bw_refresh',Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7));
+    return u.href;
+  }
+  function onFeed(){
+    const u=new URL(location.href);
+    return u.pathname==='/'&&/^(?:#\/?(?:recommend\/?)?)?$/.test(u.hash);
+  }
+  const navType=window.performance?.getEntriesByType?.('navigation')[0]?.type;
+  if(navType==='reload'&&onFeed()){
+    try{
+      const key='bw.reload.target';
+      if(sessionStorage.getItem(key)!==location.href){
+        const next=freshHome(location.href);
+        sessionStorage.setItem(key,next);
+        location.replace(next);
+        return;
+      }
+    }catch{}
+  }
+  if(onFeed())try{sessionStorage.removeItem('bw.reload.target')}catch{}
+  function refreshHome(){
+    if(home){
+      const next=freshHome();
+      try{home.contentWindow.location.replace(next)}catch{home.src=next}
+      return;
+    }
+    location.replace(freshHome(onFeed()?location.href:'/'));
+  }
+  function homeCards(){
+    const seen=new Set(),cards=[];
+    for(const n of document.querySelectorAll('a[href*="/video/"],[data-bvid],[data-aid],.video-card,.m-video-card,.video-item,[class*="video-card"],[class*="video-item"]')){
+      if(n.parentElement.closest('a[href*="/video/"],.video-card,.m-video-card,.video-item'))continue;
+      const path=videoPath(n.href)||cardPath(n);
+      const img=n.querySelector('img');
+      if(!path&&!img)continue;
+      const id=path||n.textContent.trim().slice(-48)||img?.currentSrc?.split('@')[0];
+      if(!id||seen.has(id)||n.getBoundingClientRect().width<65)continue;
+      if(cards.some(c=>c.n.contains(n)||n.contains(c.n)))continue;
+      seen.add(id);cards.push({id,n});
+      if(cards.length===60)break;
+    }
+    return cards;
+  }
+  function checkFeed(){
+    if(!onFeed()||navType==='back_forward')return;
+    let old=null,attempt=0,interacted=false;
+    const key='bw.feed.first';
+    try{old=JSON.parse(sessionStorage.getItem(key))}catch{}
+    const stop=()=>{interacted=true};
+    for(const type of ['pointerdown','wheel','keydown'])window.addEventListener(type,stop,{once:true,passive:true});
+    function check(){
+      if(!onFeed()||interacted)return;
+      const cards=homeCards();
+      if(cards.length<6){if(++attempt<16)setTimeout(check,350);return;}
+      const ids=cards.slice(0,6).map(x=>x.id).join('|');
+      let hash=0;
+      for(const ch of ids)hash=(Math.imul(31,hash)+ch.charCodeAt(0))|0;
+      let offset=0;
+      if(old?.hash===hash&&new URL(location.href).searchParams.has('_bw_refresh')){
+        offset=(Number(old.offset)||0)+6;
+        if(offset>=cards.length-1){
+          if(attempt++<4){setTimeout(check,350);return;}
+          offset=cards.length>8?0:(old.offset?0:Math.floor(cards.length/4)*2);
+        }
+      }
+      try{sessionStorage.setItem(key,JSON.stringify({hash,offset}))}catch{}
+      if(offset){
+        const n=cards[offset].n;
+        const y=n.getBoundingClientRect().top+window.scrollY;
+        if(y>120){
+          window.scrollTo(0,y-118);
+          const msg=document.createElement('div');
+          msg.textContent='Đề xuất trùng · Xem tiếp danh sách gốc';
+          msg.style.cssText='position:fixed;top:8px;left:8px;z-index:2147483640;padding:7px 9px;border-radius:14px;background:#222e;color:white;font:12px sans-serif;pointer-events:none';
+          document.body.append(msg);setTimeout(()=>msg.remove(),2700);
+        }
+      }
+    }
+    setTimeout(check,650);
+  }
   function appTarget(raw){
     let u;
     try { u=new URL(raw,location.href); } catch { return false; }
@@ -145,23 +227,24 @@
     controls();
   }
   function goHome(){
-    if(nested){window.top.location.href='https://m.bilibili.com/';return;}
-    if(!videoPath(location.href)||!media()){location.assign('/');return;}
+    if(nested||onFeed()||home){refreshHome();return;}
+    if(!videoPath(location.href)||!media()){location.assign(freshHome());return;}
     minimize();
     if(home||!mini)return;
-    if(!mini.hasAttribute('data-bw-top')){restore();location.assign('/');return;}
+    if(!mini.hasAttribute('data-bw-top')){restore();location.assign(freshHome());return;}
     const h=home=document.createElement('iframe');
-    h.name='bw-home';h.title='Trang chủ Bilibili';h.src='/';
+    h.name='bw-home';h.title='Trang chủ Bilibili';h.src=freshHome();
     h.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:white;border:0;z-index:2147483600';
     document.body.append(h);
-    const started=Date.now();
+    let started=Date.now();
+    h.addEventListener?.("load",()=>{started=Date.now()});
     watchHome=setInterval(()=>{
       if(home!==h)return;
       try{
         const url=h.contentWindow.location.href;
         if(videoPath(url)){location.assign(videoPath(url));return;}
         if(Date.now()-started>7000 && (!h.contentDocument?.body?.children.length||url==='about:blank'))throw Error();
-      }catch{restore();location.assign('/');}
+      }catch{restore();location.assign(freshHome());}
     },500);
     controls();
   }
@@ -189,9 +272,10 @@
         b.onclick=action;tools.append(b);
       }
       if(!home)add('Trang chủ',goHome);
+      else add('↻ Làm mới',refreshHome);
       if(mini){
         add('Mở rộng',()=>restore(true));
-        add('×',()=>{const leave=!!home;if(mini.tagName==='VIDEO')mini.pause();else reset();restore();if(leave)location.assign('/');});
+        add('×',()=>{const leave=!!home;if(mini.tagName==='VIDEO')mini.pause();else reset();restore();if(leave)location.assign(freshHome());});
       }else add('Thu nhỏ',minimize);
     }
     tools.style.visibility=mini||rect.top>=0&&rect.top<innerHeight?'visible':'hidden';
@@ -359,6 +443,15 @@
       }`;
     (document.head||document.documentElement).append(css);
     if(!videoPath(location.href))scan(document.body);
+    checkFeed();
+    if(!nested&&onFeed()){
+      const b=document.createElement('button');
+      b.type='button';b.textContent='↻ Làm mới';
+      b.style.cssText='position:fixed;top:7px;right:10px;z-index:2147483500;border:0;border-radius:18px;background:#ffedf4;color:#af1e55;font:600 13px sans-serif;padding:8px 12px';
+      b.onclick=refreshHome;document.body.append(b);
+      const update=()=>{b.hidden=!onFeed()||window.scrollY>50};
+      window.addEventListener('scroll',update,{passive:true});window.addEventListener('hashchange',update);update();
+    }
     tick();
     new MutationObserver(records=>{
       for(const r of records){
