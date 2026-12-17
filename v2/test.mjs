@@ -73,3 +73,21 @@ test('six complete samples qualify only on a Bilibili video path',()=>{
   for(let i=1;i<=6;i++){e.video.currentTime=i;e.tick()}
   assert.equal(e.result.valid,true)
 })
+test('Java Natural sends explicit voice and accepts MP3 only',async()=>{
+  const e=setup()
+  e.Blob=Blob
+  e.GM_getValue=()=> 'a'.repeat(64)
+  let ok=true
+  e.GM_xmlhttpRequest=req=>{
+    assert.equal(req.url,'http://127.0.0.1:8765/natural')
+    assert.equal(req.redirect,'error')
+    assert.equal(JSON.parse(req.data).voice,'vi-VN-NamMinhNeural')
+    req.onload({status:200,response:new Uint8Array(ok?[255,243,100,0]:[0,0,0,0]).buffer})
+    return {abort(){}}
+  }
+  const provider=await e.plugins.get('vi-VN-NamMinhNeural')()
+  const prepare=()=>provider.prepare('test',new AbortController().signal)
+  assert.equal((await prepare()).type,'audio/mpeg')
+  ok=false
+  await assert.rejects(prepare(),/INVALID_MP3/)
+})
