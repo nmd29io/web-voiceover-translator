@@ -1,13 +1,46 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.0.0
+// @version 1.1.0
 // @match https://m.bilibili.com/*
 // @grant GM_xmlhttpRequest
 // @connect api.bilibili.com
+// @run-at document-start
 // @noframes
 // ==/UserScript==
 (() => {
+  function appTarget(raw){
+    let u;
+    try { u=new URL(raw,location.href); } catch { return false; }
+    if(/^(bilibili|bili|intent|market|itms-apps):$/.test(u.protocol))return true;
+    if(/^(app|d|dl|download)\.bilibili\.com$/.test(u.hostname))return true;
+    if(/(^|\.)bilibili\.(com|tv)$/.test(u.hostname))
+      return /^\/(?:download|app|openapp|open-app|app-download|h5\/download)(?:[/.]|$)|\.apk$/i.test(u.pathname);
+    return /^(play\.google\.com|apps\.apple\.com)$/.test(u.hostname) && /bili|tv\.danmaku|736536022/i.test(u.href);
+  }
+  function webVideo(raw){
+    const m=raw.match(/^(?:bilibili|bili|intent):\/\/video\/(BV\w+|av\d+|\d+)(?:[/?#]|$)/i);
+    if(!m)return '';
+    const p=new URL(raw).searchParams.get('p');
+    return '/video/'+(/^\d+$/.test(m[1])?'av':'')+m[1]+'/'+(/^\d+$/.test(p)?'?p='+p:'');
+  }
+  function guard(e){
+    const path=e.composedPath();
+    const card=path.find(n=>n.dataset?.bmWebVideo);
+    const link=path.find(n=>n.tagName==='A' && n.href);
+    const raw=link?.href||'';
+    if(!card && !appTarget(raw))return;
+    e.stopImmediatePropagation();
+    if(e.type!=='click' && e.type!=='auxclick')return;
+    e.preventDefault();
+    const target=card?.dataset.bmWebVideo||webVideo(raw);
+    if(target)location.assign(target);
+  }
+  for(const type of ['click','auxclick','touchstart','touchend','pointerdown','pointerup'])
+    window.addEventListener(type,guard,true);
+  window.navigation?.addEventListener('navigate',e=>{
+    if(e.cancelable && appTarget(e.destination.url))e.preventDefault();
+  });
   const make=(tag,text='',css='')=>{
     const e=document.createElement(tag);
     e.textContent=text;
@@ -70,8 +103,9 @@
           list.replaceChildren();
           for(const v of Array.isArray(data.data)?data.data:[]){
             if(!/^BV\w+$/.test(v.bvid)||v.bvid===id)continue;
-            const a=make('a','','display:flex;gap:12px;align-items:center;padding:8px 0;text-decoration:none;color:inherit');
-            a.href='/video/'+v.bvid+'/';
+            const a=make('button','','width:100%;background:none;border:0;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:center;padding:8px 0;text-decoration:none;color:inherit');
+            a.type='button';
+            a.dataset.bmWebVideo='/video/'+v.bvid+'/';
             const img=make('img','','width:39%;aspect-ratio:16/9;object-fit:cover;border-radius:9px');
             img.loading='lazy';
             if(v.pic)img.src=v.pic.replace(/^http:/,'https:');
