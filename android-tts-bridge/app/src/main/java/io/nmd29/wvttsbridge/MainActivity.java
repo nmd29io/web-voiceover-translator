@@ -39,9 +39,9 @@ public final class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(20 * getResources().getDisplayMetrics().density); body.setPadding(pad,pad,pad,pad);
         ScrollView scroll = new ScrollView(this); scroll.addView(body); setContentView(scroll);
-        TextView title = new TextView(this); title.setText("Voice Bridge Lab"); title.setTextSize(24); body.addView(title);
+        TextView title = new TextView(this); title.setText("Voice Bridge Softsub"); title.setTextSize(24); body.addView(title);
         TextView info = new TextView(this);
-        info.setText("Dừng Bridge cũ trước khi bật bản Lab.\n/tts dùng giọng hệ thống Android.\n/natural gửi văn bản qua mạng tới Microsoft để tạo MP3.\nChỉ cấp token cho userscript bạn tin cậy.");
+        info.setText("Dừng Bridge cũ trước khi bật. Bridge tự phát thuyết minh theo video.\\nMặc định gửi phụ đề Trung tới Index để dịch. Giọng Microsoft gửi văn bản tới Microsoft.\\nChỉ cấp token cho userscript bạn tin cậy.");
         info.setTextSize(16); body.addView(info);
         status = new TextView(this); status.setTextSize(16); body.addView(status);
         TextView result=new TextView(this);body.addView(result);

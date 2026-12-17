@@ -1,9 +1,27 @@
-# Softsub 0.2.1
+# Softsub 0.2.2 Lab
 
-Install the Lab APK, start its service and copy the token. Install softsub.user.js instead of the latency lab script. Set bridgeToken as a string in the script manager's private storage. Never put the token in page storage. Reload the Bilibili video. Optional voice storage values are vi-VN-NamMinhNeural or vi-VN-HoaiMyNeural for network synthesis through Microsoft. Empty selects Android vi-VN.
+Stop the earlier bridge before starting Voice Bridge Softsub. This debug build has a distinct application ID. Install softsub.user.js, disable earlier scripts and save the new token as bridgeToken in private userscript storage. Reload the video. Do not expose this token to page scripts.
 
-Native subtitle/caption tracks are checked first, then Bilibili player metadata for the BV and part. Vietnamese is preferred within each source. Chinese text goes to Index Translate via the authenticated Bridge. No automatic provider switching. Requires available tracks and network access for translation. Session-only translation cache holds 1024 batches in Bridge memory until eviction or service shutdown. Invalid or incomplete ID sets fail the batch.
+## Protocol
 
-Script settings are 8 cues per batch (4000 characters including tags), 15 seconds ahead, 16 MiB soft audio threshold and maximum playback rate 1.5. Deadline is the next start or final cue end. Automatic pause waits up to 5 seconds per cue. ETA uses the last 10 successful timings per stage and is logged in milliseconds. Samples with no estimate log a pending state. Inspect console for WVT softsub.
+Use JSON POST to 127.0.0.1 port 8765 with Bearer authentication. One active track per Bridge. Native caption tracks take precedence over Bilibili metadata. The script prefers Vietnamese within each source.
 
-Run CHROMIUM_PATH=/path/to/chromium node v2/softsub-test.cjs /tmp/video.webm using the fixture from internal.md. This test uses simulated GM responses. SoftsubTest.java tests response ordering and rejects duplicate or missing IDs. Live Android playback is unverified.
+- /track accepts {"source":"zh","cues":[[0,1.2,"你好"],[2,3,"谢谢"]]} and returns a random id. Timestamps are seconds. Max 8 MiB and 50,000 sorted cues. A new track replaces the session.
+- /sync accepts {"id":"…","seq":1,"time":0,"rate":1,"playing":true}. Send seek=true after seeking. Close with id, seq and close=true. Stale sequence numbers are ignored. Send events immediately and refresh every 3 seconds during playback. A 6.5 second silence pauses narration. Browser background timer throttling can trigger this pause.
+- Replies may include error or waiting with a cue index and optional etaMs. Only when a sync finds the current cue still rendering, the script may pause once and check every 350 ms for up to 5 seconds. ETA is an exponentially weighted estimate from completed renders. A late cue that ends between updates can be missed.
+- Bridge prepares the next 15 seconds with a 16 MiB audio threshold. It uses the next start as the deadline, caps speech speed at 1.5x and discards stale synthesis on seek. No audio or translated text is returned to the userscript. Legacy /tts, /natural and /translate remain for direct lab tests.
+
+## Settings
+
+Start once to generate the private file. Stop Bridge before editing and start again after saving. Use these commands from a POSIX shell with ADB connected to the debug build.
+
+    adb exec-out run-as io.nmd29.wvttsbridge.softsub cat files/settings.json > settings.json
+    adb shell -T run-as io.nmd29.wvttsbridge.softsub sh -c "'cat > files/settings.json'" < settings.json
+
+Defaults are Android, an empty voice for automatic language selection, translate=true, Index-Translate-35B-A3B, a Vietnamese translation prompt and batch=8 (range 1–8). Vietnamese is read directly. Disabling translation reads Chinese in zh-CN. Keep voice empty for automatic Android language selection or specify a compatible engine voice ID. For Microsoft set engine to microsoft and voice to vi-VN-NamMinhNeural or vi-VN-HoaiMyNeural. These voices require Vietnamese and send text to Microsoft. HTTP 403 remains possible. No automatic engine switch. The two test buttons preview voices independently of settings.
+
+Index receives Chinese lines only when translation is enabled for softsubs. The session cache holds up to 1024 translated batches and is cleared on service restart.
+
+## Tests
+
+Run CHROMIUM_PATH=/path/to/chromium node v2/softsub-test.cjs /tmp/video.webm with the fixture in internal.md. GM and Bilibili responses are simulated. Run PlaybackTest, NaturalTest and SoftsubTest with org.json, OkHttp and Okio on the JVM. These tests do not exercise Android MediaPlayer on a phone.

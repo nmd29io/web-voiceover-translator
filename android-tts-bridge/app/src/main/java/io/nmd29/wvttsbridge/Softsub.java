@@ -37,7 +37,31 @@ final class Softsub {
         }
         return result;
     }
-    JSONArray batch(JSONArray input)throws Exception{
+    Settings settings;
+    private final java.util.ArrayDeque<String[]> ahead=new java.util.ArrayDeque<>();
+
+    String first(String source,JSONArray items)throws Exception{
+        String language=settings.language(source);
+        if(items.length()==0)throw new IllegalArgumentException("Empty list");
+        String first=items.getString(0).trim();
+        if(first.isEmpty()||first.length()>4000)throw new IllegalArgumentException("Invalid cue");
+        if(!source.equals("zh")||language.equals("zh-CN")){ahead.clear();return first;}
+        if(!ahead.isEmpty()&&ahead.peek()[0].equals(first))return ahead.remove()[1];
+        ahead.clear();
+        JSONArray input=new JSONArray();
+        int remaining=4000;
+        for(int i=0;i<Math.min(items.length(),settings.batch);i++){
+            String line=items.getString(i).trim();
+            remaining-=line.length()+5;
+            if(remaining<0)break;
+            input.put(line);
+        }
+        JSONArray output=batch(input);
+        for(int i=1;i<input.length();i++)ahead.add(new String[]{input.getString(i),output.getString(i)});
+        return output.getString(0);
+    }
+
+    synchronized JSONArray batch(JSONArray input)throws Exception{
         if(input.length()<1||input.length()>8)throw new IllegalArgumentException("Expected 1-8 cues");
         StringBuilder buf=new StringBuilder();
         for(int i=0;i<input.length();i++){
@@ -51,8 +75,8 @@ final class Softsub {
         String hit=cache.get(text);
         if(hit!=null)return ordered(hit,input.length());
         JSONObject msg=new JSONObject().put("role","user").put("content",
-            "Translate each Chinese subtitle into natural Vietnamese. Return one [id] translation per line, preserve IDs.\n"+text);
-        String body=new JSONObject().put("model","Index-Translate-35B-A3B")
+            settings.prompt+" Return one [id] translation per line, preserve IDs.\n"+text);
+        String body=new JSONObject().put("model",settings.model)
             .put("messages",new JSONArray().put(msg)).toString();
         Request req=new Request.Builder().url("https://index-translate.bilibili.com/v1/chat/completions")
             .post(RequestBody.create(MediaType.get("application/json; charset=utf-8"),body)).build();

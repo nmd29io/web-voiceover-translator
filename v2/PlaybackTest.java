@@ -1,0 +1,50 @@
+package io.nmd29.wvttsbridge;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.nio.file.*;
+import org.json.*;
+
+class PlaybackTest implements Playback.Output {
+    volatile String action="";
+    public void pause(){action="paused";}
+    public void stop(){action="stopped";}
+    public void resume(double left,double rate){action="rate"+rate;}
+    public void play(byte[] data,double left,double rate){action="play"+data[0];}
+    static void check(boolean condition){if(!condition)throw new AssertionError();}
+    static JSONObject state(String id,int seq,double t,boolean run)throws Exception{
+        return new JSONObject().put("id",id).put("time",t).put("seq",seq).put("rate",1).put("playing",run);
+    }
+    public static void main(String[] args)throws Exception{
+        Path dir=Files.createTempDirectory("config");
+        Settings defaults=Settings.load(dir.toFile());
+        check(!defaults.microsoft&&defaults.language("zh").equals("vi-VN"));
+        JSONObject cfg=new JSONObject(Files.readString(dir.resolve("settings.json")));
+        check(new Settings(cfg.put("translate",false)).language("zh").equals("zh-CN"));
+        Settings ms=new Settings(cfg.put("engine","microsoft").put("voice",Natural.MALE));
+        check(ms.microsoft&&ms.language("vi").equals("vi-VN"));
+        try{ms.language("zh");throw new AssertionError();}catch(IllegalArgumentException ok){}
+        try{new Settings(cfg.put("voice","bad"));throw new AssertionError();}catch(IllegalArgumentException ok){}
+        AtomicLong clock=new AtomicLong();
+        PlaybackTest out=new PlaybackTest();
+        CountDownLatch gate=new CountDownLatch(1),done=new CountDownLatch(2);
+        Playback p=new Playback((source,items)->{
+            gate.await();done.countDown();return new byte[]{Byte.parseByte(items.getString(0))};
+        },out,clock::get);
+        try{
+            JSONArray track=new JSONArray("[[0,1,'1'],[2,3,'2'],[12,13,'3']]");
+            String id=p.load("vi",track);
+            check(p.sync(state(id,1,0,true)).getInt("waiting")==0);
+            gate.countDown();check(done.await(2,TimeUnit.SECONDS));check(out.action.equals("play1"));
+            clock.set(1300);p.tick();check(out.action.equals("play1"));
+            p.sync(state(id,3,1.3,false));check(out.action.equals("paused"));
+            p.sync(state(id,2,0,true));check(out.action.equals("paused"));
+            p.sync(state(id,4,1.3,true).put("rate",2));check(out.action.equals("rate2.0"));
+            clock.addAndGet(360);p.tick();check(out.action.equals("play2"));
+            clock.addAndGet(6501);p.tick();check(out.action.equals("paused"));
+            p.sync(state(id,5,0,true).put("seek",true));
+            p.load("vi",track);check(out.action.equals("stopped"));
+            try{p.sync(state(id,6,1,true));throw new AssertionError();}catch(IllegalArgumentException ok){}
+            System.out.println("PASS settings, waiting, gap, pause, stale sync, speed, expiry, seek, replacement");
+        }finally{p.close();}
+    }
+}
