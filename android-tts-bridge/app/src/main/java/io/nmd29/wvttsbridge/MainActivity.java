@@ -39,11 +39,14 @@ public final class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(20 * getResources().getDisplayMetrics().density); body.setPadding(pad,pad,pad,pad);
         ScrollView scroll = new ScrollView(this); scroll.addView(body); setContentView(scroll);
-        TextView title = new TextView(this); title.setText("Android TTS Bridge"); title.setTextSize(24); body.addView(title);
+        TextView title = new TextView(this); title.setText("Voice Bridge Lab"); title.setTextSize(24); body.addView(title);
         TextView info = new TextView(this);
-        info.setText("Đọc bằng engine TTS mặc định của Android.\nEndpoint: http://127.0.0.1:8765/tts\nChỉ kết nối cục bộ; cần token riêng.\n\n1. Bật Bridge.\n2. Sao chép token vào Dịch vụ và model > Android Native TTS.\n3. Tải giọng trong model, chọn giọng và nghe thử.");
+        info.setText("Dừng Bridge cũ trước khi bật bản Lab.\n/tts dùng giọng hệ thống Android.\n/natural gửi văn bản qua mạng tới Microsoft để tạo MP3.\nChỉ cấp token cho userscript bạn tin cậy.");
         info.setTextSize(16); body.addView(info);
         status = new TextView(this); status.setTextSize(16); body.addView(status);
+        TextView result=new TextView(this);body.addView(result);
+        button(body,"Thử Microsoft · Nam Minh",v->preview(Natural.MALE,result));
+        button(body,"Thử Microsoft · Hoài My",v->preview(Natural.FEMALE,result));
         button(body,"Bật Bridge",v->{
             if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);
@@ -61,6 +64,47 @@ public final class MainActivity extends Activity {
             catch(Exception e) { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
         });
     }
+    private android.media.MediaPlayer player;
+    private volatile Natural test;
+    private void preview(String voice, TextView result){
+        if(test!=null)return;
+        stopPreview();
+        Natural client=new Natural(new okhttp3.OkHttpClient.Builder()
+                .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
+        test=client;
+        result.setText("Đang tổng hợp qua Microsoft…");
+        new Thread(()->{
+            long start=android.os.SystemClock.elapsedRealtime();
+            try {
+                byte[] audio=client.render(voice,"Xin chào, đây là bản thử giọng đọc tiếng Việt.");
+                long elapsed=android.os.SystemClock.elapsedRealtime()-start;
+                runOnUiThread(()->{
+                    if(test!=client)return;
+                    test=null;
+                    try{
+                        java.io.File file=java.io.File.createTempFile("preview", ".mp3",getCacheDir());
+                        try{
+                            try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(audio);}
+                            player=new android.media.MediaPlayer();
+                            player.setDataSource(file.getAbsolutePath());
+                            player.setOnCompletionListener(mp->stopPreview());
+                            player.setOnErrorListener((mp,a,b)->{stopPreview();result.setText("Lỗi phát MP3");return true;});
+                            player.setOnPreparedListener(mp->mp.start());
+                            player.prepareAsync();
+                            result.setText(voice+" · "+elapsed+" ms · "+audio.length+" byte");
+                        }finally{file.delete();}
+                    }catch(Exception e){stopPreview();result.setText("Không phát được MP3");}
+                });
+            }catch(Exception e){runOnUiThread(()->{
+                if(test==client){test=null;result.setText("Lỗi: "+(e instanceof java.io.IOException?e.getMessage():e.getClass().getSimpleName()));}
+            });}finally{client.close();}
+        },"natural-preview").start();
+    }
+    private void stopPreview(){
+        Natural old=test;test=null;if(old!=null)old.close();
+        if(player!=null){player.release();player=null;}
+    }
+    @Override protected void onDestroy(){stopPreview();super.onDestroy();}
     private void button(LinearLayout body,String label,View.OnClickListener click) { Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(click);body.addView(b); }
     @Override protected void onResume(){super.onResume();handler.post(refresh);}
     @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
