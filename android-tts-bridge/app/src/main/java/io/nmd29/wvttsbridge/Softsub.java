@@ -37,7 +37,8 @@ final class Softsub {
         }
         return result;
     }
-    Settings settings;
+    final Settings settings;
+    Softsub(Settings settings){this.settings=settings;}
     private final java.util.ArrayDeque<String[]> ahead=new java.util.ArrayDeque<>();
 
     String first(String source,JSONArray items)throws Exception{
@@ -46,6 +47,7 @@ final class Softsub {
         String first=items.getString(0).trim();
         if(first.isEmpty()||first.length()>4000)throw new IllegalArgumentException("Invalid cue");
         if(!source.equals("zh")||language.equals("zh-CN")){ahead.clear();return first;}
+        if("stv".equals(settings.provider))return stv(first);
         if(!ahead.isEmpty()&&ahead.peek()[0].equals(first))return ahead.remove()[1];
         ahead.clear();
         JSONArray input=new JSONArray();
@@ -61,8 +63,39 @@ final class Softsub {
         return output.getString(0);
     }
 
+    static String parseStv(String body)throws IOException{
+        String out=body.trim();
+        if(out.isEmpty()||out.length()>4000||out.startsWith("<")||out.startsWith("{")||out.startsWith("["))
+            throw new IOException("Invalid Sáng Tác Việt response");
+        return out;
+    }
+    static Request stvRequest(String text){
+        return new Request.Builder().url("https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese")
+            .post(new FormBody.Builder().add("ajax","trans").add("content",text).build()).build();
+    }
+    private synchronized String stv(String text)throws Exception{
+        text=text.trim();
+        if(text.isEmpty()||text.length()>4000)throw new IllegalArgumentException("Invalid cue");
+        String hit=cache.get(text);
+        if(hit!=null)return hit;
+        try(Response res=client.newCall(stvRequest(text)).execute()){
+            if(!res.isSuccessful())throw new IOException("Sáng Tác Việt HTTP "+res.code());
+            if(res.body()==null||res.body().source().request(65537))throw new IOException("Invalid Sáng Tác Việt response");
+            String value=parseStv(res.body().string());
+            cache.put(text,value);
+            if(cache.size()>1024)cache.remove(cache.keySet().iterator().next());
+            return value;
+        }
+    }
+
     synchronized JSONArray batch(JSONArray input)throws Exception{
         if(input.length()<1||input.length()>8)throw new IllegalArgumentException("Expected 1-8 cues");
+        if(!settings.translate)return input;
+        if("stv".equals(settings.provider)){
+            JSONArray output=new JSONArray();
+            for(int i=0;i<input.length();i++)output.put(stv(input.getString(i)));
+            return output;
+        }
         StringBuilder buf=new StringBuilder();
         for(int i=0;i<input.length();i++){
             String line=input.getString(i).replaceAll("\\s+"," ").trim();

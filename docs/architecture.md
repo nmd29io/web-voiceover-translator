@@ -86,3 +86,5 @@ Các test trong tests dùng Node và fixture mô phỏng. Khi sửa module dùng
 CaptionOverlay nhận bản dịch trước khi tổng hợp tiếng, giữ mốc kết thúc phụ đề gốc và chỉ hiện khi tab báo đang hiển thị qua `visible` trong `/sync`. Người dùng chọn chế độ trong Bridge và cấp quyền lớp phủ Android.
 
 Bridge Lab 0.2.6 chuẩn bị audio trong cửa sổ 15 giây kể cả khi pause sau khi đồng bộ vị trí. Bản chép lời giữ ngữ cảnh giữa các cue và khi pause; các mode phụ đề vẫn theo mốc gốc. Heartbeat khi tab hiển thị duy trì lease; mất lease ẩn lớp phủ. Log tối đa 80 dòng trong RAM. Âm lượng giọng đọc thuộc Bridge (SharedPreferences, MediaPlayer), độc lập với âm lượng video.
+
+Bridge Lab 0.2.7 giữ application ID và chữ ký của 0.2.6; chọn Index 35B, Index 9B, Sáng Tác Việt hoặc tắt dịch qua ứng dụng. Khi nhận track mới, Bridge đọc cấu hình và thay translator/cache nếu cấu hình đổi; userscript không đổi giao thức. STV dịch từng cue với cache riêng, không fallback. Hướng dẫn cài đặt chỉ ở tài liệu/chat.

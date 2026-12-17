@@ -24,7 +24,7 @@ public final class BridgeService extends Service {
     private volatile TextToSpeech engine;
     private volatile Pending pending;
     private Thread worker;
-    private final Softsub softsub=new Softsub();
+    private volatile Softsub softsub;
     private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
     private Playback playback;
@@ -36,10 +36,14 @@ public final class BridgeService extends Service {
     private final CountDownLatch engineInit=new CountDownLatch(1);
     private CaptionOverlay overlay;
     private byte[] render(String language,JSONArray items,java.util.function.Consumer<String> translated)throws Exception{
-        Settings config=softsub.settings;
+        Softsub translator=softsub;
+        Settings config=translator.settings;
         long start=SystemClock.elapsedRealtime();
-        String text=softsub.first(language,items);
-        BridgeLog.add("Dịch · "+(SystemClock.elapsedRealtime()-start)+" ms");
+        String text;
+        String label="zh".equals(language)&&config.translate?config.translationLabel():"Không dịch";
+        try{text=translator.first(language,items);}
+        catch(Exception e){BridgeLog.add(label+" · lỗi · "+(SystemClock.elapsedRealtime()-start)+" ms");throw e;}
+        BridgeLog.add(label+" · "+(SystemClock.elapsedRealtime()-start)+" ms");
         translated.accept(text);
         String provider=config.microsoft?"Microsoft":"Android TTS";
         start=SystemClock.elapsedRealtime();
@@ -94,7 +98,7 @@ public final class BridgeService extends Service {
     }
     private void complete(String id,boolean success){Pending p=pending;if(p!=null&&p.id.equals(id)){p.success=success;p.done.countDown();}}
     private void serve(){
-        try{softsub.settings=Settings.load(getFilesDir());}
+        try{softsub=new Softsub(Settings.load(getFilesDir()));}
         catch(Exception e){status="Lỗi settings.json";BridgeLog.add(status);return;}
         try(ServerSocket listener=new ServerSocket()){
             listener.setReuseAddress(true);listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),PORT),8);
@@ -144,15 +148,22 @@ public final class BridgeService extends Service {
                 JSONObject reply;
                 if(track){
                     String source=json.getString("source");
-                    softsub.settings.language(source);
-                    reply=new JSONObject().put("id",playback.load(source,json.getJSONArray("cues")));
+                    Settings config=Settings.load(getFilesDir());
+                    config.language(source);
+                    synchronized(playback){
+                        reply=new JSONObject().put("id",playback.load(source,json.getJSONArray("cues")));
+                        if(!config.same(softsub.settings)){
+                            Softsub old=softsub;softsub=new Softsub(config);old.stop();
+                            BridgeLog.add("Bộ dịch · "+config.translationLabel());
+                        }
+                    }
                 }else reply=playback.sync(json);
                 respond(out,200,"application/json",reply.toString().getBytes(StandardCharsets.UTF_8));return;
             }
             if(translate){
                 JSONArray translated;
                 try{translated=softsub.batch(json.getJSONArray("items"));}
-                catch(Exception ex){error(out,502,"Index translation failed");return;}
+                catch(Exception ex){error(out,502,softsub.settings.translationLabel()+" translation failed");return;}
                 respond(out,200,"application/json; charset=utf-8",new JSONObject().put("items",translated).toString().getBytes(StandardCharsets.UTF_8));
                 return;
             }
@@ -209,7 +220,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;engineInit.countDown();if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(volumeListener);playback.close();BridgeLog.add("Dừng Bridge");overlay.close();natural.close();softsub.stop();status="Đã dừng";
+        running=ready=false;engineInit.countDown();if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(volumeListener);playback.close();BridgeLog.add("Dừng Bridge");overlay.close();natural.close();if(softsub!=null)softsub.stop();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();

@@ -1,6 +1,6 @@
-# Softsub 0.2.6 Lab
+# Softsub 0.2.7 Lab
 
-Stop the earlier bridge before starting Voice Bridge Overlay Log (APK 0.2.6-lab). This debug build has a distinct application ID. Install softsub.user.js, disable earlier scripts and copy the token from the Bridge app, open a Bilibili video, select Kết nối Bridge in the Violentmonkey menu, and paste the token. The script verifies it against localhost, saves it privately and reloads the video. Kiểm tra Bridge reports the connection status. Do not expose this token to page scripts.
+Install APK 0.2.7-lab over APK 0.2.6-lab using the same application ID and signing certificate. Do not uninstall the previous version; the connection token and preferences are preserved. If running a separate older lab package, stop it to free port 8765. Install softsub.user.js, disable earlier scripts and copy the token from the Bridge app, open a Bilibili video, select Kết nối Bridge in the Violentmonkey menu, and paste the token. The script verifies it against localhost, saves it privately and reloads the video. Kiểm tra Bridge reports the connection status. Do not expose this token to page scripts.
 
 ## Protocol
 
@@ -13,14 +13,14 @@ Use JSON POST to 127.0.0.1 port 8765 with Bearer authentication. One active trac
 
 ## Settings
 
-Start once to generate the private file. Stop Bridge before editing and start again after saving. Use these commands from a POSIX shell with ADB connected to the debug build.
+Choose Bộ dịch in the app: Index 35B, Index 9B, Sáng Tác Việt or Tắt dịch. Reload the video to apply the selection without restarting Bridge. Manual settings edits remain available. Use these commands from a POSIX shell with ADB connected to the debug build.
 
     adb exec-out run-as io.nmd29.wvttsbridge.overlaylog cat files/settings.json > settings.json
     adb shell -T run-as io.nmd29.wvttsbridge.overlaylog sh -c "'cat > files/settings.json'" < settings.json
 
 Defaults are Android, an empty voice for automatic language selection, translate=true, Index-Translate-35B-A3B, a Vietnamese translation prompt and batch=8 (range 1–8). Vietnamese is read directly. Disabling translation reads Chinese in zh-CN. Keep voice empty for automatic Android language selection or specify a compatible engine voice ID. For Microsoft set engine to microsoft and voice to vi-VN-NamMinhNeural or vi-VN-HoaiMyNeural. These voices require Vietnamese and send text to Microsoft. HTTP 403 remains possible. No automatic engine switch. The two test buttons preview voices independently of settings.
 
-Index receives Chinese lines only when translation is enabled for softsubs. The session cache holds up to 1024 translated batches and is cleared on service restart.
+Only the selected translation provider receives Chinese softsubs when translation is enabled; Vietnamese passes through. The optional provider field defaults to index for older configuration files. Sáng Tác Việt (stv) sends form-urlencoded ajax=trans and content to its public Chinese-to-Vietnamese text endpoint, once per cue. Empty or invalid responses are errors, never a fallback to Index. The in-memory cache holds up to 1024 translated batches (Index) or cues (STV); changes to settings reset it when the next track loads.
 
 ## Tests
 
@@ -28,7 +28,7 @@ Run CHROMIUM_PATH=/path/to/chromium node v2/softsub-test.cjs /tmp/video.webm wit
 
 ## Android overlay
 
-Use userscript 0.2.6 with APK 0.2.6-lab (unchanged protocol). Select Lớp phủ in Voice Bridge Overlay and grant display over other apps. The preference is off by default. Select Phụ đề for one cue, Song ngữ for translated and original text, or Bản chép lời for a rolling three-cue view. Pending translations show source text. Android renders the non-interactive window above other apps only while playback is running and the script reports a visible tab. Subtitle and bilingual modes hide in gaps and on pause. Transcript mode stays visible across gaps and pause while the video tab is visible. All modes hide on tab hide, sync expiry, or close. Userscript 0.2.6 refreshes the session every 3 seconds while the tab is visible, even while paused. Translation reaches captions before synthesis, so voice failures do not suppress the text.
+Use userscript 0.2.6 with APK 0.2.7-lab (unchanged protocol). Select Lớp phủ in Voice Bridge Overlay and grant display over other apps. The preference is off by default. Select Phụ đề for one cue, Song ngữ for translated and original text, or Bản chép lời for a rolling three-cue view. Pending translations show source text. Android renders the non-interactive window above other apps only while playback is running and the script reports a visible tab. Subtitle and bilingual modes hide in gaps and on pause. Transcript mode stays visible across gaps and pause while the video tab is visible. All modes hide on tab hide, sync expiry, or close. Userscript 0.2.6 refreshes the session every 3 seconds while the tab is visible, even while paused. Translation reaches captions before synthesis, so voice failures do not suppress the text.
 
 ## Distribution
 

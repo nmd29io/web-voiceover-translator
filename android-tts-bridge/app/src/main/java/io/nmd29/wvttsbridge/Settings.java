@@ -6,11 +6,15 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
 final class Settings {
-    final String voice, model, prompt;
+    final String voice, model, prompt, provider;
     final boolean microsoft, translate;
     final int batch;
 
-    static Settings load(File dir) throws Exception {
+    static synchronized Settings load(File dir) throws Exception {
+        return new Settings(read(dir));
+    }
+
+    private static JSONObject read(File dir) throws Exception {
         File file=new File(dir,"settings.json");
         if(!file.exists()){
             JSONObject defaults=new JSONObject().put("engine","android").put("voice","")
@@ -19,7 +23,7 @@ final class Settings {
             Files.write(file.toPath(),defaults.toString(2).getBytes(StandardCharsets.UTF_8));
         }
         if(file.length()>16384)throw new IllegalArgumentException("Settings too large");
-        return new Settings(new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8)));
+        return new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));
     }
 
     Settings(JSONObject j)throws Exception {
@@ -32,6 +36,8 @@ final class Settings {
         if(!(j.get("translate") instanceof Boolean)||!(j.get("batch") instanceof Integer))
             throw new IllegalArgumentException("Invalid translation settings");
         translate=j.getBoolean("translate");
+        provider=j.optString("provider","index");
+        if(!"index".equals(provider)&&!"stv".equals(provider))throw new IllegalArgumentException("Invalid translation provider");
         batch=j.getInt("batch");
         model=j.getString("model").trim();
         prompt=j.getString("prompt").trim();
@@ -39,6 +45,30 @@ final class Settings {
             throw new IllegalArgumentException("Invalid translation settings");
     }
 
+    static final String[] TRANSLATORS={"Index 35B","Index 9B","Sáng Tác Việt","Tắt dịch"};
+    static synchronized void select(File dir,int choice)throws Exception{
+        JSONObject j=read(dir);
+        if(choice<0||choice>=TRANSLATORS.length)throw new IllegalArgumentException();
+        j.put("translate",choice!=3);
+        if(choice!=3)j.put("provider",choice==2?"stv":"index");
+        if(choice==0||choice==1)j.put("model",choice==0?"Index-Translate-35B-A3B":"Index-Translate-9B");
+        new Settings(j);
+        File tmp=new File(dir,"settings.tmp");
+        Files.write(tmp.toPath(),j.toString(2).getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(),new File(dir,"settings.json").toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+    int selection(){
+        if(!translate)return 3;
+        if("stv".equals(provider))return 2;
+        if("Index-Translate-9B".equals(model))return 1;
+        return "Index-Translate-35B-A3B".equals(model)?0:-1;
+    }
+    String translationLabel(){int i=selection();return i>=0?TRANSLATORS[i]:model;}
+    boolean same(Settings other){
+        return other!=null&&microsoft==other.microsoft&&translate==other.translate&&batch==other.batch
+            &&voice.equals(other.voice)&&model.equals(other.model)&&prompt.equals(other.prompt)&&provider.equals(other.provider);
+    }
     String language(String source){
         if("vi".equals(source))return "vi-VN";
         if(!"zh".equals(source))throw new IllegalArgumentException("Expected vi or zh");
