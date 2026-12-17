@@ -20,6 +20,8 @@ await Promise.all(['vi','zh','pause','seek','error','bili','rate'].map(async mod
    await new Promise(r=>v.oncanplaythrough=r)
    const t=v.addTextTrack(mode==='bili'?'metadata':'subtitles','test',mode==='zh'?'zh':'vi');t.mode='hidden'
    for(const start of [.3,1.2,2.3])t.addCue(new VTTCue(start,start+.2,mode==='zh'?'你好':'Xin chào'))
+   window.GM_registerMenuCommand=()=>{};
+   window.GM_setValue=()=>{};
    window.GM_getValue=(k,d)=>k==='bridgeToken'?'a'.repeat(64):d
    window.calls=[];window.pauses=0
    v.onpause=()=>pauses++

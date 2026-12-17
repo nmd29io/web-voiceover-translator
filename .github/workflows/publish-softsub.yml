@@ -5,6 +5,7 @@ on:
     paths:
       - 'v2/softsub.user.js'
       - 'v2/publish-softsub.mjs'
+      - 'v2/softsub-connect-test.mjs'
       - '.github/workflows/publish-softsub.yml'
   workflow_dispatch:
 permissions:
@@ -24,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check v2/softsub.user.js
-      - run: node --test v2/test.mjs
+      - run: node --test v2/test.mjs v2/softsub-connect-test.mjs
       - id: publish
         name: Publish Softsub script
         env:
