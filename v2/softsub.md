@@ -1,4 +1,4 @@
-# Softsub 0.2.3 Lab
+# Softsub 0.2.4 Lab
 
 Stop the earlier bridge before starting Voice Bridge Overlay. This debug build has a distinct application ID. Install softsub.user.js, disable earlier scripts and save the new token as bridgeToken in private userscript storage. Reload the video. Do not expose this token to page scripts.
 
@@ -28,4 +28,10 @@ Run CHROMIUM_PATH=/path/to/chromium node v2/softsub-test.cjs /tmp/video.webm wit
 
 ## Android overlay
 
-Use the 0.2.3 userscript. Select Lớp phủ in Voice Bridge Overlay and grant display over other apps. The preference is off by default. Select Phụ đề for one cue, Song ngữ for translated and original text, or Bản chép lời for a rolling three-cue view. Pending translations show source text. Android renders the non-interactive window above other apps only while playback is running and the script reports a visible tab. The layer hides in gaps, on pause, when sync expires and on close. Translation reaches captions before synthesis, so voice failures do not suppress the text.
+Use the 0.2.4 userscript with the 0.2.3 APK. Select Lớp phủ in Voice Bridge Overlay and grant display over other apps. The preference is off by default. Select Phụ đề for one cue, Song ngữ for translated and original text, or Bản chép lời for a rolling three-cue view. Pending translations show source text. Android renders the non-interactive window above other apps only while playback is running and the script reports a visible tab. The layer hides in gaps, on pause, when sync expires and on close. Translation reaches captions before synthesis, so voice failures do not suppress the text.
+
+## Distribution
+
+Install from [public Softsub userscript](https://raw.githubusercontent.com/nmd29io/web-voiceover-translator-release/main/softsub.user.js). The script version 0.2.4 changes distribution metadata only and works with the 0.2.3 Overlay APK. Tampermonkey checks this same public URL for updates. Do not include a bridge token in the source.
+
+On pushes to v2/tts-latency that change the script or publication workflow, Publish Softsub Lab validates the JS and runs the v2 unit tests. It publishes only softsub.user.js to the existing public release repository with RELEASE_TOKEN, rejects changed source at the same version, skips downgrades and creates a versioned softsub-vX.Y.Z GitHub prerelease with the userscript asset. It leaves the stable script and latest stable release unchanged. Bump @version for each script change.

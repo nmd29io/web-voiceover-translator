@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WVT Softsub Lab
 // @namespace    nmd29io/wvt/v2
-// @version      0.2.3
+// @version      0.2.4
 // @description  Vietnamese narration for Bilibili. Chinese cues are sent to Index Translate.
 // @match        https://www.bilibili.com/video/*
 // @match        https://m.bilibili.com/video/*
@@ -11,6 +11,8 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/nmd29io/web-voiceover-translator-release/main/softsub.user.js
+// @downloadURL  https://raw.githubusercontent.com/nmd29io/web-voiceover-translator-release/main/softsub.user.js
 // ==/UserScript==
 (()=>{
 'use strict'
