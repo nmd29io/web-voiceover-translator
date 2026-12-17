@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.2.0
+// @version 1.3.0
 // @match https://m.bilibili.com/*
 // @grant GM_xmlhttpRequest
 // @connect api.bilibili.com
@@ -39,6 +39,10 @@
     app.prepend(host);
   }
   function openVideo(path){
+    if(panel){
+      history.pushState(history.state,'',path);
+      route=path;closePanel();showWeb();return;
+    }
     if(!document.querySelector('.bm-video-comments,.bm-home-shell,.bm-recommend-view,.bm-search-shell,.bm-profile-shell,.bm-player-shell') &&
        !document.documentElement.className.includes('bm-native-')){
       location.assign(path);return;
@@ -94,10 +98,71 @@
     e.style.cssText=css;
     return e;
   };
+  let panel, slot, launch, route='', dismissed=false, since=0;
+  function embedUrl(path){
+    const u=new URL(path,location.href), id=u.pathname.split('/')[2];
+    const q=new URLSearchParams({p:u.searchParams.get('p')||'1',autoplay:'0',danmaku:'0'});
+    if(/^av/i.test(id))q.set('aid',id.slice(2));else q.set('bvid',id);
+    return 'https://player.bilibili.com/player.html?'+q;
+  }
+  function closePanel(){
+    panel?.remove();panel=slot=null;
+  }
+  function showWeb(){
+    if(!route||panel)return;
+    document.querySelectorAll('video').forEach(v=>v.pause());
+    panel=make('div','','position:fixed;inset:0;z-index:2147483647;background:white;color:#222;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;font:14px sans-serif');
+    const bar=make('div','','display:flex;align-items:center;justify-content:space-between;padding:10px 14px');
+    const direct=make('a','Mở trình phát riêng','color:#c33264');
+    direct.href=embedUrl(route);
+    const exit=make('button','Đóng ×','border:none;padding:9px 14px;border-radius:18px;color:#222;background:#eee');
+    exit.onclick=()=>{dismissed=true;closePanel();sync();};
+    bar.append(direct,exit);
+    const frame=make('iframe','','display:block;border:0;width:100%;aspect-ratio:16/9;height:auto;background:#000');
+    frame.title='Bilibili Web';
+    frame.allow='fullscreen; autoplay; picture-in-picture';
+    frame.allowFullscreen=true;
+    frame.src=direct.href;
+    slot=make('div');
+    panel.append(bar,frame,slot);
+    document.body.append(panel);
+    launch?.remove();
+    sync();
+  }
+  function checkPage(){
+    if(!document.body)return;
+    const path=videoPath(location.href);
+    if(path!==route){
+      route=path;since=Date.now();dismissed=false;
+      launch?.remove();launch=null;closePanel();
+    }
+    if(!path||panel)return;
+    const lite=document.querySelector('.bm-video-comments');
+    const popup=!dismissed && document.body.textContent?.includes('打开哔哩哔哩看高清完整版') && document.body.innerText?.replace(/\s/g,'').includes('打开哔哩哔哩看高清完整版');
+    if(popup){
+      const title=document.evaluate("//*[text()[contains(.,'打开哔哩哔哩看高清完整版')]]",document,null,9,null).singleNodeValue;
+      let el=title;
+      while(el && el!==document.body && el.id!=='app'){
+        if(el.textContent.includes('立即打开')){
+          const x=el.querySelector('[aria-label="关闭"],.close,.close-btn,[class*="close-icon"],[class*="icon-close"]');
+          if(x && !x.closest('a'))x.click();
+          break;
+        }
+        el=el.parentElement;
+      }
+      if(!lite){showWeb();return;}
+    }
+    if(lite&&!popup){launch?.remove();launch=null;return;}
+    if(!launch && (popup||Date.now()-since>2500)){
+      launch=make('button','Xem trên web','position:fixed;right:12px;bottom:24px;z-index:2147483647;background:#c52b60;color:white;border:none;border-radius:24px;padding:12px 16px;font:600 15px sans-serif');
+      launch.onclick=showWeb;
+      document.body.append(launch);
+    }
+  }
   let current, key, box, request, previous;
   function sync(){
     const id=location.pathname.match(/^\/video\/(BV[\w]+|av\d+)/i)?.[1];
-    const c=id && document.querySelector('.bm-video-comments');
+    const c=id && (slot||document.querySelector('.bm-video-comments'));
     if(c===current && key===id && (!c || box?.isConnected)) return;
     request?.abort?.();
     box?.remove();
@@ -113,6 +178,7 @@
     const button=t=>make('button',t,'border:0;border-radius:20px;padding:10px 16px;font:600 14px sans-serif;cursor:pointer');
     const rec=button('Đề xuất'), comments=button('Bình luận');
     tabs.append(rec,comments);
+    if(c===slot)comments.remove();
     function select(show){
       list.style.display=show?'block':'none';
       c.style.cssText=previous;
@@ -167,5 +233,5 @@
     load();
   }
   sync();
-  setInterval(sync,700);
+  setInterval(()=>{checkPage();sync();},700);
 })();
