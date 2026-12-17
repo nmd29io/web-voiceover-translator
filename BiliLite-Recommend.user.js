@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.1.0
+// @version 1.2.0
 // @match https://m.bilibili.com/*
 // @grant GM_xmlhttpRequest
 // @connect api.bilibili.com
@@ -18,6 +18,44 @@
       return /^\/(?:download|app|openapp|open-app|app-download|h5\/download)(?:[/.]|$)|\.apk$/i.test(u.pathname);
     return /^(play\.google\.com|apps\.apple\.com)$/.test(u.hostname) && /bili|tv\.danmaku|736536022/i.test(u.href);
   }
+  function videoPath(raw){
+    if(!raw)return '';
+    const u=new URL(raw,location.href);
+    if(!/^https?:$/.test(u.protocol)||! /^(?:www\.|m\.)?bilibili\.com$/.test(u.hostname))return '';
+    const id=u.pathname.match(/^\/video\/(BV\w+|av\d+)(?:\/|$)/i)?.[1];
+    if(!id)return '';
+    const p=u.searchParams.get('p');
+    return '/video/'+id+'/'+(/^\d+$/.test(p)?'?p='+p:'');
+  }
+  let host;
+  function mount(){
+    if(!videoPath(location.href)){host?.remove();return;}
+    if(!document.body||document.querySelector('#app .m-video-player,#app .video-share,#app .m-video-normal,#app .m-video'))return;
+    const app=document.querySelector('#app');
+    if(!app)return;
+    host=document.createElement('div');
+    host.className='m-video-player';
+    host.style.cssText='position:fixed;inset:0;overflow:auto;background:Canvas;color:CanvasText;z-index:10000';
+    app.prepend(host);
+  }
+  function openVideo(path){
+    if(!document.querySelector('.bm-video-comments,.bm-home-shell,.bm-recommend-view,.bm-search-shell,.bm-profile-shell,.bm-player-shell') &&
+       !document.documentElement.className.includes('bm-native-')){
+      location.assign(path);return;
+    }
+    const old=document.querySelector('.bm-video-comments');
+    let observed=false;
+    const notice=()=>{observed=true;};
+    window.addEventListener('bm-native-locationchange',notice,true);
+    try{history.pushState(history.state,'',path);}
+    finally{window.removeEventListener('bm-native-locationchange',notice,true);}
+    mount();
+    if(!observed && (!old || old.isConnected))
+      window.dispatchEvent(new Event('bm-native-locationchange'));
+    window.scrollTo(0,0);
+    if(host)host.scrollTop=0;
+  }
+  window.addEventListener('popstate',mount,true);
   function webVideo(raw){
     const m=raw.match(/^(?:bilibili|bili|intent):\/\/video\/(BV\w+|av\d+|\d+)(?:[/?#]|$)/i);
     if(!m)return '';
@@ -29,17 +67,26 @@
     const card=path.find(n=>n.dataset?.bmWebVideo);
     const link=path.find(n=>n.tagName==='A' && n.href);
     const raw=link?.href||'';
-    if(!card && !appTarget(raw))return;
+    const video=card?.dataset.bmWebVideo||videoPath(raw);
+    if(!video && !appTarget(raw))return;
+    if(video && link && (e.ctrlKey||e.metaKey||e.shiftKey||e.button===1))return;
     e.stopImmediatePropagation();
     if(e.type!=='click' && e.type!=='auxclick')return;
     e.preventDefault();
-    const target=card?.dataset.bmWebVideo||webVideo(raw);
-    if(target)location.assign(target);
+    const target=video||webVideo(raw);
+    if(target)openVideo(target);
   }
   for(const type of ['click','auxclick','touchstart','touchend','pointerdown','pointerup'])
     window.addEventListener(type,guard,true);
   window.navigation?.addEventListener('navigate',e=>{
-    if(e.cancelable && appTarget(e.destination.url))e.preventDefault();
+    if(!e.cancelable)return;
+    if(appTarget(e.destination.url)){e.preventDefault();return;}
+    const path=videoPath(e.destination.url);
+    if(path && !e.destination.sameDocument && e.navigationType==='push' &&
+       document.querySelector('.bm-video-comments,.bm-home-shell,.bm-recommend-view') && path!==videoPath(location.href)){
+      e.preventDefault();
+      queueMicrotask(()=>openVideo(path));
+    }
   });
   const make=(tag,text='',css='')=>{
     const e=document.createElement(tag);
