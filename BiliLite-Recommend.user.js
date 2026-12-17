@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.8.0
+// @version 1.8.1
 // @match https://m.bilibili.com/*
-// @match https://player.bilibili.com/player.html*
+// @match https://player.bilibili.com/*
 // @grant none
 // @inject-into page
 // @description Giữ đề xuất gốc, chặn lời mời mở ứng dụng và mã sao chép 2233.
@@ -21,15 +21,16 @@
     const listen=(name,fn,passive=true)=>window.addEventListener(name,fn,{capture:true,passive});
     listen('touchstart',e=>{
       clear();
-      if(e.touches.length!==1||e.target.closest('input,textarea,[role=slider],a,button'))return;
+      if(e.touches.length!==1||e.target.closest('input,textarea,[role=slider]'))return;
       const v=getVideo();
       if(!v)return;
       const r=v.getBoundingClientRect(),p=e.touches[0];
+      if(!inside&&v.tagName==='IFRAME'&&e.target!==strip)return;
       if(!inside&&(p.clientX<r.left||p.clientX>r.right||p.clientY<r.top||p.clientY>r.bottom-Math.min(42,r.height*.21)))return;
       if(inside&&p.clientY>innerHeight-Math.min(42,innerHeight*.21))return;
       start={x:p.clientX,y:p.clientY,v,dy:0};
       timer=setTimeout(()=>{
-        if(!start||v.paused||v.ended)return;
+        if(!start||v.paused||v.ended||v.tagName==='IFRAME')return;
         rate=v.playbackRate;held=v;v.playbackRate=2;
       },380);
     });
@@ -47,7 +48,8 @@
     },false);
     listen('touchend',e=>{
       if(!start)return;
-      const {dy,v}=start,fast=!!held;
+      const {v}=start,fast=!!held;
+      const dy=e.changedTouches?.length?e.changedTouches[0].clientY-start.y:start.dy;
       clear();
       if(!fast&&Math.abs(dy)<Math.min(48,innerHeight*.26))return;
       skip=Date.now()+450;
@@ -62,15 +64,27 @@
   }
   function full(v){
     if(document.fullscreenElement){document.exitFullscreen()?.catch(()=>{});return;}
-    try{v.requestFullscreen?.()?.catch(()=>{});}catch{}
+    const fallback=()=>{
+      if(location.hostname==='player.bilibili.com'){
+        window.parent.postMessage({bw:'expand'},'https://m.bilibili.com');
+      }else v.toggleAttribute('data-bw-wide');
+    };
+    try{if(!v.requestFullscreen)fallback();else v.requestFullscreen()?.catch(fallback);}catch{fallback();}
   }
   if(location.hostname==='player.bilibili.com'){
-    if(window.name!=='bw-video')return;
+    if(window.parent===window)return;
+    if(window.name!=='bw-video'&&!new URL(location.href).searchParams.has('bw_gestures')&&!document.referrer.startsWith('https://m.bilibili.com/'))return;
     let small=false;
     window.addEventListener('message',e=>{
       if(e.source===window.parent&&e.origin==='https://m.bilibili.com'&&e.data?.bw==='size')small=e.data.small;
     });
-    gestures(()=>document.querySelector('video'),(dir,v)=>{
+    function prepare(){
+      if(!document.documentElement)return;
+      document.documentElement.style.touchAction='none';
+      document.documentElement.style.webkitTouchCallout='none';
+    }
+    prepare();document.addEventListener('DOMContentLoaded',prepare);
+    gestures(()=>Array.from(document.querySelectorAll('video')).find(v=>!v.paused)||document.querySelector('video'),(dir,v)=>{
       if(document.fullscreenElement){full(v);return;}
       if(dir==='up'&&!small){full(v);return;}
       window.parent.postMessage({bw:'swipe',dir},'https://m.bilibili.com');
@@ -158,14 +172,24 @@
   const playerSelector='.m-video-player,.video-share .player-container,.video-share bilibili-player,#app .player-container';
   const promptText=/打开(?:哔哩哔哩|bilibili|app)(?:看|观看|解锁|查看)(?:高清|完整|更多|超清)|(?:打开|使用|前往)(?:哔哩哔哩|bilibili)?app(?:观看|继续观看|看完整版)|在app内观看/i;
   const compact=s=>s.replace(/\s+/g,'');
-  let frame,original,route='';
+  let frame,original,route='',bridge=false,strip;
+  function edge(){
+    if(!frame||bridge||document.fullscreenElement){strip?.remove();strip=null;return;}
+    if(!strip){
+      strip=document.createElement('div');
+      strip.style.cssText='position:fixed;touch-action:none;z-index:2147483646;background:transparent';
+      document.body.append(strip);
+    }
+    const r=frame.getBoundingClientRect();
+    Object.assign(strip.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:Math.round(r.height*.31)+'px'});
+  }
   function reset(){
     restore();
     frame?.remove();
     if(original?.hasAttribute?.('data-bw-slot'))original.remove();
     original?.removeAttribute('data-bw-player');
     original?.removeAttribute('data-bw-clean');
-    frame=original=null;
+    frame=original=null;bridge=false;edge();
   }
   function show(explicit=false){
     const path=videoPath(location.href);
@@ -185,11 +209,11 @@
     player?.querySelectorAll('video').forEach(v=>v.pause());
     const f=document.createElement('iframe');
     f.name="bw-video";
-    f.src=embedUrl(path).replace('autoplay=0','autoplay=1');f.title='Bilibili Web';
+    f.src=embedUrl(path).replace('autoplay=0','autoplay=1')+'&bw_gestures=1';f.title='Bilibili Web';
     f.allow='fullscreen; autoplay; picture-in-picture';f.allowFullscreen=true;
     f.setAttribute('data-bw-frame','');
     player.setAttribute('data-bw-player','');
-    player.append(f);
+    document.body.append(f);
     original=player;frame=f;
     pin();
   }
@@ -218,7 +242,7 @@
 
     mini=m;
     m.setAttribute('data-bw-mini','');notifySize();
-    if(m.showPopover&&!m.hasAttribute('popover')){
+    if(m!==frame&&m.showPopover&&!m.hasAttribute('popover')){
       m.setAttribute('popover','manual');
       try{m.showPopover();m.setAttribute('data-bw-top','');}
       catch{m.removeAttribute('popover');}
@@ -233,7 +257,7 @@
     if(!mini.hasAttribute("data-bw-top")&&mini!==frame)return;
     const h=home=document.createElement('iframe');
     h.name='bw-home';h.title='Trang chủ Bilibili';h.src='/';
-    h.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:white;border:0;z-index:2147483600';
+    h.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;background:white;border:0;z-index:2147483600';
     document.body.append(h);
     const started=Date.now();
     watchHome=setInterval(()=>{
@@ -250,21 +274,23 @@
     frame?.contentWindow?.postMessage({bw:'size',small:!!mini},'https://player.bilibili.com');
   }
   function pin(){
-    if(!frame||mini||!original?.getBoundingClientRect||document.fullscreenElement)return;
+    if(!frame||mini||!original?.getBoundingClientRect||document.fullscreenElement){edge();return;}
     const r=original.getBoundingClientRect();
-    frame.style.setProperty('--bw-y',Math.max(0,Math.min(r.top,innerHeight*.25))+'px');
+    frame.style.setProperty('--bw-y',Math.max(0,Math.min(r.top,innerHeight*.25))+'px');edge();
   }
   function swipe(dir,v){
     if(document.fullscreenElement){full(v);return;}
+    if(v.hasAttribute?.('data-bw-wide')){v.removeAttribute('data-bw-wide');return;}
     if(dir==='down'){if(!mini)goHome();}
     else if(mini)restore(true);
     else full(v);
   }
   if(!nested){
-    gestures(()=>videoPath(location.href)&&!frame?media():null,swipe,false);
+    gestures(()=>videoPath(location.href)&&(!frame||!bridge)?media():null,swipe,false);
     window.addEventListener('message',e=>{
       if(!frame||e.source!==frame.contentWindow||e.origin!=='https://player.bilibili.com')return;
-      if(e.data?.bw==='ready')notifySize();
+      if(e.data?.bw==='expand'&&!mini)frame.toggleAttribute('data-bw-wide');
+      if(e.data?.bw==='ready'){bridge=true;edge();notifySize();}
       if(e.data?.bw==='swipe'&&['up','down'].includes(e.data.dir))swipe(e.data.dir,frame);
     });
   }
@@ -451,19 +477,23 @@
     if(mini&&!mini.isConnected)restore();
     pin();
     if(!path)return;
-    if(frame&&(!frame.isConnected||original.querySelector(".bm-video-comments,.bm-player-shell")))reset();
+    if(frame&&(!frame.isConnected||!original.isConnected||original.querySelector(".bm-video-comments,.bm-player-shell")))reset();
     if(frame&&document.querySelector('.bm-video-comments'))reset();
     autoPlayer();
   }
   function start(){
     const css=document.createElement('style');
     css.textContent=`
+      body [data-bw-wide]:not([data-bw-mini]){
+        position:fixed!important;top:0!important;left:0!important;width:100vw!important;
+        height:100vh!important;height:100dvh!important;z-index:2147483645!important;background:black
+      }
       [data-bw-mini]::backdrop{background:transparent;pointer-events:none}
       .bm-player-shell:has(video),.m-video-player:has(video):not([data-bw-player]){
         position:sticky!important;top:0!important;z-index:10000;
       }
-      body [data-bw-player]>iframe[data-bw-frame][data-bw-mini],body video[data-bw-mini]{
-        position:fixed!important;inset:auto 8px calc(10px + env(safe-area-inset-bottom,0px)) auto!important;
+      body iframe[data-bw-frame][data-bw-mini],body video[data-bw-mini]{
+        position:fixed!important;top:auto!important;left:auto!important;bottom:10px!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;right:8px!important;
         z-index:2147483645!important;width:min(52vw,300px)!important;height:min(29.25vw,168.75px)!important;
         max-width:none!important;max-height:none!important;transform:none!important;object-fit:contain!important;
         border:0!important;margin:0!important;padding:0!important;background:#000!important;border-radius:10px;box-shadow:0 3px 14px #0006
@@ -475,13 +505,13 @@
       [aria-label="下载App" i],[aria-label="打开App" i],
       [data-bw-player]>:not([data-bw-frame]){display:none!important}
       [data-bw-player]{
-        position:relative!important;inset:auto!important;display:block!important;
-        width:100%!important;height:auto!important;aspect-ratio:16/9!important;
+        position:relative!important;inset:auto!important;height:56.25vw!important;display:block!important;
+        width:100%!important;aspect-ratio:16/9!important;
         padding:0!important;margin:0!important;overflow:hidden!important;
         z-index:10000!important;background:black;
       }
-      [data-bw-player]>iframe[data-bw-frame]{
-        position:fixed!important;inset:var(--bw-y,0) 0 auto 0!important;width:100%!important;
+      iframe[data-bw-frame]{
+        position:fixed!important;left:0!important;top:var(--bw-y,0px)!important;width:100%!important;height:56.25vw!important;
         height:min(56.25vw,100dvh)!important;display:block!important;border:0!important;z-index:2147483500;
       }`;
     (document.head||document.documentElement).append(css);
