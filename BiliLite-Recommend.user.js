@@ -1,15 +1,17 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.5.0
+// @version 1.6.0
 // @match https://m.bilibili.com/*
 // @grant none
 // @inject-into page
 // @description Giữ đề xuất gốc, chặn lời mời mở ứng dụng và mã sao chép 2233.
 // @run-at document-start
-// @noframes
+
 // ==/UserScript==
 (() => {
+  const nested=window.top!==window.self;
+  if(nested && window.name!=='bw-home')return;
   function appTarget(raw){
     let u;
     try { u=new URL(raw,location.href); } catch { return false; }
@@ -87,10 +89,10 @@
 
   const playerSelector='.m-video-player,.video-share .player-container,.video-share bilibili-player,#app .player-container';
   const promptText=/打开(?:哔哩哔哩|bilibili|app)(?:看|观看|解锁|查看)(?:高清|完整|更多|超清)|(?:打开|使用|前往)(?:哔哩哔哩|bilibili)?app(?:观看|继续观看|看完整版)|在app内观看/i;
-  const callToAction=/^(?:立即打开|打开app|下载app|立即下载|用app打开|去app观看|打开哔哩哔哩看高清完整版)$/i;
   const compact=s=>s.replace(/\s+/g,'');
   let frame,original,route='';
   function reset(){
+    restore();
     frame?.remove();
     original?.removeAttribute('data-bw-player');
     frame=original=null;
@@ -110,24 +112,132 @@
     player.append(f);
     original=player;frame=f;
   }
-  function guard(e){
-    const nodes=e.composedPath();
-    const link=nodes.find(n=>n.tagName==='A'&&n.href);
-    const raw=link?.href||'';
-    const path=videoPath(raw)||webVideo(raw);
-    const target=nodes.find(n=>n.nodeType===1);
-    const play=target?.closest(playerSelector)&&!target.closest('video,iframe,.bm-player-shell,.bm-video-comments')&&videoPath(location.href)&&!document.querySelector('.bm-video-comments');
-    const app=appTarget(raw)||nodes.some(n=>n.nodeType===1&&n.childElementCount<4&&n.textContent.length<45&&callToAction.test(compact(n.textContent)));
-    if(!play&&!path&&!app)return;
-    if(path&&(e.ctrlKey||e.metaKey||e.shiftKey||e.button===1))return;
-    e.stopImmediatePropagation();
-    if(e.type!=='click'&&e.type!=='auxclick')return;
-    e.preventDefault();
-    if(path&&path!==videoPath(location.href))location.assign(raw.startsWith('https://m.bilibili.com/video/')?raw:path);
-    else if(play||app)show();
+  let mini,home,tools,watchHome;
+  function restore(scroll=false){
+    clearInterval(watchHome);
+    home?.remove();home=null;
+    if(mini){
+      if(mini.hasAttribute('data-bw-top')){
+        try{mini.hidePopover()}catch{}
+        mini.removeAttribute('popover');mini.removeAttribute('data-bw-top');
+      }
+      mini.removeAttribute('data-bw-mini');
+      if(scroll&&mini.isConnected)mini.scrollIntoView({block:'center'});
+      mini=null;
+    }
+    tools?.remove();tools=null;
   }
-  for(const t of ['click','auxclick','touchstart','touchend','pointerdown','pointerup'])
-    window.addEventListener(t,guard,true);
+  function media(){
+    return frame?.isConnected?frame:Array.from(document.querySelectorAll('video')).find(v=>v.offsetWidth>100&&!v.closest('.related,.recommend'));
+  }
+  function minimize(){
+    if(mini)return;
+    const m=media();
+    if(!m||document.fullscreenElement)return;
+    tools?.remove();tools=null;
+    mini=m;
+    m.setAttribute('data-bw-mini','');
+    if(m.showPopover&&!m.hasAttribute('popover')){
+      m.setAttribute('popover','manual');
+      try{m.showPopover();m.setAttribute('data-bw-top','');}
+      catch{m.removeAttribute('popover');}
+    }
+    controls();
+  }
+  function goHome(){
+    if(nested){window.top.location.href='https://m.bilibili.com/';return;}
+    if(!videoPath(location.href)||!media()){location.assign('/');return;}
+    minimize();
+    if(home||!mini)return;
+    if(!mini.hasAttribute('data-bw-top')){restore();location.assign('/');return;}
+    const h=home=document.createElement('iframe');
+    h.name='bw-home';h.title='Trang chủ Bilibili';h.src='/';
+    h.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:white;border:0;z-index:2147483600';
+    document.body.append(h);
+    const started=Date.now();
+    watchHome=setInterval(()=>{
+      if(home!==h)return;
+      try{
+        const url=h.contentWindow.location.href;
+        if(videoPath(url)){location.assign(videoPath(url));return;}
+        if(Date.now()-started>7000 && (!h.contentDocument?.body?.children.length||url==='about:blank'))throw Error();
+      }catch{restore();location.assign('/');}
+    },500);
+    controls();
+  }
+  function controls(){
+    if(nested)return;
+    const m=mini||media();
+    if(!videoPath(location.href)||!m||document.fullscreenElement){tools?.remove();tools=null;return;}
+    const rect=m.getBoundingClientRect();
+    if(!tools){
+      tools=document.createElement('div');
+      tools.dataset.bwTools='';
+      document.body.append(tools);
+      if(tools.showPopover){
+        tools.setAttribute('popover','manual');
+        try{tools.showPopover()}catch{tools.removeAttribute('popover')}
+      }
+    }
+    const state=mini?(home?'home':'mini'):'full';
+    if(tools.dataset.state!==state){
+      tools.dataset.state=state;
+      tools.replaceChildren();
+      function add(label,action){
+        const b=document.createElement('button');
+        b.type='button';b.textContent=label;
+        b.onclick=action;tools.append(b);
+      }
+      if(!home)add('Trang chủ',goHome);
+      if(mini){
+        add('Mở rộng',()=>restore(true));
+        add('×',()=>{const leave=!!home;if(mini.tagName==='VIDEO')mini.pause();else reset();restore();if(leave)location.assign('/');});
+      }else add('Thu nhỏ',minimize);
+    }
+    tools.style.visibility=mini||rect.top>=0&&rect.top<innerHeight?'visible':'hidden';
+    tools.style.top=mini?'auto':Math.max(0,rect.top+4)+'px';
+    tools.style.right=mini?'8px':Math.max(4,innerWidth-rect.right+4)+'px';
+  }
+  function cardPath(target){
+    const card=target.closest('[data-bvid],[data-aid],[data-avid],[data-video-id],.video-card,.m-video-card,.video-item,[class*="video-card"],[class*="video-item"],[class*="recommend-item"],[class*="related-item"]');
+    if(!card||card.closest('.bm-video-comments')||card.querySelectorAll('a[href*="/video/"]').length>1)return '';
+    const a=card.querySelector('a[href*="/video/"]');
+    if(a)return videoPath(a.href);
+    const d=card.dataset;
+    const props=card.__vue__?.$props||card.__vueParentComponent?.props;
+    const info=props?.video||props?.item||props?.info||props?.data;
+    const id=d.bvid||d.aid||d.avid||d.videoId||info?.bvid||info?.aid||'';
+    return /^(BV\w+|av\d+|\d+)$/i.test(id)?'/video/'+(/^\d+$/.test(id)?'av':'')+id+'/':'';
+  }
+  function guard(e){
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.button>0)return;
+    const target=e.target?.closest?.('*');
+    if(!target||target.closest('[data-bw-tools],input,textarea,[contenteditable=true]'))return;
+    const link=target.closest('a[href]');
+    const raw=link?.href||'';
+    const logo=target.closest('.m-head .logo,.m-head [class*="logo"],header [class*="logo"],.m-header .logo,.bili-logo,.m-head a[href="/"]');
+    const isHome=logo||/^https?:\/\/(?:www|m)\.bilibili\.com\/(?:[?#].*)?$/.test(raw);
+    const path=videoPath(raw)||webVideo(raw)||(!raw||appTarget(raw)||/^(javascript:|#)/.test(link?.getAttribute('href')||'')?cardPath(target):'');
+    const play=target.closest(playerSelector)&&!target.closest('video,iframe,.bm-player-shell,.bm-video-comments,button')&&videoPath(location.href)&&!document.querySelector('.bm-video-comments');
+    const app=raw&&appTarget(raw);
+    if(!isHome&&!path&&!play&&!app)return;
+    if(!path&&!isHome&&!app&&target.closest('a,button,[role=button]'))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(isHome){goHome();return;}
+    if(path){
+      const dest=raw.startsWith('https://m.bilibili.com/video/')?raw:path;
+      if(nested)window.top.location.href=new URL(dest,location.origin).href;
+      else location.assign(dest);
+    }else if(play)show();
+  }
+  window.addEventListener('click',guard,true);
+  if(!nested){
+    let pending=false;
+    const update=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;controls();});}};
+    window.addEventListener('scroll',update,{passive:true,capture:true});
+    window.addEventListener('resize',update);
+    document.addEventListener('fullscreenchange',update);
+  }
   const hide=n=>n.setAttribute('data-bw-hidden','');
   function dismiss(title){
     let modal=title;
@@ -209,6 +319,8 @@
     const path=videoPath(location.href);
     if(route!==path){reset();route=path;scan(document.body);}
     foldComments();
+    if(mini&&!mini.isConnected)restore();
+    controls();
     if(!path)return;
     if(frame&&(!frame.isConnected||original.querySelector(".bm-video-comments,.bm-player-shell")))reset();
     if(frame&&document.querySelector('.bm-video-comments'))reset();
@@ -216,6 +328,19 @@
   function start(){
     const css=document.createElement('style');
     css.textContent=`
+      [data-bw-tools]{
+        position:fixed;inset:auto;z-index:2147483647;background:#17171bd9;color:white;margin:0;
+        padding:0;border:0;border-radius:16px;overflow:hidden;width:max-content;height:auto;
+      }
+      [data-bw-tools] button{background:transparent;border:0;color:white;font:600 12px sans-serif;padding:8px 10px;min-height:34px;touch-action:manipulation}
+      [data-bw-tools]::backdrop,[data-bw-mini]::backdrop{background:transparent;pointer-events:none}
+      [data-bw-tools][data-state="mini"],[data-bw-tools][data-state="home"]{bottom:calc(min(52vw,300px)*.5625 + 14px + env(safe-area-inset-bottom,0px))}
+      body [data-bw-player]>iframe[data-bw-frame][data-bw-mini],body video[data-bw-mini]{
+        position:fixed!important;inset:auto 8px calc(10px + env(safe-area-inset-bottom,0px)) auto!important;
+        z-index:2147483645!important;width:min(52vw,300px)!important;height:min(29.25vw,168.75px)!important;
+        max-width:none!important;max-height:none!important;transform:none!important;object-fit:contain!important;
+        border:0!important;margin:0!important;padding:0!important;background:#000!important;border-radius:10px;box-shadow:0 3px 14px #0006
+      }
       [data-bw-folded],[data-bw-hidden],.m-head .download-app,.m-head .open-app,
       .m-head .btn-app,.m-head .app-btn,.m-head .download-btn,
       .open-app-btn,.download-app-btn,.open-app-banner,.download-app-banner,
