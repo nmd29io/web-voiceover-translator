@@ -79,6 +79,8 @@ Checkpoint một video chứa `plan`, phần thành công kể cả khoảng l�
 
 Các test trong tests dùng Node và fixture mô phỏng. Khi sửa module dùng chung, kiểm tra cả test ghép source theo nhóm và bundle đầy đủ. Xem [build và phát hành](build-release.md), [Android TTS Bridge](../android-tts-bridge/README.md) và [quy tắc làm việc](../AGENTS.md).
 
-## Softsub Lab 0.2.2
+## Softsub Lab 0.2.3
 
 [Softsub](../v2/softsub.md) gửi phụ đề gốc một lần qua `/track` và cập nhật đồng hồ video qua `/sync`. Bridge giữ thiết đặt, dịch, tổng hợp và phát âm thanh. Playback dùng đồng hồ đơn điệu, bỏ kết quả cũ sau khi tua và tạm dừng nếu mất đồng bộ quá 6,5 giây.
+
+CaptionOverlay nhận bản dịch trước khi tổng hợp tiếng, giữ mốc kết thúc phụ đề gốc và chỉ hiện khi tab báo đang hiển thị qua `visible` trong `/sync`. Người dùng chọn chế độ trong Bridge và cấp quyền lớp phủ Android.

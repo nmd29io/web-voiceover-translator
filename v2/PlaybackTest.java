@@ -12,7 +12,7 @@ class PlaybackTest implements Playback.Output {
     public void play(byte[] data,double left,double rate){action="play"+data[0];}
     static void check(boolean condition){if(!condition)throw new AssertionError();}
     static JSONObject state(String id,int seq,double t,boolean run)throws Exception{
-        return new JSONObject().put("id",id).put("time",t).put("seq",seq).put("rate",1).put("playing",run);
+        return new JSONObject().put("id",id).put("time",t).put("seq",seq).put("rate",1).put("playing",run).put("visible",true);
     }
     public static void main(String[] args)throws Exception{
         Path dir=Files.createTempDirectory("config");
@@ -27,22 +27,31 @@ class PlaybackTest implements Playback.Output {
         AtomicLong clock=new AtomicLong();
         PlaybackTest out=new PlaybackTest();
         CountDownLatch gate=new CountDownLatch(1),done=new CountDownLatch(2);
-        Playback p=new Playback((source,items)->{
-            gate.await();done.countDown();return new byte[]{Byte.parseByte(items.getString(0))};
-        },out,clock::get);
+        AtomicReference<String> subtitle=new AtomicReference<>("");
+        Playback p=new Playback((source,items,translated)->{
+            gate.await();translated.accept("vi"+items.getString(0));done.countDown();return new byte[]{Byte.parseByte(items.getString(0))};
+        },out,clock::get,(prev,current,original,next)->subtitle.set(current));
         try{
             JSONArray track=new JSONArray("[[0,1,'1'],[2,3,'2'],[12,13,'3']]");
             String id=p.load("vi",track);
             check(p.sync(state(id,1,0,true)).getInt("waiting")==0);
+            check(subtitle.get().equals("1"));
             gate.countDown();check(done.await(2,TimeUnit.SECONDS));check(out.action.equals("play1"));
+            check(subtitle.get().equals("vi1"));
             clock.set(1300);p.tick();check(out.action.equals("play1"));
+            check(subtitle.get().isEmpty());
             p.sync(state(id,3,1.3,false));check(out.action.equals("paused"));
             p.sync(state(id,2,0,true));check(out.action.equals("paused"));
             p.sync(state(id,4,1.3,true).put("rate",2));check(out.action.equals("rate2.0"));
             clock.addAndGet(360);p.tick();check(out.action.equals("play2"));
+            check(subtitle.get().equals("vi2"));
+            p.sync(state(id,5,2.1,false));check(subtitle.get().isEmpty());
+            p.sync(state(id,6,2.1,true).put("visible",false));check(subtitle.get().isEmpty());
+            p.sync(state(id,7,2.1,true));check(subtitle.get().equals("vi2"));
             clock.addAndGet(6501);p.tick();check(out.action.equals("paused"));
-            p.sync(state(id,5,0,true).put("seek",true));
-            p.load("vi",track);check(out.action.equals("stopped"));
+            check(subtitle.get().isEmpty());
+            p.sync(state(id,8,0,true).put("seek",true));
+            p.load("vi",track);check(subtitle.get().isEmpty());check(out.action.equals("stopped"));
             try{p.sync(state(id,6,1,true));throw new AssertionError();}catch(IllegalArgumentException ok){}
             System.out.println("PASS settings, waiting, gap, pause, stale sync, speed, expiry, seek, replacement");
         }finally{p.close();}

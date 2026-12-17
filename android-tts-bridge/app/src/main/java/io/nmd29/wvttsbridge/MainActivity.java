@@ -22,6 +22,12 @@ import java.security.SecureRandom;
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
+    private Button captions;
+    private final String[] modes={"Tắt","Phụ đề","Song ngữ","Bản chép lời"};
+    private void updateMode(){
+        int mode=getSharedPreferences("bridge",MODE_PRIVATE).getInt("captions",0);
+        captions.setText("Lớp phủ · "+modes[mode]+(mode!=0&&!android.provider.Settings.canDrawOverlays(this)?" · Chưa cấp quyền":""));
+    }
     private final Runnable refresh = new Runnable() {
         @Override public void run() { status.setText(BridgeService.status); handler.postDelayed(this, 800); }
     };
@@ -39,11 +45,24 @@ public final class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(20 * getResources().getDisplayMetrics().density); body.setPadding(pad,pad,pad,pad);
         ScrollView scroll = new ScrollView(this); scroll.addView(body); setContentView(scroll);
-        TextView title = new TextView(this); title.setText("Voice Bridge Softsub"); title.setTextSize(24); body.addView(title);
+        TextView title = new TextView(this); title.setText("Voice Bridge Overlay"); title.setTextSize(24); body.addView(title);
         TextView info = new TextView(this);
-        info.setText("Dừng Bridge cũ trước khi bật. Bridge tự phát thuyết minh theo video.\\nMặc định gửi phụ đề Trung tới Index để dịch. Giọng Microsoft gửi văn bản tới Microsoft.\\nChỉ cấp token cho userscript bạn tin cậy.");
+        info.setText("Dừng Bridge cũ trước khi bật. Bridge tự phát thuyết minh theo video.\nMặc định gửi phụ đề Trung tới Index để dịch. Giọng Microsoft gửi văn bản tới Microsoft.\nChỉ cấp token cho userscript bạn tin cậy.");
         info.setTextSize(16); body.addView(info);
         status = new TextView(this); status.setTextSize(16); body.addView(status);
+        captions=new Button(this);captions.setAllCaps(false);body.addView(captions);
+        captions.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("Hiển thị trên video").setItems(modes,(dialog,mode)->{
+                getSharedPreferences("bridge",MODE_PRIVATE).edit().putInt("captions",mode).apply();
+                updateMode();
+                if(mode!=0&&!android.provider.Settings.canDrawOverlays(this)){
+                    try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:"+getPackageName())));}
+                    catch(android.content.ActivityNotFoundException e){
+                        Toast.makeText(this,"Hãy cấp quyền hiển thị trên ứng dụng khác trong Cài đặt",Toast.LENGTH_LONG).show();
+                    }
+                }
+            }).show());
         TextView result=new TextView(this);body.addView(result);
         button(body,"Thử Microsoft · Nam Minh",v->preview(Natural.MALE,result));
         button(body,"Thử Microsoft · Hoài My",v->preview(Natural.FEMALE,result));
@@ -106,6 +125,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){stopPreview();super.onDestroy();}
     private void button(LinearLayout body,String label,View.OnClickListener click) { Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(click);body.addView(b); }
-    @Override protected void onResume(){super.onResume();handler.post(refresh);}
+    @Override protected void onResume(){super.onResume();updateMode();handler.post(refresh);}
     @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
 }

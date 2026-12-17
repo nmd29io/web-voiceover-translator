@@ -27,10 +27,12 @@ public final class BridgeService extends Service {
     private final Softsub softsub=new Softsub();
     private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
-    private final Playback playback=new Playback(this::render,new AudioOutput(),SystemClock::elapsedRealtime);
-    private byte[] render(String language,JSONArray items)throws Exception{
+    private Playback playback;
+    private CaptionOverlay overlay;
+    private byte[] render(String language,JSONArray items,java.util.function.Consumer<String> translated)throws Exception{
         Settings config=softsub.settings;
         String text=softsub.first(language,items);
+        translated.accept(text);
         if(config.microsoft)return natural.render(config.voice,text);
         if(!ready)throw new IOException("Android TTS not ready");
         return synthesize(text,config.voice,config.language(language));
@@ -44,11 +46,13 @@ public final class BridgeService extends Service {
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onCreate(){
         super.onCreate();
+        overlay=new CaptionOverlay(this);
+        playback=new Playback(this::render,new AudioOutput(),SystemClock::elapsedRealtime,overlay);
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("bridge","Voice Bridge Softsub",NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("bridge","Voice Bridge Overlay",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,BridgeService.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n=new Notification.Builder(this,"bridge").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Voice Bridge Softsub").setContentText("Đang phục vụ TTS trên localhost").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Dừng",stop).build()).setOngoing(true).build();
+        Notification n=new Notification.Builder(this,"bridge").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Voice Bridge Overlay").setContentText("Đang phục vụ TTS trên localhost").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Dừng",stop).build()).setOngoing(true).build();
         startForeground(1,n);
         secret=MainActivity.token(this);running=true;status="Đang khởi tạo TTS…";
         Handler main=new Handler(Looper.getMainLooper());
@@ -187,7 +191,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;playback.close();natural.close();softsub.stop();status="Đã dừng";
+        running=ready=false;playback.close();overlay.close();natural.close();softsub.stop();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();

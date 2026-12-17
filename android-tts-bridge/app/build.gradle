@@ -3,11 +3,11 @@ android {
     namespace 'io.nmd29.wvttsbridge'
     compileSdk 34
     defaultConfig {
-        applicationId 'io.nmd29.wvttsbridge.softsub'
+        applicationId 'io.nmd29.wvttsbridge.overlay'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '0.2.2-lab'
+        versionCode 5
+        versionName '0.2.3-lab'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
