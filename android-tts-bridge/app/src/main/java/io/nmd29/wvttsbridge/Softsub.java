@@ -9,12 +9,11 @@ import okhttp3.*;
 
 final class Softsub {
     private final OkHttpClient client;
-    private final StvDns dns;
     static final class ConnectionFailure extends IOException{
         ConnectionFailure(String message,Throwable cause){super(message,cause);}
     }
     private final LinkedHashMap<String,String> cache=new LinkedHashMap<>(128,.75f,true);
-    void stop(){client.dispatcher().cancelAll();client.connectionPool().evictAll();if(dns!=null)dns.close();}
+    void stop(){client.dispatcher().cancelAll();client.connectionPool().evictAll();}
 
     static String parse(String body) throws Exception {
         String out=new JSONObject(body).getJSONArray("choices").getJSONObject(0)
@@ -44,11 +43,8 @@ final class Softsub {
     final Settings settings;
     Softsub(Settings settings){
         this.settings=settings;
-        dns="stv".equals(settings.provider)?new StvDns(settings.stvDoh):null;
-        OkHttpClient.Builder builder=new OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS)
-            .followRedirects(false).retryOnConnectionFailure(false);
-        if(dns!=null)builder.dns(dns);
-        client=builder.build();
+        client=new OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     }
     private final java.util.ArrayDeque<String[]> ahead=new java.util.ArrayDeque<>();
 
@@ -80,12 +76,12 @@ final class Softsub {
         return out;
     }
     static Request stvRequest(String text){
-        return new Request.Builder().url("https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese")
+        return new Request.Builder().url("https://sangtacviet.app/index.php?ngmar=trans&langhint=chinese")
             .post(new FormBody.Builder().add("ajax","trans").add("content",text).build()).build();
     }
     private Response execute(Request request)throws IOException{
         try{return client.newCall(request).execute();}
-        catch(IOException e){throw new ConnectionFailure("Lỗi kết nối · "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()),e);}
+        catch(IOException e){throw new ConnectionFailure("Lỗi kết nối · "+request.url().host()+" · "+(e instanceof javax.net.ssl.SSLException?"TLS · ":"")+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()),e);}
     }
 
     synchronized JSONArray batch(JSONArray input)throws Exception{

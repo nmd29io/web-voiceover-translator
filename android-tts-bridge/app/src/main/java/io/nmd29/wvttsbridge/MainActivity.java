@@ -88,14 +88,14 @@ public final class MainActivity extends Activity {
         button(body,"Thử bộ dịch",v->{
             v.setEnabled(false);result.setText("Đang thử bộ dịch…");
             new Thread(()->{
-                String message;Softsub probe=null;
+                String message,label="Bộ dịch";Softsub probe=null;
                 try{
-                    Settings cfg=Settings.load(getFilesDir());long start=android.os.SystemClock.elapsedRealtime();
+                    Settings cfg=Settings.load(getFilesDir());label=cfg.translationLabel();long start=android.os.SystemClock.elapsedRealtime();
                     probe=new Softsub(cfg);
                     org.json.JSONArray test=new org.json.JSONArray().put("你好").put("谢谢你");
                     org.json.JSONArray translated=probe.batch(test);
                     message=cfg.translationLabel()+" · "+translated.getString(0)+" / "+translated.getString(1)+" · "+(android.os.SystemClock.elapsedRealtime()-start)+" ms";
-                }catch(Exception e){message="Lỗi dịch · "+e.getMessage();}
+                }catch(Exception e){message=label+" · Lỗi dịch · "+e.getMessage();}
                 finally{if(probe!=null)probe.stop();}
                 String value=message;BridgeLog.add(value);
                 runOnUiThread(()->{if(!isDestroyed()){v.setEnabled(true);result.setText(value);}});

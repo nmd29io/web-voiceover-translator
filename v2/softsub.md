@@ -1,6 +1,6 @@
-# Softsub 0.2.8 Lab
+# Softsub 0.2.9 Lab
 
-Install APK 0.2.8-lab over APK 0.2.7-lab using the same application ID and signing certificate. Do not uninstall the previous version; the connection token and preferences are preserved. If running a separate older lab package, stop it to free port 8765. Install softsub.user.js, disable earlier scripts and copy the token from the Bridge app, open a Bilibili video, select Kết nối Bridge in the Violentmonkey menu, and paste the token. The script verifies it against localhost, saves it privately and reloads the video. Kiểm tra Bridge reports the connection status. Do not expose this token to page scripts.
+Install APK 0.2.9-lab over APK 0.2.8-lab using the same application ID and signing certificate. Do not uninstall the previous version; the connection token and preferences are preserved. If running a separate older lab package, stop it to free port 8765. Install softsub.user.js, disable earlier scripts and copy the token from the Bridge app, open a Bilibili video, select Kết nối Bridge in the Violentmonkey menu, and paste the token. The script verifies it against localhost, saves it privately and reloads the video. Kiểm tra Bridge reports the connection status. Do not expose this token to page scripts.
 
 ## Protocol
 
@@ -14,14 +14,14 @@ Use JSON POST to 127.0.0.1 port 8765 with Bearer authentication. One active trac
 
 ## Settings
 
-Choose Bộ dịch in the app: Index 35B, Index 9B, Sáng Tác Việt, Sáng Tác Việt · DNS Google (thử), or Tắt dịch. Thử bộ dịch sends only two fixed Chinese test phrases. Reload the video to apply the selection without restarting Bridge. Manual settings edits remain available. Use these commands from a POSIX shell with ADB connected to the debug build.
+Choose Bộ dịch in the app: Index 35B, Index 9B, Sáng Tác Việt, or Tắt dịch. Thử bộ dịch sends only two fixed Chinese test phrases. Reload the video to apply the selection without restarting Bridge. Manual settings edits remain available. Use these commands from a POSIX shell with ADB connected to the debug build.
 
     adb exec-out run-as io.nmd29.wvttsbridge.overlaylog cat files/settings.json > settings.json
     adb shell -T run-as io.nmd29.wvttsbridge.overlaylog sh -c "'cat > files/settings.json'" < settings.json
 
 Defaults are Android, an empty voice for automatic language selection, translate=true, Index-Translate-35B-A3B, a Vietnamese translation prompt and batch=8 (range 1–8). Vietnamese is read directly. Disabling translation reads Chinese in zh-CN. Keep voice empty for automatic Android language selection or specify a compatible engine voice ID. For Microsoft set engine to microsoft and voice to vi-VN-NamMinhNeural or vi-VN-HoaiMyNeural. These voices require Vietnamese and send text to Microsoft. HTTP 403 remains possible. No automatic engine switch. The two test buttons preview voices independently of settings.
 
-Only the selected translation provider receives Chinese softsubs when translation is enabled; Vietnamese passes through. The optional provider field defaults to index for older configuration files. Sáng Tác Việt (stv) sends form-urlencoded ajax=trans and content to its public Chinese-to-Vietnamese text endpoint, using one ID-tagged batch per request. Empty or invalid responses are errors, never a fallback to Index. Connection/HTTP failures stop further preparation for the current track. The optional STV-only DNS experiment uses Google DNS over HTTPS and retains normal HTTPS verification; it is off by default. Remove the opt-in DNS experiment if a phone test fails. The in-memory cache holds up to 1024 translated batches; changes to settings reset it when the next track loads.
+Only the selected translation provider receives Chinese softsubs when translation is enabled; Vietnamese passes through. The optional provider field defaults to index for older configuration files. Sáng Tác Việt (stv) sends form-urlencoded ajax=trans and content to its public Chinese-to-Vietnamese text endpoint, using one ID-tagged batch per request. Empty or invalid responses are errors, never a fallback to Index. Connection/HTTP failures stop further preparation for the current track. STV uses the official alternate domain `sangtacviet.app` and Android system DNS and TLS. The failed DNS experiment was removed; old stvDoh settings are ignored and removed when saving. No custom trust managers or TLS exceptions are used. The in-memory cache holds up to 1024 translated batches; changes to settings reset it when the next track loads.
 
 ## Tests
 
@@ -29,7 +29,7 @@ Run node --test v2/test.mjs v2/softsub-connect-test.mjs v2/softsub-protocol-test
 
 ## Android overlay
 
-Use userscript 0.2.8 with APK 0.2.8-lab. Source status appears in the app even when discovery fails. Select Lớp phủ and grant display over other apps. Phụ đề and Song ngữ are non-interactive and hide outside a current cue or on pause. Bản chép lời is a scrollable, touch-enabled Android ListView with one row per cue, timestamps, current cue highlight and auto-follow. Pending translations show source text; tapping a row sends a session-bound command via the next sync. Tap the list header to resume auto-follow after manual scrolling. All overlays hide on tab hide, sync expiry or close. Only the current track can be controlled. Android cannot guarantee browser autoplay permission; the Bridge logs a denied play attempt. The list is virtualized and uses existing in-memory cues rather than an additional full copy.
+Use userscript 0.2.8 with APK 0.2.9-lab. Source status appears in the app even when discovery fails. Select Lớp phủ and grant display over other apps. Phụ đề and Song ngữ are non-interactive and hide outside a current cue or on pause. Bản chép lời is a scrollable, touch-enabled Android ListView with one row per cue, timestamps, current cue highlight and auto-follow. Pending translations show source text; tapping a row sends a session-bound command via the next sync. Tap the list header to resume auto-follow after manual scrolling. All overlays hide on tab hide, sync expiry or close. Only the current track can be controlled. Android cannot guarantee browser autoplay permission; the Bridge logs a denied play attempt. The list is virtualized and uses existing in-memory cues rather than an additional full copy.
 
 ## Distribution
 
