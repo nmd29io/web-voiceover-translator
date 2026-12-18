@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 1.8.2
+// @version 1.8.3
 // @match https://m.bilibili.com/*
 // @match https://player.bilibili.com/*
 // @grant none
-// @inject-into page
+// @inject-into auto
 // @description Giữ đề xuất gốc, chặn lời mời mở ứng dụng và mã sao chép 2233.
 // @run-at document-start
 
@@ -13,7 +13,9 @@
 (() => {
   function gestures(getVideo,swipe,inside){
     let start,timer,held,rate,skip=0,badge;
+    let maintain;
     function clear(){
+      clearInterval(maintain);
       clearTimeout(timer);
       if(held){held.playbackRate=rate;skip=Date.now()+450;held=null;}
       badge?.remove();start=null;
@@ -35,18 +37,28 @@
       start={x,y,v,id:e.pointerId};
       try{e.target.setPointerCapture(e.pointerId)}catch{}
       timer=setTimeout(()=>{
-        if(!start||v.paused||v.ended||v.tagName!=='VIDEO')return;
-        rate=v.playbackRate;held=v;v.playbackRate=2;
+        if(!start)return;
+        const media=getVideo();
+        if(!media||media.paused||media.ended)return;
+        const remote=media.tagName==='IFRAME';
+        if(!remote&&typeof media.playbackRate!=='number')return;
+        if(!remote){
+          rate=media.playbackRate;held=media;
+          const boost=()=>{if(held&&held.playbackRate!==2)held.playbackRate=2;};
+          boost();maintain=setInterval(boost,120);
+        }
         badge=document.createElement('div');
         badge.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);background:#000b;color:white;font:600 14px sans-serif;padding:4px 12px;border-radius:20px;pointer-events:none;z-index:2147483647';
-        badge.textContent='2×';document.body.append(badge);
-      },380);
+        badge.textContent=remote?'2× cần Violentmonkey trên player.bilibili.com':'2×';
+        if(remote)badge.style.cssText+=';width:max-content;max-width:90vw;text-align:center';
+        (document.fullscreenElement||document.body).append(badge);
+      },300);
     });
     listen('pointermove',e=>{
       if(!start||start.id!==e.pointerId)return;
       const dx=e.clientX-start.x,dy=e.clientY-start.y;
-      if(Math.hypot(dx,dy)>12)clearTimeout(timer);
-      if(!held&&Math.abs(dx)>18&&Math.abs(dx)>Math.abs(dy)){clear();return;}
+      if(Math.hypot(dx,dy)>22)clearTimeout(timer);
+      if(!held&&Math.abs(dx)>24&&Math.abs(dx)>Math.abs(dy)){clear();return;}
       if(held||Math.abs(dy)>8)block(e);
     });
     listen('pointerup',e=>{
@@ -91,7 +103,19 @@
       document.documentElement.style.webkitTouchCallout='none';
     }
     prepare();document.addEventListener('DOMContentLoaded',prepare);
-    const video=()=>Array.from(document.querySelectorAll('video')).find(v=>!v.paused)||document.querySelector('video');
+    let playing;
+    document.addEventListener('playing',e=>{
+      if(e.target instanceof HTMLMediaElement&&e.target.tagName==='VIDEO')playing=e.target;
+    },true);
+    function video(){
+      if(playing?.isConnected&&!playing.paused)return playing;
+      const nodes=[...document.querySelectorAll('video')];
+      for(const host of document.querySelectorAll('bwp-video,bilibili-player,bpx-player,video-player,[class*="video-wrap"]')){
+        if(host.shadowRoot)nodes.push(...host.shadowRoot.querySelectorAll('video'));
+        if(typeof host.playbackRate==='number'&&typeof host.play==='function')nodes.push(host);
+      }
+      return nodes.find(v=>!v.paused&&!v.ended)||nodes[0];
+    }
     gestures(()=>video()||document.documentElement,(dir,v)=>{
       if(document.fullscreenElement){full(v);return;}
       if(dir==='up'&&!small){full(v);return;}
@@ -214,6 +238,7 @@
     document.querySelectorAll('[data-bw-empty]').forEach(el=>el.removeAttribute('data-bw-empty'));
     frame?.remove();
     if(original?.hasAttribute?.('data-bw-slot'))original.remove();
+    original?.style.removeProperty('--bw-gap');
     original?.removeAttribute('data-bw-player');
     original?.removeAttribute('data-bw-clean');
     frame=original=null;bridge=false;edge();
@@ -332,6 +357,39 @@
       if(h>innerWidth*.76)break;
       el.setAttribute('data-bw-empty','');
     }
+  }
+  // Measure content in document order. Only reclaim unused space, keeping
+  // the original card list and any title or links that precede it.
+  function closeGap(){
+    if(!frame||!original||mini||scrollY>1||document.fullscreenElement||frame.hasAttribute('data-bw-wide'))return;
+    const app=document.querySelector('#app');
+    if(!app||!app.contains(original))return;
+    const bottom=frame.getBoundingClientRect().bottom;
+    const prev=parseFloat(original.style.getPropertyValue('--bw-gap'))||0;
+    const walk=document.createTreeWalker(app,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
+    walk.currentNode=original;
+    let top=Infinity,limit=600;
+    const range=document.createRange();
+    for(let n;limit--&&(n=walk.nextNode());){
+      const el=n.nodeType===3?n.parentElement:n;
+      if(el.closest('[data-bw-player],[data-bw-hidden],style,script,template,header,.m-head'))continue;
+      let r;
+      if(n.nodeType===3){
+        if(!n.data.trim())continue;
+        range.selectNodeContents(n);r=range.getBoundingClientRect();
+      }else{
+        if(!el.matches('img,picture,video,button,a,[class*="cover"],[class*="card"],[class*="related-item"],[class*="recommend-item"]'))continue;
+        r=el.getBoundingClientRect();
+      }
+      if(!r.width||!r.height||r.right<=0||r.left>=innerWidth||r.bottom<0)continue;
+      if(getComputedStyle(el).visibility==='hidden')continue;
+      top=Math.min(top,r.top);
+      if(top<=bottom+10)break;
+    }
+    if(!Number.isFinite(top))return;
+    const gap=top+prev-bottom-8;
+    const next=gap>innerWidth*.22?Math.min(gap,innerWidth*.8):0;
+    if(Math.abs(next-prev)>1)original.style.setProperty('--bw-gap',next+'px');
   }
   function autoPlayer(){
     if(nested||!videoPath(location.href)||document.querySelector('.bm-video-comments,.bm-player-shell'))return;
@@ -518,7 +576,7 @@
     if(!path)return;
     if(frame&&(!frame.isConnected||!original.isConnected||original.querySelector(".bm-video-comments,.bm-player-shell")))reset();
     if(frame&&document.querySelector('.bm-video-comments'))reset();
-    autoPlayer();
+    autoPlayer();closeGap();
   }
   function start(){
     const css=document.createElement('style');
@@ -549,6 +607,7 @@
         width:100%!important;aspect-ratio:16/9!important;
         padding:0!important;margin:0!important;overflow:hidden!important;
         z-index:10000!important;background:black;
+        margin-bottom:calc(0px - var(--bw-gap,0px))!important;
       }
       iframe[data-bw-frame]{
         touch-action:none!important;
