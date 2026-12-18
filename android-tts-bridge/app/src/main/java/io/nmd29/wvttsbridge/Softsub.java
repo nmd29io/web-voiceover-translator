@@ -8,10 +8,13 @@ import org.json.*;
 import okhttp3.*;
 
 final class Softsub {
-    private final OkHttpClient client=new OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS)
-            .followRedirects(false).retryOnConnectionFailure(false).build();
+    private final OkHttpClient client;
+    private final StvDns dns;
+    static final class ConnectionFailure extends IOException{
+        ConnectionFailure(String message,Throwable cause){super(message,cause);}
+    }
     private final LinkedHashMap<String,String> cache=new LinkedHashMap<>(128,.75f,true);
-    void stop(){client.dispatcher().cancelAll();client.connectionPool().evictAll();}
+    void stop(){client.dispatcher().cancelAll();client.connectionPool().evictAll();if(dns!=null)dns.close();}
 
     static String parse(String body) throws Exception {
         String out=new JSONObject(body).getJSONArray("choices").getJSONObject(0)
@@ -24,6 +27,7 @@ final class Softsub {
         String[] lines=new String[count];
         Pattern pattern=Pattern.compile("^\\[(\\d+)\\]\\s*(.+)$");
         for(String row:response.split("\n")){
+            if(row.trim().isEmpty())continue;
             Matcher m=pattern.matcher(row.trim());
             if(!m.matches())throw new IOException("Missing ID");
             int id=Integer.parseInt(m.group(1));
@@ -38,7 +42,14 @@ final class Softsub {
         return result;
     }
     final Settings settings;
-    Softsub(Settings settings){this.settings=settings;}
+    Softsub(Settings settings){
+        this.settings=settings;
+        dns="stv".equals(settings.provider)?new StvDns(settings.stvDoh):null;
+        OkHttpClient.Builder builder=new OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS)
+            .followRedirects(false).retryOnConnectionFailure(false);
+        if(dns!=null)builder.dns(dns);
+        client=builder.build();
+    }
     private final java.util.ArrayDeque<String[]> ahead=new java.util.ArrayDeque<>();
 
     String first(String source,JSONArray items)throws Exception{
@@ -47,7 +58,6 @@ final class Softsub {
         String first=items.getString(0).trim();
         if(first.isEmpty()||first.length()>4000)throw new IllegalArgumentException("Invalid cue");
         if(!source.equals("zh")||language.equals("zh-CN")){ahead.clear();return first;}
-        if("stv".equals(settings.provider))return stv(first);
         if(!ahead.isEmpty()&&ahead.peek()[0].equals(first))return ahead.remove()[1];
         ahead.clear();
         JSONArray input=new JSONArray();
@@ -65,7 +75,7 @@ final class Softsub {
 
     static String parseStv(String body)throws IOException{
         String out=body.trim();
-        if(out.isEmpty()||out.length()>4000||out.startsWith("<")||out.startsWith("{")||out.startsWith("["))
+        if(out.isEmpty()||out.length()>4000||out.startsWith("<")||out.startsWith("{")||out.startsWith("[")&&!out.matches("(?s)^\\[\\d+\\].+"))
             throw new IOException("Invalid Sáng Tác Việt response");
         return out;
     }
@@ -73,29 +83,14 @@ final class Softsub {
         return new Request.Builder().url("https://sangtacviet.com/index.php?ngmar=trans&langhint=chinese")
             .post(new FormBody.Builder().add("ajax","trans").add("content",text).build()).build();
     }
-    private synchronized String stv(String text)throws Exception{
-        text=text.trim();
-        if(text.isEmpty()||text.length()>4000)throw new IllegalArgumentException("Invalid cue");
-        String hit=cache.get(text);
-        if(hit!=null)return hit;
-        try(Response res=client.newCall(stvRequest(text)).execute()){
-            if(!res.isSuccessful())throw new IOException("Sáng Tác Việt HTTP "+res.code());
-            if(res.body()==null||res.body().source().request(65537))throw new IOException("Invalid Sáng Tác Việt response");
-            String value=parseStv(res.body().string());
-            cache.put(text,value);
-            if(cache.size()>1024)cache.remove(cache.keySet().iterator().next());
-            return value;
-        }
+    private Response execute(Request request)throws IOException{
+        try{return client.newCall(request).execute();}
+        catch(IOException e){throw new ConnectionFailure("Lỗi kết nối · "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()),e);}
     }
 
     synchronized JSONArray batch(JSONArray input)throws Exception{
         if(input.length()<1||input.length()>8)throw new IllegalArgumentException("Expected 1-8 cues");
         if(!settings.translate)return input;
-        if("stv".equals(settings.provider)){
-            JSONArray output=new JSONArray();
-            for(int i=0;i<input.length();i++)output.put(stv(input.getString(i)));
-            return output;
-        }
         StringBuilder buf=new StringBuilder();
         for(int i=0;i<input.length();i++){
             String line=input.getString(i).replaceAll("\\s+"," ").trim();
@@ -107,16 +102,21 @@ final class Softsub {
         
         String hit=cache.get(text);
         if(hit!=null)return ordered(hit,input.length());
-        JSONObject msg=new JSONObject().put("role","user").put("content",
-            settings.prompt+" Return one [id] translation per line, preserve IDs.\n"+text);
-        String body=new JSONObject().put("model",settings.model)
-            .put("messages",new JSONArray().put(msg)).toString();
-        Request req=new Request.Builder().url("https://index-translate.bilibili.com/v1/chat/completions")
-            .post(RequestBody.create(MediaType.get("application/json; charset=utf-8"),body)).build();
-        try(Response res=client.newCall(req).execute()){
-            if(!res.isSuccessful())throw new IOException("Index HTTP "+res.code());
-            if(res.body()==null||res.body().source().request(65537))throw new IOException("Invalid Index response");
-            String value=parse(res.body().string());
+        boolean stv="stv".equals(settings.provider);
+        Request req;
+        if(stv)req=stvRequest(text);
+        else{
+            JSONObject msg=new JSONObject().put("role","user").put("content",
+                settings.prompt+" Return one [id] translation per line, preserve IDs.\n"+text);
+            String body=new JSONObject().put("model",settings.model)
+                .put("messages",new JSONArray().put(msg)).toString();
+            req=new Request.Builder().url("https://index-translate.bilibili.com/v1/chat/completions")
+                .post(RequestBody.create(MediaType.get("application/json; charset=utf-8"),body)).build();
+        }
+        try(Response res=execute(req)){
+            if(!res.isSuccessful())throw new ConnectionFailure(settings.translationLabel()+" HTTP "+res.code(),null);
+            if(res.body()==null||res.body().source().request(65537))throw new IOException("Invalid translation response");
+            String value=stv?parseStv(res.body().string()):parse(res.body().string());
             if(value.length()>4000)throw new IOException("Translation too long");
             JSONArray result=ordered(value,input.length());
             cache.put(text,value);

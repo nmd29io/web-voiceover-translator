@@ -78,6 +78,42 @@ class PlaybackTest implements Playback.Output {
             q.sync(new JSONObject().put("id",id).put("seq",3).put("close",true));
             check(text.get().isEmpty());
         }finally{q.close();}
+        // Source reports and transcript commands are scoped to the same session.
+        AtomicLong sourceClock=new AtomicLong();
+        Playback r=new Playback((source,items,translated)->{translated.accept("vi");return new byte[]{1};},new PlaybackTest(),sourceClock::get,(a,b,c,d,e)->{});
+        try{
+            String route="/video/BV1o1rHBxEbe/?p=1";
+            JSONObject searching=new JSONObject().put("state","searching").put("route",route);
+            String old=r.source(searching).getString("id");
+            check(r.sourceStatus().contains("Đang tìm"));
+            r.source(new JSONObject().put("id",old).put("state","no-track").put("message","Empty"));
+            check(r.sourceStatus().contains("Chưa có"));
+            String id=r.source(searching).getString("id");
+            r.source(new JSONObject().put("id",old).put("state","error").put("message","Old"));
+            check(r.sourceStatus().contains("Đang tìm"));
+            String digest="0123456789abcdef0123456789abcdef";
+            JSONObject info=new JSONObject().put("bvid","BV1o1rHBxEbe").put("part",1).put("aid","12345").put("cid","67890")
+                .put("duration",10).put("expected",10).put("title","Fixture").put("track","ai-zh")
+                .put("method","dm").put("verification","url");
+            JSONArray track=new JSONArray("[[0,1,'A'],[3,4,'B']]");
+            for(String foreign:new String[]{"12345678901","999"}){
+                try{r.load(id,"zh",track,info.put("objectPath","/bfs/ai_subtitle/prod/"+foreign+digest));throw new AssertionError();}
+                catch(IllegalArgumentException expected){}
+            }
+            info.put("objectPath","/bfs/ai_subtitle/prod/1234567890"+digest);
+            try{r.load(id,"zh",new JSONArray("[[0,99,'A']]"),info);throw new AssertionError();}catch(IllegalArgumentException expected){}
+            check(r.load(id,"zh",track,info).equals(id));
+            check(r.sourceStatus().contains("Khớp aid/cid"));
+            r.sync(state(id,1,0,false));
+            check(!r.seek(old,1));check(r.seek(id,1));
+            JSONObject command=r.sync(state(id,2,0,false));check(command.getDouble("seekTo")==3);
+            check(r.sync(state(id,3,0,false)).getLong("command")==command.getLong("command"));
+            check(!r.sync(state(id,4,3,true).put("ack",command.getLong("command")).put("seek",true)).has("command"));
+            check(r.row(id,1).original.equals("B"));
+            r.source(new JSONObject().put("id",id).put("state","close"));check(r.row(id,1)==null);
+            check(r.sourceStatus().contains("Chưa nhận"));
+        }finally{r.close();}
+        System.out.println("PASS source state, ID prefix rejection, timeline bounds, stale session, transcript seek ack");
         for(int i=0;i<100;i++)BridgeLog.add("row"+i);
         check(BridgeLog.snapshot().split("\\n").length==80);
         BridgeLog.clear();

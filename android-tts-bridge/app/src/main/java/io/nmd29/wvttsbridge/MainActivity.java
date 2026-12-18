@@ -22,7 +22,7 @@ import java.security.SecureRandom;
 
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView status,logView;
+    private TextView status,logView,subtitleStatus;
     private Button captions,translation;
     private final String[] modes={"Tắt","Phụ đề","Song ngữ","Bản chép lời"};
     private void updateMode(){
@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         captions.setText("Lớp phủ · "+modes[mode]+(mode!=0&&!android.provider.Settings.canDrawOverlays(this)?" · Chưa cấp quyền":""));
     }
     private final Runnable refresh = new Runnable() {
-        @Override public void run() { status.setText(BridgeService.status); String log=BridgeLog.snapshot(); if(!log.contentEquals(logView.getText()))logView.setText(log); handler.postDelayed(this, 800); }
+        @Override public void run() { status.setText(BridgeService.status); subtitleStatus.setText(BridgeService.subtitleStatus()); String log=BridgeLog.snapshot(); if(!log.contentEquals(logView.getText()))logView.setText(log); handler.postDelayed(this, 800); }
     };
     static synchronized String token(Context context) {
         android.content.SharedPreferences prefs = context.getSharedPreferences("bridge", MODE_PRIVATE);
@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); scroll.addView(body); setContentView(scroll);
         TextView title = new TextView(this); title.setText("Voice Bridge Overlay"); title.setTextSize(24); body.addView(title);
         status = new TextView(this); status.setTextSize(16); body.addView(status);
+        subtitleStatus=new TextView(this);subtitleStatus.setTextSize(14);body.addView(subtitleStatus);
         translation=new Button(this);translation.setAllCaps(false);body.addView(translation);
         translation.setOnClickListener(v->{
             try{
@@ -84,6 +85,22 @@ public final class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar bar){}
         });
         TextView result=new TextView(this);body.addView(result);
+        button(body,"Thử bộ dịch",v->{
+            v.setEnabled(false);result.setText("Đang thử bộ dịch…");
+            new Thread(()->{
+                String message;Softsub probe=null;
+                try{
+                    Settings cfg=Settings.load(getFilesDir());long start=android.os.SystemClock.elapsedRealtime();
+                    probe=new Softsub(cfg);
+                    org.json.JSONArray test=new org.json.JSONArray().put("你好").put("谢谢你");
+                    org.json.JSONArray translated=probe.batch(test);
+                    message=cfg.translationLabel()+" · "+translated.getString(0)+" / "+translated.getString(1)+" · "+(android.os.SystemClock.elapsedRealtime()-start)+" ms";
+                }catch(Exception e){message="Lỗi dịch · "+e.getMessage();}
+                finally{if(probe!=null)probe.stop();}
+                String value=message;BridgeLog.add(value);
+                runOnUiThread(()->{if(!isDestroyed()){v.setEnabled(true);result.setText(value);}});
+            },"translation-preview").start();
+        });
         button(body,"Thử Microsoft · Nam Minh",v->preview(Natural.MALE,result));
         button(body,"Thử Microsoft · Hoài My",v->preview(Natural.FEMALE,result));
         button(body,"Bật Bridge",v->{

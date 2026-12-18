@@ -23,6 +23,8 @@ class SoftsubTest {
   for(String bad:new String[]{"","<html>error</html>","{}","[]"}){
    try{Softsub.parseStv(bad);throw new AssertionError();}catch(java.io.IOException expected){}
   }
+  if(!Softsub.ordered(Softsub.parseStv("[0] Ngươi hảo\n\t[1] Cám ơn ngươi\n"),2).getString(1).equals("Cám ơn ngươi"))throw new AssertionError();
+  if(StvDns.publicAddress(java.net.InetAddress.getByName("127.0.0.1")))throw new AssertionError();
   System.out.println("PASS translator preference migration, STV form and response validation");
   if(args.length>0)System.out.println(Softsub.ordered(Softsub.parse(Files.readString(Path.of(args[0]))),3));
   System.out.println("PASS batch order, missing, duplicate and invalid IDs");

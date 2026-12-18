@@ -28,6 +28,8 @@ public final class BridgeService extends Service {
     private final Natural natural=new Natural(new okhttp3.OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build());
     private Playback playback;
+    private static volatile Playback activePlayback;
+    static String subtitleStatus(){Playback p=activePlayback;return p==null?"Chưa nhận video":p.sourceStatus();}
     private AudioOutput audioOutput;
     private android.content.SharedPreferences preferences;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener volumeListener=(prefs,key)->{
@@ -70,6 +72,7 @@ public final class BridgeService extends Service {
         audioOutput=new AudioOutput();audioOutput.setVolume(preferences.getInt("voiceVolume",100)/100f);
         preferences.registerOnSharedPreferenceChangeListener(volumeListener);
         playback=new Playback(this::render,audioOutput,SystemClock::elapsedRealtime,overlay,BridgeLog::add);
+        overlay.bind(playback);activePlayback=playback;
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("bridge","Voice Bridge Overlay",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -132,18 +135,23 @@ public final class BridgeService extends Service {
             String auth=headers.getOrDefault("authorization","");
             if(!MessageDigest.isEqual(auth.getBytes(StandardCharsets.UTF_8),("Bearer "+secret).getBytes(StandardCharsets.UTF_8))){error(out,401,"Invalid token");return;}
             if(headers.containsKey("transfer-encoding")){error(out,400,"Chunked requests unsupported");return;}
+            boolean sourceRequest="POST".equals(request[0])&&"/source".equals(request[1]);
             boolean track="POST".equals(request[0])&&"/track".equals(request[1]);
             boolean sync="POST".equals(request[0])&&"/sync".equals(request[1]);
             boolean online="POST".equals(request[0])&&"/natural".equals(request[1]);
             boolean translate="POST".equals(request[0])&&"/translate".equals(request[1]);
-            if(!running||(!track&&!sync&&!online&&!translate&&(!ready||engine==null))){error(out,503,"TTS engine not ready");return;}
+            if(!running||(!sourceRequest&&!track&&!sync&&!online&&!translate&&(!ready||engine==null))){error(out,503,"TTS engine not ready");return;}
             if("GET".equals(request[0])&&"/voices".equals(request[1])){respond(out,200,"application/json",voices().toString().getBytes(StandardCharsets.UTF_8));return;}
-            if(!track&&!sync&&!online&&!translate&&(!"POST".equals(request[0])||!"/tts".equals(request[1]))){error(out,404,"Not found");return;}
+            if(!sourceRequest&&!track&&!sync&&!online&&!translate&&(!"POST".equals(request[0])||!"/tts".equals(request[1]))){error(out,404,"Not found");return;}
             if(!headers.getOrDefault("content-type","").toLowerCase(Locale.ROOT).startsWith("application/json")){error(out,400,"JSON required");return;}
             int length=Integer.parseInt(headers.getOrDefault("content-length","0"));
             if(length<=0||length>(track?8*1024*1024:MAX_BODY)){error(out,413,"Invalid body length");return;}
             JSONObject json=new JSONObject(new String(readBody(in,length),StandardCharsets.UTF_8));
             String text=json.optString("text",""),voice=json.optString("voice",""),language=json.optString("language","");
+            if(sourceRequest){
+                JSONObject reply=playback.source(json);
+                respond(out,200,"application/json",reply.toString().getBytes(StandardCharsets.UTF_8));return;
+            }
             if(track||sync){
                 JSONObject reply;
                 if(track){
@@ -151,7 +159,7 @@ public final class BridgeService extends Service {
                     Settings config=Settings.load(getFilesDir());
                     config.language(source);
                     synchronized(playback){
-                        reply=new JSONObject().put("id",playback.load(source,json.getJSONArray("cues")));
+                        reply=new JSONObject().put("id",playback.load(json.has("id")?json.getString("id"):null,source,json.getJSONArray("cues"),json.optJSONObject("metadata")));
                         if(!config.same(softsub.settings)){
                             Softsub old=softsub;softsub=new Softsub(config);old.stop();
                             BridgeLog.add("Bộ dịch · "+config.translationLabel());
@@ -220,7 +228,7 @@ public final class BridgeService extends Service {
         out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }
     @Override public void onDestroy(){
-        running=ready=false;engineInit.countDown();if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(volumeListener);playback.close();BridgeLog.add("Dừng Bridge");overlay.close();natural.close();if(softsub!=null)softsub.stop();status="Đã dừng";
+        running=ready=false;engineInit.countDown();if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(volumeListener);activePlayback=null;playback.close();BridgeLog.add("Dừng Bridge");overlay.close();natural.close();if(softsub!=null)softsub.stop();status="Đã dừng";
         try{if(server!=null)server.close();}catch(IOException ignored){}
         try{if(client!=null)client.close();}catch(IOException ignored){}
         Pending p=pending;if(p!=null)p.done.countDown();

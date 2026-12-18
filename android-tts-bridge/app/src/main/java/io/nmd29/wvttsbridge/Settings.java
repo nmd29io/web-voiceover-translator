@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 final class Settings {
     final String voice, model, prompt, provider;
-    final boolean microsoft, translate;
+    final boolean microsoft, translate, stvDoh;
     final int batch;
 
     static synchronized Settings load(File dir) throws Exception {
@@ -37,6 +37,7 @@ final class Settings {
             throw new IllegalArgumentException("Invalid translation settings");
         translate=j.getBoolean("translate");
         provider=j.optString("provider","index");
+        stvDoh=j.optBoolean("stvDoh",false);
         if(!"index".equals(provider)&&!"stv".equals(provider))throw new IllegalArgumentException("Invalid translation provider");
         batch=j.getInt("batch");
         model=j.getString("model").trim();
@@ -45,12 +46,13 @@ final class Settings {
             throw new IllegalArgumentException("Invalid translation settings");
     }
 
-    static final String[] TRANSLATORS={"Index 35B","Index 9B","Sáng Tác Việt","Tắt dịch"};
+    static final String[] TRANSLATORS={"Index 35B","Index 9B","Sáng Tác Việt","Tắt dịch","Sáng Tác Việt · DNS Google (thử)"};
     static synchronized void select(File dir,int choice)throws Exception{
         JSONObject j=read(dir);
         if(choice<0||choice>=TRANSLATORS.length)throw new IllegalArgumentException();
         j.put("translate",choice!=3);
-        if(choice!=3)j.put("provider",choice==2?"stv":"index");
+        if(choice!=3)j.put("provider",choice==2||choice==4?"stv":"index");
+        j.put("stvDoh",choice==4);
         if(choice==0||choice==1)j.put("model",choice==0?"Index-Translate-35B-A3B":"Index-Translate-9B");
         new Settings(j);
         File tmp=new File(dir,"settings.tmp");
@@ -60,13 +62,13 @@ final class Settings {
     }
     int selection(){
         if(!translate)return 3;
-        if("stv".equals(provider))return 2;
+        if("stv".equals(provider))return stvDoh?4:2;
         if("Index-Translate-9B".equals(model))return 1;
         return "Index-Translate-35B-A3B".equals(model)?0:-1;
     }
     String translationLabel(){int i=selection();return i>=0?TRANSLATORS[i]:model;}
     boolean same(Settings other){
-        return other!=null&&microsoft==other.microsoft&&translate==other.translate&&batch==other.batch
+        return other!=null&&microsoft==other.microsoft&&translate==other.translate&&batch==other.batch&&stvDoh==other.stvDoh
             &&voice.equals(other.voice)&&model.equals(other.model)&&prompt.equals(other.prompt)&&provider.equals(other.provider);
     }
     String language(String source){
