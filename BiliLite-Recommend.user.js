@@ -1,16 +1,17 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 2.0.0
+// @version 2.0.1
 // @description Mở video ngay trong trang Bilibili Mobile bằng trình phát web.
 // @match https://m.bilibili.com/*
 // @grant none
-// @noframes
+// @inject-into auto
 // @run-at document-start
 // ==/UserScript==
 
 (() => {
   'use strict';
+  if (window.top !== window.self) return;
 
   function video(raw) {
     if (!raw) return;
@@ -43,6 +44,15 @@
     if (!(el instanceof Element) || el.closest('input,textarea,video,[contenteditable=true]')) return;
     const href = el.closest('a[href]')?.getAttribute('href');
     const v = video(href) || ((!href || /^(?:#|javascript:|bilibili:|bili:|intent:|https?:\/\/(?:app|d|download)\.bilibili\.com\/)/i.test(href)) && cardVideo(el));
+    const current = video(location.href);
+    if (current && (v?.id === current.id && v.p === current.p ||
+        (!v && el.closest('button,a,span,[class*="play"]')?.textContent.trim() === '立即播放'))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      mount();
+      frame?.scrollIntoView({block:'start'});
+      return;
+    }
     if (!v) {
       if (href && launch(href) && video(location.href)) {
         e.preventDefault();
@@ -63,15 +73,20 @@
     if (e.cancelable && video(location.href) && launch(e.destination.url)) e.preventDefault();
   });
 
+  try {
   const open = window.open;
   window.open = function(url, ...args) {
     if (video(location.href) && launch(String(url))) return null;
     return open.call(this, url, ...args);
   };
 
-  let frame, replaced, key;
+  } catch { /* Some browsers protect window.open. */ }
+
+  let frame, replaced, key, space;
   function reset() {
     frame?.remove();
+    space?.remove();
+    space = null;
     replaced?.removeAttribute('data-bili-web-replaced');
     frame = replaced = key = null;
   }
@@ -94,10 +109,11 @@
 
   function mount() {
     const v = video(location.href);
-    const app = document.querySelector('#app');
+    const app = document.querySelector('#app') || document.body;
     if (!v || !app) { if (frame) reset(); return; }
     const next = v.id + ':' + v.p;
-    if (key !== next || !frame?.isConnected || (replaced && !replaced.isConnected)) reset();
+    if (key !== next || !frame?.isConnected) reset();
+    if (!replaced?.isConnected) replaced = null;
     for (const modal of document.querySelectorAll('[role="dialog"],dialog,[class*="popup"],[class*="dialog"],[class*="modal"]')) {
       if (modal.hasAttribute('data-bili-web-replaced') || (frame && modal.contains(frame)) ||
           modal.querySelector('video,iframe,.recommend,.related') || modal.textContent.length > 500) continue;
@@ -106,9 +122,8 @@
       if (modal.open && modal.close) modal.close();
       else modal.querySelector('button.close,.close-btn,[aria-label="关闭"]')?.click();
     }
-    if (replaced) return;
-    const slot = findSlot(app);
-    if (frame && !slot) return;
+    if (replaced && space?.isConnected) return;
+    const slot = replaced || findSlot(app);
     if (!frame) {
       key = next;
       const params = new URLSearchParams({ p: v.p, autoplay: '1' });
@@ -118,18 +133,20 @@
       frame.title = 'Bilibili';
       frame.allow = 'autoplay; fullscreen; picture-in-picture';
       frame.allowFullscreen = true;
-      frame.style.cssText = 'display:block;width:100%;height:56.25vw;aspect-ratio:16/9;border:0;background:black';
+      frame.style.cssText = 'position:absolute!important;left:0!important;top:0!important;width:100%!important;height:56.25vw!important;display:block!important;border:0;background:black;z-index:2147483000!important';
       frame.src = 'https://player.bilibili.com/player.html?' + params;
+      // Keep the player outside the site's preview and Vue render tree.
+      document.body.append(frame);
     }
-    if (slot) {
+    if (!space?.isConnected) {
+      space = document.createElement('div');
+      space.style.cssText = 'display:block!important;width:100%;height:56.25vw!important;flex:none;pointer-events:none';
+      app.prepend(space);
+    }
+    if (slot && !slot.contains(space)) {
       replaced = slot;
       slot.querySelectorAll('video').forEach(v => v.pause());
       slot.setAttribute('data-bili-web-replaced', '');
-      if (!frame.isConnected) slot.before(frame);
-    } else {
-      const root = app.querySelector('.video-share,.m-video-normal,.m-video,main') || app;
-      const header = root.querySelector(':scope > header,:scope > .m-head');
-      if (header) header.after(frame); else root.prepend(frame);
     }
   }
 
@@ -140,11 +157,14 @@
     document.addEventListener('play', e => {
       if (replaced?.contains(e.target)) e.target.pause();
     }, true);
+    const observer = new MutationObserver(mount);
+    observer.observe(document.body, { childList: true, subtree: true });
     mount();
-    new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('pageshow', mount);
+    window.addEventListener('load', mount, {once:true});
     window.addEventListener('popstate', mount);
     window.navigation?.addEventListener('currententrychange', () => requestAnimationFrame(mount));
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true});
+  if (!document.body) document.addEventListener('DOMContentLoaded', start, {once:true});
   else start();
 })();
