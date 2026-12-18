@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 2.0.1
+// @version 2.0.2
 // @description Mở video ngay trong trang Bilibili Mobile bằng trình phát web.
 // @match https://m.bilibili.com/*
 // @grant none
@@ -84,6 +84,7 @@
 
   let frame, replaced, key, space;
   function reset() {
+    document.querySelectorAll('[data-bili-preview]').forEach(n => n.removeAttribute('data-bili-preview'));
     frame?.remove();
     space?.remove();
     space = null;
@@ -95,8 +96,8 @@
     const slot = app.querySelector('.m-video-player,.video-share .player-container,.video-share bilibili-player,.player-container');
     if (slot && !slot.querySelector('.related,.recommend,a[href*="/video/"]')) return slot;
     // Some mobile pages render a preview card with an immediate-play prompt.
-    for (const b of app.querySelectorAll('button,a,span,[class*="play"]')) {
-      if (b.textContent.trim() !== '立即播放' || b.closest('.related,.recommend')) continue;
+    for (const b of app.querySelectorAll('button,a,span,div,p')) {
+      if (b.childElementCount > 1 || b.textContent.trim() !== '立即播放' || b.closest('.related,.recommend')) continue;
       let row = b;
       for (let i = 0; i < 5 && row && row !== app; i++, row = row.parentElement) {
         if ((frame && row.contains(frame)) || row.querySelector('.related,.recommend') ||
@@ -105,6 +106,50 @@
       }
       return b;
     }
+  }
+
+  // Mobile share pages can reserve space for a fixed preview above the grid.
+  // Keep the grid intact and supply only the missing height.
+  let pending = false;
+  function layout() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (!frame?.isConnected || !space?.isConnected || !replaced?.isConnected) return;
+      const app = space.parentElement;
+      const height = frame.getBoundingClientRect().height;
+      if (!height) return;
+      let preview;
+      for (let n = replaced; n && n !== app; n = n.parentElement) {
+        if (n.querySelectorAll('a[href*="/video/"]').length > 1 || n.querySelector('.related,.recommend,.video-card')) break;
+        if (getComputedStyle(n).position === 'fixed') preview = n;
+      }
+      if (preview && !preview.contains(space)) {
+        preview.setAttribute('data-bili-preview', preview.querySelector('header,.m-head') ? 'scroll' : 'hide');
+      }
+      // A separate fixed banner may survive removal of the cover.
+      for (const el of app.querySelectorAll('button,a,span,div')) {
+        if (el.childElementCount > 1 || el.closest('[data-bili-preview],[data-bili-web-replaced]')) continue;
+        if (!/^打开App[，,]/i.test(el.textContent.trim())) continue;
+        if (!el.querySelector('img,video,iframe')) el.setAttribute('data-bili-preview','');
+      }
+      if (scrollY > 1 || !app.isConnected) return;
+      let top = Infinity;
+      const candidates = app.querySelectorAll('a[href*="/video/"],[data-bvid],.video-card,.m-video-card,[class*="video-item"],[class*="related-item"],img');
+      for (const el of candidates) {
+        if (el.closest('header,.m-head,[data-bili-preview],[data-bili-web-replaced]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < innerWidth * .27 || r.height < 32 || r.right <= 0 || r.left >= innerWidth) continue;
+        top = Math.min(top, r.top);
+        if (top < Infinity) break;
+      }
+      if (!Number.isFinite(top)) return;
+      const supplied = space.getBoundingClientRect().height;
+      const reserved = top - supplied;
+      const target = reserved > height * .55 ? Math.max(0, height + 8 - reserved) : height;
+      if (Math.abs(target - supplied) > 1) space.style.setProperty('height', target + 'px', 'important');
+    });
   }
 
   function mount() {
@@ -122,7 +167,8 @@
       if (modal.open && modal.close) modal.close();
       else modal.querySelector('button.close,.close-btn,[aria-label="关闭"]')?.click();
     }
-    if (replaced && space?.isConnected) return;
+    layout();
+    if (replaced?.isConnected && space?.isConnected) return;
     const slot = replaced || findSlot(app);
     if (!frame) {
       key = next;
@@ -152,7 +198,7 @@
 
   function start() {
     const css = document.createElement('style');
-    css.textContent = '[data-bili-web-replaced]{display:none!important}';
+    css.textContent = '[data-bili-preview="scroll"]{position:absolute!important;top:0!important}[data-bili-preview]:not([data-bili-preview="scroll"]),[data-bili-web-replaced]{display:none!important}';
     document.head.append(css);
     document.addEventListener('play', e => {
       if (replaced?.contains(e.target)) e.target.pause();
@@ -160,6 +206,8 @@
     const observer = new MutationObserver(mount);
     observer.observe(document.body, { childList: true, subtree: true });
     mount();
+    window.addEventListener('resize', layout);
+    document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && frame) layout(); }, true);
     window.addEventListener('pageshow', mount);
     window.addEventListener('load', mount, {once:true});
     window.addEventListener('popstate', mount);
