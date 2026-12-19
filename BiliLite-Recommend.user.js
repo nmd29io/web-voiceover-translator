@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Bili Mobile Lite · Đề xuất trước
 // @namespace local.bililite.vi
-// @version 2.0.2
+// @version 2.0.3
 // @description Mở video ngay trong trang Bilibili Mobile bằng trình phát web.
 // @match https://m.bilibili.com/*
 // @grant none
@@ -50,7 +50,7 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       mount();
-      frame?.scrollIntoView({block:'start'});
+      window.scrollTo({ top: 0, behavior: 'instant' });
       return;
     }
     if (!v) {
@@ -89,6 +89,7 @@
     space?.remove();
     space = null;
     replaced?.removeAttribute('data-bili-web-replaced');
+    document.documentElement.classList.remove('bili-lite-web-active');
     frame = replaced = key = null;
   }
 
@@ -133,6 +134,14 @@
         if (el.childElementCount > 1 || el.closest('[data-bili-preview],[data-bili-web-replaced]')) continue;
         if (!/^打开App[，,]/i.test(el.textContent.trim())) continue;
         if (!el.querySelector('img,video,iframe')) el.setAttribute('data-bili-preview','');
+      }
+      // The natural-search layout keeps a second preview and reserves 66.13vmin
+      // above recommendations. It is hidden by the scoped CSS below, so the
+      // single spacer must account for exactly the iframe height.
+      if (app.querySelector('.video-natural-search > .m-video-related')) {
+        if (Math.abs(space.getBoundingClientRect().height - height) > 1)
+          space.style.setProperty('height', height + 'px', 'important');
+        return;
       }
       if (scrollY > 1 || !app.isConnected) return;
       let top = Infinity;
@@ -179,15 +188,17 @@
       frame.title = 'Bilibili';
       frame.allow = 'autoplay; fullscreen; picture-in-picture';
       frame.allowFullscreen = true;
-      frame.style.cssText = 'position:absolute!important;left:0!important;top:0!important;width:100%!important;height:56.25vw!important;display:block!important;border:0;background:black;z-index:2147483000!important';
+      frame.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100%!important;height:min(56.25vw,65dvh)!important;display:block!important;border:0;background:black;z-index:2147483000!important';
       frame.src = 'https://player.bilibili.com/player.html?' + params;
       // Keep the player outside the site's preview and Vue render tree.
       document.body.append(frame);
+      document.documentElement.classList.add('bili-lite-web-active');
     }
     if (!space?.isConnected) {
       space = document.createElement('div');
-      space.style.cssText = 'display:block!important;width:100%;height:56.25vw!important;flex:none;pointer-events:none';
+      space.style.cssText = 'display:block!important;width:100%;height:min(56.25vw,65dvh)!important;flex:none;pointer-events:none';
       app.prepend(space);
+      document.documentElement.classList.add('bili-lite-web-active');
     }
     if (slot && !slot.contains(space)) {
       replaced = slot;
@@ -198,7 +209,17 @@
 
   function start() {
     const css = document.createElement('style');
-    css.textContent = '[data-bili-preview="scroll"]{position:absolute!important;top:0!important}[data-bili-preview]:not([data-bili-preview="scroll"]),[data-bili-web-replaced]{display:none!important}';
+    css.textContent = `[data-bili-preview="scroll"]{position:absolute!important;top:0!important}[data-bili-preview]:not([data-bili-preview="scroll"]),[data-bili-web-replaced]{display:none!important}
+      html.bili-lite-web-active .video-natural-search > .fixed-wrapper { display:none!important }
+      html.bili-lite-web-active .video-natural-search > .m-video-related.related-margin {
+        margin-top:0!important;
+        padding-top:0!important;
+      }
+      html.bili-lite-web-active .m-video-normal > .video-natural-search {
+        margin-top:0!important;
+        padding-top:0!important;
+      }
+    `;
     document.head.append(css);
     document.addEventListener('play', e => {
       if (replaced?.contains(e.target)) e.target.pause();
